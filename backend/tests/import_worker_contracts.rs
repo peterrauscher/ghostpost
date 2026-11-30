@@ -69,6 +69,15 @@ struct EnvRestore {
     previous: Option<OsString>,
 }
 
+/// `ARCHIVE_FINGERPRINT_KEYS` is process-global state that several parallel
+/// tests read mid-pipeline; every env-mutating test holds this lock for its
+/// whole body so no test can observe another's set/restore.
+static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn env_guard() -> tokio::sync::MutexGuard<'static, ()> {
+    ENV_LOCK.lock().await
+}
+
 impl EnvRestore {
     fn set(name: &'static str, value: &str) -> Self {
         let previous = std::env::var_os(name);
@@ -152,6 +161,7 @@ async fn running_normalize_item(
 #[ignore = "requires migrated local Postgres"]
 async fn worker_reads_only_the_pinned_etag_then_atomically_commits_multifile_records_without_scan_or_model_work(
 ) {
+    let _env = env_guard().await;
     let _fingerprint_key = EnvRestore::set(
         "ARCHIVE_FINGERPRINT_KEYS",
         r#"[{"version":7,"secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]"#,
@@ -332,6 +342,7 @@ async fn worker_reads_only_the_pinned_etag_then_atomically_commits_multifile_rec
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires migrated local Postgres"]
 async fn x_worker_orders_shards_joins_notes_preserves_tombstones_and_coalesces_cross_shard_edits() {
+    let _env = env_guard().await;
     let _fingerprint_key = EnvRestore::set(
         "ARCHIVE_FINGERPRINT_KEYS",
         r#"[{"version":7,"secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]"#,
@@ -511,6 +522,7 @@ async fn x_worker_orders_shards_joins_notes_preserves_tombstones_and_coalesces_c
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires migrated local Postgres"]
 async fn x_worker_rejects_an_incomplete_cross_shard_edit_chain_without_partial_publication() {
+    let _env = env_guard().await;
     let _fingerprint_key = EnvRestore::set(
         "ARCHIVE_FINGERPRINT_KEYS",
         r#"[{"version":7,"secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]"#,
@@ -644,6 +656,7 @@ async fn immediate_raw_purge_retries_provider_failure_without_marking_the_checkp
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires migrated local Postgres"]
 async fn worker_rejects_bytes_replaced_after_completion_and_purges_them() {
+    let _env = env_guard().await;
     let _fingerprint_key = EnvRestore::set(
         "ARCHIVE_FINGERPRINT_KEYS",
         r#"[{"version":7,"secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]"#,
