@@ -36,6 +36,15 @@ fn test_env() {
     }
 }
 
+/// The work_items queue is global shared state: `drain_pending` cancels every
+/// pending/running row and `sweep_once` sweeps across tenants, so queue-coupled
+/// tests serialize on this lock instead of cancelling each other's items.
+static QUEUE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn queue_guard() -> tokio::sync::MutexGuard<'static, ()> {
+    QUEUE_LOCK.lock().await
+}
+
 async fn app_pool() -> PgPool {
     test_env();
     let url = std::env::var("DATABASE_URL_APP").expect("DATABASE_URL_APP");
@@ -104,6 +113,7 @@ LIMIT 1
 #[tokio::test]
 #[ignore]
 async fn commit_failure_fence_miss_reports_lost_lease_and_closes_attempt() {
+    let _queue = queue_guard().await;
     ensure_migrated().await;
     let pool = app_pool().await;
     drain_pending(&pool).await;
@@ -178,6 +188,7 @@ WHERE tenant_id = $1 AND id = $2
 #[tokio::test]
 #[ignore]
 async fn max_attempt_sweep_skips_unexpired_running_lease() {
+    let _queue = queue_guard().await;
     ensure_migrated().await;
     let pool = app_pool().await;
     drain_pending(&pool).await;
@@ -225,6 +236,7 @@ async fn max_attempt_sweep_skips_unexpired_running_lease() {
 #[tokio::test]
 #[ignore]
 async fn stale_lease_recovery_closes_attempt_as_lost_lease() {
+    let _queue = queue_guard().await;
     ensure_migrated().await;
     let pool = app_pool().await;
     drain_pending(&pool).await;
@@ -289,6 +301,7 @@ WHERE tenant_id = $1 AND id = $2
 #[tokio::test]
 #[ignore]
 async fn cancel_recovery_closes_attempt_as_cancelled() {
+    let _queue = queue_guard().await;
     ensure_migrated().await;
     let pool = app_pool().await;
     drain_pending(&pool).await;
