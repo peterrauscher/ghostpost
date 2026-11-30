@@ -10,6 +10,8 @@ on:
       - 'app/**'
       - '.github/workflows/app.yml'
   merge_group:
+  # Lets you smoke-test the gate on any ref without opening a PR.
+  workflow_dispatch:
 
 concurrency:
   group: app-${{ github.ref }}

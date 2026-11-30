@@ -11,6 +11,8 @@ on:
       - 'backend/**'
       - '.github/workflows/backend.yml'
   merge_group:
+  # Lets you smoke-test the gate on any ref without opening a PR.
+  workflow_dispatch:
 
 concurrency:
   group: backend-${{ github.ref }}
