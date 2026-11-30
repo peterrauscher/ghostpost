@@ -1054,9 +1054,11 @@ mod tests {
     use super::*;
     use parking_lot::Mutex;
 
+    type Rule = Box<dyn Fn(&str, &str) -> Answer + Send + Sync>;
+
     /// Answers every question from a rule over (question key, post text).
     struct Fake {
-        rule: Box<dyn Fn(&str, &str) -> Answer + Send + Sync>,
+        rule: Rule,
         seen: Mutex<Vec<serde_json::Value>>,
     }
 
@@ -1094,7 +1096,7 @@ mod tests {
         ids.iter().map(|s| s.to_string()).collect()
     }
 
-    fn hostile_rule() -> Box<dyn Fn(&str, &str) -> Answer + Send + Sync> {
+    fn hostile_rule() -> Rule {
         Box::new(|key, text| {
             let hostile = text.contains("worthless");
             match key.as_bytes()[0] {

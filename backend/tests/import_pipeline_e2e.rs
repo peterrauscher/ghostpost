@@ -504,7 +504,11 @@ impl Prose {
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
             out.push_str(Self::WORDS[(self.0 >> 59) as usize]);
-            out.push_str(if (self.0 >> 40) % 11 == 0 { ". " } else { " " });
+            out.push_str(if (self.0 >> 40).is_multiple_of(11) {
+                ". "
+            } else {
+                " "
+            });
         }
         out.trim_end().to_owned()
     }

@@ -151,21 +151,24 @@ async fn start_mock(overloaded: bool) -> (String, Arc<Mutex<Vec<Value>>>) {
 
 // ---- scenario ------------------------------------------------------------------
 
+type FlagRow = (String, Option<String>, Option<String>, Option<String>);
+type AttemptRow = (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<i32>,
+    Option<f64>,
+);
+
 struct Outcome {
     scan: Uuid,
     handle_ok: bool,
     status: String,
     error_code: Option<String>,
     requests: Vec<Value>,
-    flags: Vec<(String, Option<String>, Option<String>, Option<String>)>,
-    attempts: Vec<(
-        String,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<i32>,
-        Option<f64>,
-    )>,
+    flags: Vec<FlagRow>,
+    attempts: Vec<AttemptRow>,
 }
 
 async fn run_scenario(overloaded: bool) -> Outcome {

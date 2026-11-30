@@ -78,6 +78,10 @@ pub trait ScanLlmProvider: Send + Sync {
 pub fn build_provider_from_env() -> Result<std::sync::Arc<dyn ScanLlmProvider>, ScanLlmError> {
     let name = std::env::var("SCAN_LLM_PROVIDER").unwrap_or_else(|_| "stub-deterministic".into());
     match name.as_str() {
+        // `StubDeterministicProvider` is a unit struct whose `Default` impl
+        // keeps the trait surface consistent; `Type::default()` is the
+        // documented construction here.
+        #[allow(clippy::default_constructed_unit_structs)]
         "stub-deterministic" => Ok(std::sync::Arc::new(
             stub::StubDeterministicProvider::default(),
         )),

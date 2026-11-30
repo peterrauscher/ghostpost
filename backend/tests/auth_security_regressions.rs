@@ -12,13 +12,13 @@ use axum::http::{Method, StatusCode};
 use common::*;
 use ghostpost_backend::auth::crypto::{derive_key32, open_bytes};
 use serde_json::json;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 use uuid::Uuid;
 
-static ENV_LOCK: Mutex<()> = Mutex::new(());
+static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-fn lock_env() -> MutexGuard<'static, ()> {
-    ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+async fn lock_env() -> tokio::sync::MutexGuard<'static, ()> {
+    ENV_LOCK.lock().await
 }
 
 struct EnvVarGuard {
@@ -320,7 +320,7 @@ async fn webhook_failure_after_claim_allows_retry_exactly_once() {
 #[tokio::test]
 async fn cookie_password_rotation_refresh_unseals_previous() {
     ensure_migrated().await;
-    let _env = lock_env();
+    let _env = lock_env().await;
     let _clear_previous = EnvVarGuard::unset("WORKOS_COOKIE_PASSWORD_PREVIOUS");
 
     let pool = app_pool().await;
@@ -378,7 +378,7 @@ async fn cookie_password_rotation_refresh_unseals_previous() {
 #[tokio::test]
 async fn cookie_password_rotation_logout_unseals_previous() {
     ensure_migrated().await;
-    let _env = lock_env();
+    let _env = lock_env().await;
     let _clear_previous = EnvVarGuard::unset("WORKOS_COOKIE_PASSWORD_PREVIOUS");
 
     let pool = app_pool().await;

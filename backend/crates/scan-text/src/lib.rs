@@ -332,7 +332,7 @@ pub fn segment_text(text: &str, max_scalars: usize) -> Vec<String> {
     segments
 }
 
-fn split_once<'a>(text: &'a str, max_scalars: usize) -> (&'a str, &'a str) {
+fn split_once(text: &str, max_scalars: usize) -> (&str, &str) {
     let cut = byte_index_at_scalar(text, max_scalars);
     // Prefer paragraph, then sentence, then word; never drop scalars (no trim).
     if let Some(idx) = text[..cut].rfind("\n\n") {

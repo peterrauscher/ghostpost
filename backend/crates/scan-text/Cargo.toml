@@ -16,3 +16,6 @@ unicode-normalization = "0.1"
 unicode-segmentation = "1"
 uuid = { version = "1", features = ["serde"] }
 base64 = "0.22"
+
+[lints]
+workspace = true

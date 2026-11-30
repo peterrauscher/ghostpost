@@ -16,3 +16,6 @@ hex = "0.4"
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
 parking_lot = "0.12"
+
+[lints]
+workspace = true
