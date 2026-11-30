@@ -5,6 +5,12 @@ const expoConfig = require("eslint-config-expo/flat");
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ["dist/*"],
+    ignores: [
+      "dist/*",
+      ".agent/**", ".agents/**", ".claude/**", ".codex/**",
+      ".continue/**", ".cursor/**", ".gemini/**", ".opencode/**",
+      ".pi/**", ".roo/**", ".windsurf/**", ".omp/**",
+      "tools/oxlint/anti-slop/**",
+    ],
   }
 ]);

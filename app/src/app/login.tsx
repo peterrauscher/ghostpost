@@ -36,7 +36,7 @@ export default function LoginScreen() {
           log in
         </AppText>
         <AppText variant="bodyRegular" color={colors.muted} align="center">
-          Enter your email and we'll send a six-digit code. Signing in and signing up work the same way.
+          Enter your email and we&apos;ll send a six-digit code. Signing in and signing up work the same way.
         </AppText>
         <TextInput
           accessibilityLabel="Email address"

@@ -27,6 +27,7 @@
     "ios",
     "dist",
     "e2e",
+    "tools/oxlint/anti-slop",
     "playwright.config.ts"
   ]
 }
