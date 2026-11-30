@@ -132,6 +132,7 @@ services:
       R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:?}
       R2_BACKUP_ACCESS_KEY_ID: ${R2_BACKUP_ACCESS_KEY_ID:?}
       R2_BACKUP_SECRET_ACCESS_KEY: ${R2_BACKUP_SECRET_ACCESS_KEY:?}
+      BACKUP_HEALTHCHECK_URL: ${BACKUP_HEALTHCHECK_URL:?}
     volumes:
       - backup-spool:/var/spool/ghostpost-backup
     depends_on:

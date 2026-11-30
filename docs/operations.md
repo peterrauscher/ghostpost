@@ -474,8 +474,13 @@ A native device upload is not covered by either check.
   10:00 UTC daily (`BACKUP_HOUR_UTC` in `docker-compose.prod.yml`) to R2
   `ghostpost-backups` (lifecycle: 14 days). The private age key stays on the
   laptop at `~/.config/ghostpost/backup-age.key`; it is never copied to the VPS.
-- RPO is 24 hours, and backups are kept 14 days. A failed backup is only visible
-  in `docker compose -f docker-compose.prod.yml logs backup` on the VPS.
+- RPO is 24 hours, and backups are kept 14 days. After each successful upload
+  the service pings the healthchecks.io check `ghostpost-backup`
+  (`BACKUP_HEALTHCHECK_URL`; period 1 day, grace 2 hours). If no ping arrives
+  within 26 hours, healthchecks.io emails the project's email integration. A failed
+  ping is logged as `backup_ping_failed` but does not fail the backup. Failure
+  details are in `docker compose -f docker-compose.prod.yml logs backup` on the
+  VPS.
 - Ledger retention (21 days) is longer than backup retention plus 7 days. A
   restored dump can't bring back an account deleted after it was taken, because
   `deletion replay` re-applies newer ledger markers first.
