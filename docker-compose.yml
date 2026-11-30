@@ -132,7 +132,6 @@ services:
       SCAN_BATCH_MAX_TOKENS: ${SCAN_BATCH_MAX_TOKENS:-12000}
       SCAN_BATCH_MAX_ITEMS: ${SCAN_BATCH_MAX_ITEMS:-16}
       SCAN_BATCH_MAX_SCALARS: ${SCAN_BATCH_MAX_SCALARS:-6000}
-      SCAN_LLM_MAX_INFLIGHT: ${SCAN_LLM_MAX_INFLIGHT:-4}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
       interval: 5s

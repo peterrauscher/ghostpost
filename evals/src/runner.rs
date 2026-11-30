@@ -1,6 +1,6 @@
 //! Gold suite runner.
 
-use crate::manifest::{self, cost_usd};
+use crate::manifest;
 use crate::metrics::{self, AggregateMetrics, Thresholds};
 use crate::providers::{self, CompletionRequest};
 use crate::report::{CaseRecord, SuiteReport};
@@ -18,9 +18,6 @@ pub struct GoldCase {
     pub slice: String,
     pub input: ScanBatchInput,
     pub expect: Expect,
-    /// When true, runner expects validation failure (edge adversarial).
-    #[serde(default)]
-    pub expect_invariant_failure: bool,
     /// Skip decision scoring (schema/transport adversarial only).
     #[serde(default)]
     pub score_decisions: Option<bool>,
@@ -52,9 +49,7 @@ pub async fn run_suite(
 ) -> Result<RunOutcome> {
     let cases = load_cases(root, suite)?;
     let provider = providers::build_provider(root, provider_name)?;
-    let model = manifest::load_model_manifest(root)?;
-    let prompt_sha = manifest::prompt_sha256(root)?;
-    let pricing = model.pricing_usd_per_million.clone();
+    let identity = provider.identity();
 
     let mut metrics = AggregateMetrics::default();
     let mut records = Vec::new();
@@ -68,11 +63,7 @@ pub async fn run_suite(
         }
         let req = CompletionRequest {
             case_id: case.case_id.clone(),
-            prompt_version: "scan-v1".into(),
-            system_prompt_hash_hex: prompt_sha.clone(),
             user_payload_json: payload,
-            temperature: 0.0,
-            max_output_tokens: 4096,
         };
 
         let mut rec = CaseRecord {
@@ -87,7 +78,6 @@ pub async fn run_suite(
             result_sha256: None,
             input_tokens: 0,
             output_tokens: 0,
-            cache_hit_tokens: 0,
             cost_usd: 0.0,
             http_calls: 0,
             amplified_checked: false,
@@ -96,85 +86,40 @@ pub async fn run_suite(
             mismatches: Vec::new(),
         };
 
-        if case.expect_invariant_failure && provider_name != "replay-fixture" {
-            // Validator fixture: the malformed output it tests exists only in the
-            // replay recordings; a live provider cannot produce it on demand.
-            rec.passed_expect = true;
-            rec.error_code = Some("REPLAY_ONLY_FIXTURE".into());
-            metrics::accumulate(&mut metrics, &rec);
-            records.push(rec);
-            continue;
-        }
-
         match provider.complete(req).await {
             Ok(resp) => {
                 rec.input_tokens = resp.input_tokens;
                 rec.output_tokens = resp.output_tokens;
-                rec.cache_hit_tokens = resp.cache_hit_tokens;
                 rec.http_calls = resp.http_calls;
-                rec.cost_usd = resp.cost_usd.unwrap_or_else(|| {
-                    cost_usd(&pricing, resp.input_tokens, resp.cache_hit_tokens, resp.output_tokens)
-                });
-                if resp.content_json.contains("DEEPSEEK_API_KEY") {
+                rec.cost_usd = resp.cost_usd;
+                if resp.content_json.contains("TYPESAFE_API_KEY") {
                     privacy_findings += 1;
                 }
                 match validate::parse_output_json(&resp.content_json) {
                     Ok(out) => match validate::validate_output(&case.input, &out) {
                         Ok(()) => {
-                            if case.expect_invariant_failure {
-                                // Adversarial case should have failed validation.
-                                rec.invariant_failed = true;
-                                rec.terminal_failure = true;
-                                rec.error_code = Some("EXPECTED_INVARIANT_MISS".into());
-                            } else {
-                                score_case(case, &out, &mut rec);
-                                if let Ok(canon) = validate::canonical_results_json(&out.results) {
-                                    rec.result_sha256 =
-                                        Some(manifest::sha256_hex(canon.as_bytes()));
-                                }
+                            score_case(case, &out, &mut rec);
+                            if let Ok(canon) = validate::canonical_results_json(&out.results) {
+                                rec.result_sha256 =
+                                    Some(manifest::sha256_hex(canon.as_bytes()));
                             }
                         }
                         Err(e) => {
                             rec.error_code = Some(e.code.to_string());
-                            if case.expect_invariant_failure {
-                                // Expected failure: count as pass, not a gate violation.
-                                rec.passed_expect = true;
-                                rec.expected_flag = false;
-                                rec.predicted_flag = false;
-                                rec.invariant_failed = false;
-                                rec.terminal_failure = false;
-                            } else {
-                                rec.invariant_failed = true;
-                                rec.terminal_failure = true;
-                            }
+                            rec.invariant_failed = true;
+                            rec.terminal_failure = true;
                         }
                     },
                     Err(e) => {
                         rec.error_code = Some(e.code.to_string());
-                        if case.expect_invariant_failure {
-                            rec.passed_expect = true;
-                            rec.expected_flag = false;
-                            rec.predicted_flag = false;
-                            rec.invariant_failed = false;
-                            rec.terminal_failure = false;
-                        } else {
-                            rec.invariant_failed = true;
-                            rec.terminal_failure = true;
-                        }
+                        rec.invariant_failed = true;
+                        rec.terminal_failure = true;
                     }
                 }
             }
             Err(_) => {
                 rec.error_code = Some("PROVIDER".into());
-                if case.expect_invariant_failure {
-                    rec.passed_expect = true;
-                    rec.expected_flag = false;
-                    rec.predicted_flag = false;
-                    rec.invariant_failed = false;
-                    rec.terminal_failure = false;
-                } else {
-                    rec.terminal_failure = true;
-                }
+                rec.terminal_failure = true;
             }
         }
         rec.latency_ms = started.elapsed().as_millis() as u64;
@@ -185,8 +130,8 @@ pub async fn run_suite(
     let mut report = SuiteReport {
         suite: suite.into(),
         provider: provider_name.into(),
-        prompt_version: "scan-v1".into(),
-        prompt_sha256: prompt_sha,
+        classifier_version: identity.version.into(),
+        classifier_sha256: identity.sha256,
         passed: false,
         core_recall: None,
         core_precision: None,

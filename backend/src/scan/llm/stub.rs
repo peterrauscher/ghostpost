@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 #[derive(Debug, Default)]
 pub struct StubDeterministicProvider;
 
+const STUB_VERSION: &str = "stub-v1";
+
 fn hash_byte(payload: &str) -> u8 {
     let mut h = Sha256::new();
     h.update(payload.as_bytes());
@@ -16,6 +18,14 @@ fn hash_byte(payload: &str) -> u8 {
 impl ScanLlmProvider for StubDeterministicProvider {
     fn provider_id(&self) -> &'static str {
         "stub-deterministic"
+    }
+
+    fn prompt_version(&self) -> &'static str {
+        STUB_VERSION
+    }
+
+    fn prompt_sha256(&self) -> [u8; 32] {
+        Sha256::digest(STUB_VERSION.as_bytes()).into()
     }
 
     async fn complete(
@@ -107,7 +117,6 @@ impl ScanLlmProvider for StubDeterministicProvider {
             content_json,
             input_tokens,
             output_tokens,
-            cache_hit_tokens: 0,
             model_id: "stub-deterministic".into(),
             provider: "stub-deterministic",
             provider_request_id: Some(req.request_id.to_string()),

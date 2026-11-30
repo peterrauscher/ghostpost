@@ -456,7 +456,6 @@ async fn run_batch_with_budget(
     let mut http_calls = 0u32;
     let mut valid_responses = 0u32;
     let mut attempt_no = 0i32;
-    let mut repair = false;
     let mut backoff_idx = 0usize;
     const BACKOFF_MS: &[u64] = &[1000, 2000, 4000];
     let transport_failure = |attempt_no: i32, code: &str| {
@@ -468,7 +467,6 @@ async fn run_batch_with_budget(
             provider.provider_id(),
             payload_json,
             code,
-            None,
             None,
             None,
             None,
@@ -489,13 +487,8 @@ async fn run_batch_with_budget(
         http_calls += 1;
         let request_id = Uuid::new_v4();
         let req = ScanCompletionRequest {
-            prompt_version,
-            system_prompt_hash: prompt_hash,
             user_payload_json: payload_json.to_string(),
-            temperature: 0.0,
-            max_output_tokens: 4096,
             request_id,
-            repair,
         };
 
         match provider.complete(req).await {
@@ -513,7 +506,6 @@ async fn run_batch_with_budget(
                             &out,
                             resp.input_tokens,
                             resp.output_tokens,
-                            resp.cache_hit_tokens,
                             resp.latency_ms,
                             resp.provider_request_id,
                             resp.cost_usd,
@@ -534,7 +526,6 @@ async fn run_batch_with_budget(
                             ve.code,
                             Some(resp.input_tokens),
                             Some(resp.output_tokens),
-                            Some(resp.cache_hit_tokens),
                             Some(resp.latency_ms),
                             resp.provider_request_id,
                             Some(resp.cost_usd),
@@ -542,9 +533,8 @@ async fn run_batch_with_budget(
                         persist::record_attempt(pool, tenant_id, scan_id, batch_id, &rec)
                             .await
                             .map_err(|e| e.to_string())?;
-                        // one repair allowed if we still have budget for another valid response
+                        // One retry if the budget allows another valid response.
                         if valid_responses < MAX_VALID_RESPONSES && http_calls < MAX_HTTP_CALLS {
-                            repair = true;
                             continue;
                         }
                         return Err(ve.code.to_string());
@@ -553,9 +543,6 @@ async fn run_batch_with_budget(
             }
             Err(err) => {
                 let _ = persist::record_attempt(pool, tenant_id, scan_id, batch_id, &transport_failure(attempt_no, err.code())).await;
-                if matches!(err, ScanLlmError::PrivacyGuard) {
-                    return Err(err.code().into());
-                }
                 if err.is_retryable_transport() && http_calls < MAX_HTTP_CALLS {
                     let mut delay = BACKOFF_MS.get(backoff_idx).copied().unwrap_or(4000);
                     if let ScanLlmError::RateLimited {

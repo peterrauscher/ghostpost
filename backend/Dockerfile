@@ -13,8 +13,8 @@ WORKDIR /build
 
 FROM builder-base AS builder
 
-# Full context after .dockerignore: src/, migrations/, Cargo.*, .sqlx/, rust-toolchain,
-# and prompts/ (compile-time embed). No secrets as build args.
+# Full context after .dockerignore: src/, crates/, migrations/, Cargo.*, .sqlx/,
+# rust-toolchain. No secrets as build args.
 COPY . .
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

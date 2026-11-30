@@ -4,7 +4,7 @@
 //! and Jev's accuracy shifts with batch content. Each case is therefore padded
 //! with deterministic neighbor posts from the rest of the gold suite up to
 //! `SCAN_JEV_MAX_POSTS` (default 8); only the case's own items are returned.
-use super::{CompletionRequest, CompletionResponse, EvalLlmProvider};
+use super::{ClassifierIdentity, CompletionRequest, CompletionResponse, EvalLlmProvider};
 use crate::runner::GoldCase;
 use crate::validate::ScanBatchInput;
 use anyhow::{bail, Context, Result};
@@ -132,6 +132,13 @@ impl EvalLlmProvider for JevProvider {
         "jev"
     }
 
+    fn identity(&self) -> ClassifierIdentity {
+        ClassifierIdentity {
+            version: scan_jev::QUESTIONS_VERSION,
+            sha256: scan_jev::questions_sha256_hex(),
+        }
+    }
+
     async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse> {
         let input: ScanBatchInput = serde_json::from_str(&req.user_payload_json)?;
         let own: Vec<String> = input.items.iter().map(|i| i.text.clone()).collect();
@@ -157,11 +164,10 @@ impl EvalLlmProvider for JevProvider {
             content_json: scan_jev::output_json(&own_results),
             input_tokens: usage.input_tokens,
             output_tokens: usage.output_tokens,
-            cache_hit_tokens: 0,
             model_id: classified.calls.first().map(|c| c.model.clone()).unwrap_or_else(|| scan_jev::MODEL_ID.into()),
             provider: "jev",
             http_calls: classified.calls.len() as u32,
-            cost_usd: Some(scan_jev::cost_usd(&usage)),
+            cost_usd: scan_jev::cost_usd(&usage),
         })
     }
 }

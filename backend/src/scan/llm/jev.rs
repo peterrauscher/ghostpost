@@ -158,7 +158,6 @@ impl ScanLlmProvider for JevScanProvider {
             content_json: scan_jev::output_json(&out.results),
             input_tokens: usage.input_tokens,
             output_tokens: usage.output_tokens,
-            cache_hit_tokens: 0,
             // Versioned id reported by the API, not the requested alias.
             model_id: out.calls.first().map(|c| c.model.clone()).unwrap_or_else(|| scan_jev::MODEL_ID.into()),
             provider: PROVIDER_ID,

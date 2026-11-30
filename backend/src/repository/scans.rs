@@ -187,14 +187,14 @@ pub async fn record_model_attempt_fenced(
 INSERT INTO model_attempts (
   tenant_id, scan_id, batch_id, attempt, prompt_version,
   prompt_sha256, model_id, provider, request_sha256, result_sha256,
-  outcome, error_code, input_tokens, output_tokens, cache_hit_tokens,
+  outcome, error_code, input_tokens, output_tokens,
   cost_usd, latency_ms, provider_request_id
 )
 VALUES (
   $1,$2,$3,$4,$5,
   $6,$7,$8,$9,$10,
-  $11,$12,$13,$14,$15,
-  $16,$17,$18
+  $11,$12,$13,$14,
+  $15,$16,$17
 )
 RETURNING id
 "#,
@@ -213,7 +213,6 @@ RETURNING id
     .bind(&rec.error_code)
     .bind(rec.input_tokens)
     .bind(rec.output_tokens)
-    .bind(rec.cache_hit_tokens)
     .bind(rec.cost_usd)
     .bind(rec.latency_ms)
     .bind(&rec.provider_request_id)

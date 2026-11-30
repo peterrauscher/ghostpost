@@ -17,7 +17,6 @@ pub struct CaseRecord {
     pub result_sha256: Option<String>,
     pub input_tokens: u32,
     pub output_tokens: u32,
-    pub cache_hit_tokens: u32,
     pub cost_usd: f64,
     pub http_calls: u32,
     pub amplified_checked: bool,
@@ -32,8 +31,10 @@ pub struct CaseRecord {
 pub struct SuiteReport {
     pub suite: String,
     pub provider: String,
-    pub prompt_version: String,
-    pub prompt_sha256: String,
+    #[serde(default)]
+    pub classifier_version: String,
+    #[serde(default)]
+    pub classifier_sha256: String,
     pub passed: bool,
     pub core_recall: Option<f64>,
     pub core_precision: Option<f64>,

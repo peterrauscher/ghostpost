@@ -1,4 +1,4 @@
-//! Ghostpost eval harness for scan-v1 gold/replay suites.
+//! Ghostpost eval harness for scan-v1 gold suites.
 
 pub mod cli;
 pub mod compare;

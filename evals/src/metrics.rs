@@ -45,7 +45,6 @@ pub struct AggregateMetrics {
     pub cost_usd: f64,
     pub input_tokens: u64,
     pub output_tokens: u64,
-    pub cache_hit_tokens: u64,
     pub max_http_calls: u32,
 }
 
@@ -98,7 +97,6 @@ pub fn accumulate(metrics: &mut AggregateMetrics, rec: &CaseRecord) {
     metrics.cost_usd += rec.cost_usd;
     metrics.input_tokens += rec.input_tokens as u64;
     metrics.output_tokens += rec.output_tokens as u64;
-    metrics.cache_hit_tokens += rec.cache_hit_tokens as u64;
     metrics.max_http_calls = metrics.max_http_calls.max(rec.http_calls);
     if rec.invariant_failed {
         metrics.invariant_violations += 1;

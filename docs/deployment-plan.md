@@ -173,7 +173,6 @@ device upload.
      `POSTGRES_APP_PASSWORD`.
    - WorkOS: `WORKOS_*`, `APP_SESSION_KEYS`.
    - Scan provider: `SCAN_LLM_PROVIDER=jev`, `TYPESAFE_API_KEY`.
-     Use `DEEPSEEK_API_KEY` instead for `SCAN_LLM_PROVIDER=deepseek-flash`.
      No approval manifest is required.
    - Keys: `ARCHIVE_FINGERPRINT_KEYS`, `SCAN_BATCH_HMAC_KEYS`.
    - Storage: the R2 account id and tokens (`R2_*`), consumed by the compose

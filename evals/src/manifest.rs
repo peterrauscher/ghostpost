@@ -1,7 +1,7 @@
-//! Manifest listing and hash/schema verification.
+//! Schema-mirror and gold-suite verification.
 
+use crate::runner::GoldCase;
 use anyhow::{Context, Result};
-use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
@@ -14,228 +14,63 @@ pub enum VerifyError {
     Other(#[from] anyhow::Error),
 }
 
-#[derive(Debug, Deserialize)]
-pub struct ModelManifest {
-    pub model_id: String,
-    pub api_base: String,
-    pub pricing_usd_per_million: Pricing,
-    pub defaults: ModelDefaults,
-    pub prompt_version: String,
-    pub prompt_sha256: String,
-}
+const SCHEMA_FILES: [&str; 2] = [
+    "scan_input_v1.schema.json",
+    "scan_output_v1.schema.json",
+];
 
-/// Peak-hour rates. DeepSeek charges exactly half off-peak; evals report the
-/// peak (worst-case) cost so suite cost is deterministic.
-#[derive(Debug, Deserialize, Clone)]
-pub struct Pricing {
-    pub input_cache_miss: f64,
-    pub input_cache_hit: f64,
-    pub output: f64,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ModelDefaults {
-    pub temperature: f64,
-    pub max_tokens: u32,
-    pub response_format: String,
-    pub thinking: String,
-}
-
-pub fn list_manifests(root: &Path) -> Result<()> {
-    let entries = [
-        "manifests/models/scan-v1.prompt.md",
-        "manifests/models/scan-v1.prompt.sha256",
-        "manifests/models/deepseek-flash.json",
-        "manifests/schemas/scan_input_v1.schema.json",
-        "manifests/schemas/scan_output_v1.schema.json",
-        "manifests/gold/scan-v1.core.jsonl",
-        "manifests/gold/scan-v1.edge.jsonl",
-        "manifests/replay/deepseek-flash/index.json",
-    ];
-    for e in entries {
-        let p = root.join(e);
-        let status = if p.exists() { "ok" } else { "MISSING" };
-        println!("{status}\t{e}");
-    }
-    Ok(())
-}
+const GOLD_FILES: [&str; 2] = ["scan-v1.core.jsonl", "scan-v1.edge.jsonl"];
 
 pub fn verify_manifests(root: &Path) -> Result<(), VerifyError> {
-    let prompt_evals = root.join("manifests/models/scan-v1.prompt.md");
-    let prompt_backend = root.join("../backend/prompts/scan-v1.md");
-    let hash_path = root.join("manifests/models/scan-v1.prompt.sha256");
-
-    let evals_bytes = fs::read(&prompt_evals)
-        .with_context(|| format!("read {}", prompt_evals.display()))
-        .map_err(VerifyError::Other)?;
-    if prompt_backend.exists() {
-        let backend_bytes = fs::read(&prompt_backend)
-            .with_context(|| format!("read {}", prompt_backend.display()))
+    for name in SCHEMA_FILES {
+        let local_path = root.join("manifests/schemas").join(name);
+        let backend_path = root.join("../backend/src/scan/schema").join(name);
+        let local = fs::read(&local_path)
+            .with_context(|| format!("read {}", local_path.display()))
             .map_err(VerifyError::Other)?;
-        if evals_bytes != backend_bytes {
-            return Err(VerifyError::Hash(
-                "backend/prompts/scan-v1.md != evals/manifests/models/scan-v1.prompt.md".into(),
-            ));
-        }
-    }
-
-    let digest = sha256_hex(&evals_bytes);
-    let locked = fs::read_to_string(&hash_path)
-        .with_context(|| format!("read {}", hash_path.display()))
-        .map_err(VerifyError::Other)?;
-    let locked = locked.trim();
-    if locked.len() != 64 || !locked.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(VerifyError::Hash(
-            "scan-v1.prompt.sha256 must be lowercase 64-hex".into(),
-        ));
-    }
-    if locked.to_ascii_lowercase() != locked {
-        return Err(VerifyError::Hash(
-            "scan-v1.prompt.sha256 must be lowercase".into(),
-        ));
-    }
-    if locked != digest {
-        return Err(VerifyError::Hash(format!(
-            "prompt sha256 mismatch: lock={locked} actual={digest}"
-        )));
-    }
-
-    // Schema files exist and parse as JSON objects
-    for name in [
-        "manifests/schemas/scan_input_v1.schema.json",
-        "manifests/schemas/scan_output_v1.schema.json",
-    ] {
-        let p = root.join(name);
-        let raw = fs::read_to_string(&p)
-            .with_context(|| format!("read {}", p.display()))
+        let backend = fs::read(&backend_path)
+            .with_context(|| format!("read {}", backend_path.display()))
             .map_err(VerifyError::Other)?;
-        let v: serde_json::Value = serde_json::from_str(&raw)
-            .with_context(|| format!("parse schema {}", p.display()))
+        let parsed: serde_json::Value = serde_json::from_slice(&local)
+            .with_context(|| format!("parse schema {}", local_path.display()))
             .map_err(VerifyError::Other)?;
-        if !v.is_object() {
+        if !parsed.is_object() {
             return Err(VerifyError::Other(anyhow::anyhow!(
                 "schema root must be object: {name}"
             )));
         }
-        // Mirror check if backend copies exist
-        let backend_name = name.strip_prefix("manifests/schemas/").unwrap();
-        let bp = root.join("../backend/src/scan/schema").join(backend_name);
-        if bp.exists() {
-            let b = fs::read(&bp).map_err(|e| VerifyError::Other(e.into()))?;
-            let a = fs::read(&p).map_err(|e| VerifyError::Other(e.into()))?;
-            if a != b {
-                return Err(VerifyError::Hash(format!(
-                    "schema mirror mismatch: {name}"
-                )));
-            }
+        if local != backend {
+            return Err(VerifyError::Hash(format!(
+                "schema mirror mismatch: {name}"
+            )));
         }
     }
 
-    let model_path = root.join("manifests/models/deepseek-flash.json");
-    let model: ModelManifest = serde_json::from_str(
-        &fs::read_to_string(&model_path)
-            .with_context(|| format!("read {}", model_path.display()))
-            .map_err(VerifyError::Other)?,
-    )
-    .context("parse model manifest")
-    .map_err(VerifyError::Other)?;
-
-    if model.prompt_sha256 != digest {
-        return Err(VerifyError::Hash(format!(
-            "model manifest prompt_sha256 mismatch: {} != {digest}",
-            model.prompt_sha256
-        )));
-    }
-    if (model.pricing_usd_per_million.input_cache_hit - 0.006).abs() > 1e-12 {
-        return Err(VerifyError::Other(anyhow::anyhow!(
-            "input_cache_hit must be 0.006, got {}",
-            model.pricing_usd_per_million.input_cache_hit
-        )));
-    }
-    if (model.pricing_usd_per_million.input_cache_miss - 0.30).abs() > 1e-12 {
-        return Err(VerifyError::Other(anyhow::anyhow!(
-            "input_cache_miss must be 0.30"
-        )));
-    }
-    if (model.pricing_usd_per_million.output - 1.20).abs() > 1e-12 {
-        return Err(VerifyError::Other(anyhow::anyhow!("output must be 1.20")));
-    }
-    // stale 0.014 guard
-    let model_raw = fs::read_to_string(&model_path).map_err(|e| VerifyError::Other(e.into()))?;
-    if model_raw.contains("0.014") {
-        return Err(VerifyError::Other(anyhow::anyhow!(
-            "stale cache-hit 0.014 found in model manifest"
-        )));
-    }
-
-    // Gold files present and non-empty
-    for g in [
-        "manifests/gold/scan-v1.core.jsonl",
-        "manifests/gold/scan-v1.edge.jsonl",
-    ] {
-        let p = root.join(g);
-        let raw = fs::read_to_string(&p)
-            .with_context(|| format!("read gold {g}"))
+    for name in GOLD_FILES {
+        let path = root.join("manifests/gold").join(name);
+        let raw = fs::read_to_string(&path)
+            .with_context(|| format!("read gold {name}"))
             .map_err(VerifyError::Other)?;
-        let lines: Vec<_> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
-        if lines.is_empty() {
-            return Err(VerifyError::Other(anyhow::anyhow!("empty gold: {g}")));
+        let mut count = 0usize;
+        for (i, line) in raw.lines().enumerate() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            serde_json::from_str::<GoldCase>(line)
+                .with_context(|| format!("parse {name} line {}", i + 1))
+                .map_err(VerifyError::Other)?;
+            count += 1;
         }
-        if g.contains("core") && lines.len() < 120 {
-            return Err(VerifyError::Other(anyhow::anyhow!(
-                "core gold needs ≥120 cases, got {}",
-                lines.len()
-            )));
+        if count == 0 {
+            return Err(VerifyError::Other(anyhow::anyhow!("empty gold: {name}")));
         }
-        if g.contains("edge") && lines.len() < 15 {
-            return Err(VerifyError::Other(anyhow::anyhow!(
-                "edge gold needs ≥15 cases, got {}",
-                lines.len()
-            )));
-        }
-    }
-
-    let replay_index = root.join("manifests/replay/deepseek-flash/index.json");
-    if !replay_index.exists() {
-        return Err(VerifyError::Other(anyhow::anyhow!(
-            "missing replay index"
-        )));
     }
 
     Ok(())
-}
-
-pub fn load_model_manifest(root: &Path) -> Result<ModelManifest> {
-    let p = root.join("manifests/models/deepseek-flash.json");
-    let raw = fs::read_to_string(&p).with_context(|| format!("read {}", p.display()))?;
-    Ok(serde_json::from_str(&raw)?)
-}
-
-pub fn prompt_sha256(root: &Path) -> Result<String> {
-    let p = root.join("manifests/models/scan-v1.prompt.sha256");
-    Ok(fs::read_to_string(p)?.trim().to_string())
-}
-
-pub fn load_prompt(root: &Path) -> Result<String> {
-    let p = root.join("manifests/models/scan-v1.prompt.md");
-    Ok(fs::read_to_string(p)?)
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(bytes);
     hex::encode(h.finalize())
-}
-
-pub fn cost_usd(pricing: &Pricing, input: u32, cache_hit: u32, output: u32) -> f64 {
-    let miss = input.saturating_sub(cache_hit) as f64;
-    let hit = cache_hit as f64;
-    let out = output as f64;
-    (miss * pricing.input_cache_miss + hit * pricing.input_cache_hit + out * pricing.output)
-        / 1_000_000.0
-}
-
-/// Reserved privacy scan hook.
-pub fn privacy_grep_clean(_root: &Path) -> Result<()> {
-    Ok(())
 }

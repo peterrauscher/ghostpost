@@ -35,7 +35,7 @@ pub fn cost_usd(usage: &Usage) -> f64 {
     usage.input_tokens as f64 * PRICE_INPUT_PER_MTOK / 1_000_000.0
 }
 
-// ---- Policy tables (mirror backend/prompts/scan-v1.md) ----------------------
+// ---- Policy tables (must match REASON_BY_CATEGORY in backend/src/scan/validate.rs) ----
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
