@@ -187,7 +187,10 @@ async fn worker_reads_only_the_pinned_etag_then_atomically_commits_multifile_rec
     let stale = normalize(&pool, blob.clone(), &item, "stale-owner")
         .await
         .expect_err("a stale lease cannot publish normalized content");
-    assert!(stale.to_string().contains("lost import fence"));
+    assert!(
+        stale.to_string().contains("lost import fence"),
+        "stale-lease normalize failed with an unexpected error: {stale}"
+    );
     assert_eq!(
         blob.calls(),
         vec![
@@ -392,7 +395,10 @@ async fn x_worker_orders_shards_joins_notes_preserves_tombstones_and_coalesces_c
     let stale = normalize(&pool, blob.clone(), &item, "x-stale-owner")
         .await
         .expect_err("the stale lease leaves the worker's normalized X records inspectable");
-    assert!(stale.to_string().contains("lost import fence"));
+    assert!(
+        stale.to_string().contains("lost import fence"),
+        "stale-lease normalize failed with an unexpected error: {stale}"
+    );
 
     let staged: Vec<serde_json::Value> = sqlx::query_scalar(
         "SELECT record_json FROM import_staging_records WHERE tenant_id=$1 AND import_id=$2 ORDER BY source_revision_id",
