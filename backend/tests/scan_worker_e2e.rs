@@ -1,10 +1,10 @@
 //! Scan worker e2e with stub provider (requires DATABASE_URL).
+use ghostpost_backend::config::Config;
+use ghostpost_backend::db::migrate;
 use ghostpost_backend::jobs::scan_posts;
 use ghostpost_backend::repository::{onboarding, scans, users, work_items};
 use ghostpost_backend::scan::llm::stub::StubDeterministicProvider;
 use ghostpost_backend::scan::llm::ScanLlmProvider;
-use ghostpost_backend::config::Config;
-use ghostpost_backend::db::migrate;
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -142,14 +142,13 @@ RETURNING id
         .await
         .expect("handle");
 
-    let status: String = sqlx::query_scalar(
-        "SELECT status FROM scans WHERE tenant_id=$1 AND id=$2",
-    )
-    .bind(tenant.id)
-    .bind(scan.id)
-    .fetch_one(&pool)
-    .await
-    .expect("status");
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM scans WHERE tenant_id=$1 AND id=$2")
+            .bind(tenant.id)
+            .bind(scan.id)
+            .fetch_one(&pool)
+            .await
+            .expect("status");
     assert_eq!(status, "succeeded");
 
     // model_attempts fenced only
@@ -182,7 +181,12 @@ WHERE table_name='model_attempts'
     .fetch_all(&pool)
     .await
     .expect("cols");
-    for bad in ["raw_prompt", "raw_completion", "prompt_text", "completion_text"] {
+    for bad in [
+        "raw_prompt",
+        "raw_completion",
+        "prompt_text",
+        "completion_text",
+    ] {
         assert!(!cols.iter().any(|c| c == bad), "found forbidden col {bad}");
     }
 }

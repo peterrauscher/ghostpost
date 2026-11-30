@@ -2,11 +2,11 @@
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
+use base64::Engine;
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use thiserror::Error;
-use base64::Engine;
 use zeroize::Zeroize;
 
 const NONCE_LEN: usize = 12;
@@ -71,7 +71,6 @@ pub fn open_bytes(key: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>, CryptoError>
     let nonce = Nonce::from_slice(nonce_bytes);
     cipher.decrypt(nonce, ct).map_err(|_| CryptoError::Open)
 }
-
 
 /// Open an online sealed value with the current seal key, then
 /// `WORKOS_COOKIE_PASSWORD_PREVIOUS` when set (password rotation window).

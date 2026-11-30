@@ -13,8 +13,14 @@ async fn guessed_route_not_registered() {
     let app = build_app(pool, mock, KEY_K1_JSON);
 
     let cases = [
-        ("POST", "/v1/scans/00000000-0000-0000-0000-000000000001/cancel"),
-        ("GET", "/v1/scans/00000000-0000-0000-0000-000000000001/model-run"),
+        (
+            "POST",
+            "/v1/scans/00000000-0000-0000-0000-000000000001/cancel",
+        ),
+        (
+            "GET",
+            "/v1/scans/00000000-0000-0000-0000-000000000001/model-run",
+        ),
         ("GET", "/v1/model-runs/x"),
         ("GET", "/v1/source-accounts"),
         ("POST", "/v1/source-accounts"),

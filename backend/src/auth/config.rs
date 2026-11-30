@@ -63,7 +63,9 @@ fn parse_csv_origins(key: &str, raw: &str) -> AppResult<Vec<String>> {
         out.push(normalize_no_trailing_slash(key, part)?);
     }
     if out.is_empty() {
-        return Err(AppError::Config(format!("{key} must list at least one origin")));
+        return Err(AppError::Config(format!(
+            "{key} must list at least one origin"
+        )));
     }
     Ok(out)
 }
@@ -80,9 +82,12 @@ impl AuthConfig {
             ));
         }
         let session_keys = SessionKeyring::parse(&require_env("APP_SESSION_KEYS")?)?;
-        let auth_web_origins = parse_csv_origins("AUTH_WEB_ORIGINS", &require_env("AUTH_WEB_ORIGINS")?)?;
-        let cors_allowed_origins =
-            parse_csv_origins("CORS_ALLOWED_ORIGINS", &require_env("CORS_ALLOWED_ORIGINS")?)?;
+        let auth_web_origins =
+            parse_csv_origins("AUTH_WEB_ORIGINS", &require_env("AUTH_WEB_ORIGINS")?)?;
+        let cors_allowed_origins = parse_csv_origins(
+            "CORS_ALLOWED_ORIGINS",
+            &require_env("CORS_ALLOWED_ORIGINS")?,
+        )?;
         // Mirror check (order-insensitive).
         let mut a = auth_web_origins.clone();
         let mut b = cors_allowed_origins.clone();

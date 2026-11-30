@@ -33,7 +33,9 @@ export default function HomeScreen() {
     return (
       <Screen tone="tint">
         <View style={styles.center}>
-          <AppText color={colors.riskHighText}>Couldn&apos;t load dashboard.</AppText>
+          <AppText color={colors.riskHighText}>
+            Couldn&apos;t load dashboard.
+          </AppText>
           <AppText color={colors.accent} onPress={() => dashboard.refetch()}>
             Try again
           </AppText>
@@ -50,7 +52,9 @@ export default function HomeScreen() {
           onAvatarPress={() => router.navigate('/(tabs)/profile')}
         />
         <AuditBanner
-          headline={data?.auditHeadline ?? 'we found posts that could raise red flags'}
+          headline={
+            data?.auditHeadline ?? 'we found posts that could raise red flags'
+          }
           onReview={() => router.navigate('/review')}
         />
         <View style={styles.chips}>

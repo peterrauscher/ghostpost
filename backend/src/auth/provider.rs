@@ -91,7 +91,11 @@ pub mod sdk {
     }
 
     impl SdkWorkosProvider {
-        pub fn new(api_key: &str, client_id: &str, webhook_secret: &str) -> Result<Self, ProviderError> {
+        pub fn new(
+            api_key: &str,
+            client_id: &str,
+            webhook_secret: &str,
+        ) -> Result<Self, ProviderError> {
             if api_key.trim().is_empty() || client_id.trim().is_empty() {
                 return Err(ProviderError::Config(
                     "WORKOS_API_KEY and WORKOS_CLIENT_ID are required".into(),
@@ -112,7 +116,10 @@ pub mod sdk {
                 return Err(ProviderError::Config("WORKOS_API_KEY is required".into()));
             }
             Ok(Self {
-                client: Client::builder().api_key(api_key).client_id("restore-replay").build(),
+                client: Client::builder()
+                    .api_key(api_key)
+                    .client_id("restore-replay")
+                    .build(),
                 webhook: WebhookVerifier::new("restore-replay-unused"),
             })
         }
@@ -233,8 +240,9 @@ pub mod sdk {
             &self,
             refresh_token: &str,
         ) -> Result<ProviderAuthSession, ProviderError> {
-            let params =
-                AuthenticateWithRefreshTokenParams::new(SecretString::from(refresh_token.to_string()));
+            let params = AuthenticateWithRefreshTokenParams::new(SecretString::from(
+                refresh_token.to_string(),
+            ));
             let resp = self
                 .client
                 .user_management()
@@ -273,8 +281,8 @@ pub mod sdk {
             signature_header: &str,
             body: &[u8],
         ) -> Result<VerifiedWebhookEvent, ProviderError> {
-            let body_str = std::str::from_utf8(body)
-                .map_err(|err| ProviderError::Webhook(err.to_string()))?;
+            let body_str =
+                std::str::from_utf8(body).map_err(|err| ProviderError::Webhook(err.to_string()))?;
             let event = self
                 .webhook
                 .construct_event(signature_header, body_str)

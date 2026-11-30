@@ -18,12 +18,23 @@ import { OnboardingMascot } from '@/components/onboarding/OnboardingMascot';
 import { PlatformIcon } from '@/components/PlatformIcon';
 import { mergeOnboarding } from '@/domain/onboarding';
 import type { PlatformId } from '@/domain/types';
-import { useOnboardingQuery, useSubmitOnboardingMutation } from '@/features/hooks';
+import {
+  useOnboardingQuery,
+  useSubmitOnboardingMutation,
+} from '@/features/hooks';
 import { api } from '@/services/api';
 
-const DISPLAY_LABELS: Partial<Record<PlatformId, string>> = { x: 'X (Twitter)' };
+const DISPLAY_LABELS: Partial<Record<PlatformId, string>> = {
+  x: 'X (Twitter)',
+};
 
-const PLATFORM_ORDER: Record<PlatformId, number> = { instagram: 0, x: 1, tiktok: 2, facebook: 3, reddit: 4 };
+const PLATFORM_ORDER: Record<PlatformId, number> = {
+  instagram: 0,
+  x: 1,
+  tiktok: 2,
+  facebook: 3,
+  reddit: 4,
+};
 
 /** Presentation-only: LinkedIn is not a supported platform and is never selectable or saved. */
 function LinkedInLogo() {
@@ -35,14 +46,31 @@ function LinkedInLogo() {
 }
 
 const styles = StyleSheet.create({
-  linkedIn: { width: 44, height: 44, borderRadius: 10, backgroundColor: '#0A66C2', alignItems: 'center', justifyContent: 'center' },
-  linkedInGlyph: { color: '#FFFFFF', fontSize: 24, fontWeight: '800', letterSpacing: -1 },
+  linkedIn: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: '#0A66C2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  linkedInGlyph: {
+    color: '#FFFFFF',
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: -1,
+  },
   section: { marginTop: 16 },
 });
 
 export default function PlatformsScreen() {
   const onboarding = useOnboardingQuery();
-  const catalog = useQuery({ queryKey: ['platform-catalog'], queryFn: () => api.getPlatforms() });
+
+  const catalog = useQuery({
+    queryKey: ['platform-catalog'],
+    queryFn: () => api.getPlatforms(),
+  });
+
   const save = useSubmitOnboardingMutation();
   const [selection, setSelection] = useState<PlatformId[] | null>(null);
   const [consent, setConsent] = useState<boolean | null>(null);
@@ -51,15 +79,27 @@ export default function PlatformsScreen() {
   const answers = onboarding.data;
 
   const platforms = useMemo(
-    () => catalog.data?.platforms.slice().sort((a, b) => PLATFORM_ORDER[a.id] - PLATFORM_ORDER[b.id]),
+    () =>
+      catalog.data?.platforms
+        .slice()
+        .sort((a, b) => PLATFORM_ORDER[a.id] - PLATFORM_ORDER[b.id]),
     [catalog.data],
   );
 
   const revision = catalog.data?.revision;
-  const enabled = (platforms ?? []).flatMap((platform) => (platform.archiveEnabled ? [platform.id] : []));
-  const selected = (selection ?? answers?.answers.platforms ?? []).filter((id) => enabled.includes(id));
+
+  const enabled = (platforms ?? []).flatMap((platform) =>
+    platform.archiveEnabled ? [platform.id] : [],
+  );
+
+  const selected = (selection ?? answers?.answers.platforms ?? []).filter(
+    (id) => enabled.includes(id),
+  );
+
   const stored = answers?.answers.disclosureConsent;
-  const accepted = consent ?? (stored?.accepted === true && stored.version === revision);
+
+  const accepted =
+    consent ?? (stored?.accepted === true && stored.version === revision);
 
   const ready = !!answers && !!platforms && !!revision;
 
@@ -68,7 +108,10 @@ export default function PlatformsScreen() {
     : onboarding.isError || catalog.isError
       ? {
           kind: 'error',
-          message: errorMessage(onboarding.error ?? catalog.error, 'Could not load your accounts.'),
+          message: errorMessage(
+            onboarding.error ?? catalog.error,
+            'Could not load your accounts.',
+          ),
           onRetry: () => {
             if (onboarding.isError) void onboarding.refetch();
 
@@ -84,10 +127,23 @@ export default function PlatformsScreen() {
 
     try {
       await save.mutateAsync(
-        mergeOnboarding(answers, { platforms: selected, disclosureConsent: { accepted: true, version: revision } }, 3, true),
+        mergeOnboarding(
+          answers,
+          {
+            platforms: selected,
+            disclosureConsent: { accepted: true, version: revision },
+          },
+          3,
+          true,
+        ),
       );
     } catch (cause: unknown) {
-      setSaveError(errorMessage(cause instanceof Error ? cause : null, 'Could not save your accounts. Please try again.'));
+      setSaveError(
+        errorMessage(
+          cause instanceof Error ? cause : null,
+          'Could not save your accounts. Please try again.',
+        ),
+      );
 
       return;
     }
@@ -127,7 +183,14 @@ export default function PlatformsScreen() {
             />
           );
         })}
-        <ChoiceTile key="linkedin" label="LinkedIn" leading={<LinkedInLogo />} selected={false} disabled note="Coming soon" />
+        <ChoiceTile
+          key="linkedin"
+          label="LinkedIn"
+          leading={<LinkedInLogo />}
+          selected={false}
+          disabled
+          note="Coming soon"
+        />
       </TileGrid>
       <View style={styles.section}>
         <OnboardingCard>

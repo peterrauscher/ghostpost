@@ -1,20 +1,48 @@
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { api } from '@/services/api';
 import { ApiError } from '@/services/api/problem';
-import { clearLocalSession, getBearerToken, getPendingAuthFlow, setBearerToken, setPendingAuthFlow, type PendingAuthFlow } from '@/services/api/session';
+import {
+  clearLocalSession,
+  getBearerToken,
+  getPendingAuthFlow,
+  setBearerToken,
+  setPendingAuthFlow,
+  type PendingAuthFlow,
+} from '@/services/api/session';
 import type { UserProfile } from '@/domain/types';
 
 type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
-interface MagicFlow { state: string; email: string; expiresAt: string; exchangeSecret?: string }
-interface AuthContextValue {
-  status: AuthStatus; user: UserProfile | null; sessionGeneration: number; error: string | null; pendingEmail: string | null;
-  requestCode(email: string): Promise<void>; verifyCode(code: string): Promise<void>;
-  signOut(): Promise<void>;
-  localOnlySignOut(): Promise<void>; deleteAccount(): Promise<void>; refreshProfile(): Promise<void>;
+
+interface MagicFlow extends PendingAuthFlow {
+  email: string;
 }
+
+interface AuthContextValue {
+  status: AuthStatus;
+  user: UserProfile | null;
+  sessionGeneration: number;
+  error: string | null;
+  pendingEmail: string | null;
+  requestCode(email: string): Promise<void>;
+  verifyCode(code: string): Promise<void>;
+  signOut(): Promise<void>;
+  localOnlySignOut(): Promise<void>;
+  deleteAccount(): Promise<void>;
+  refreshProfile(): Promise<void>;
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -26,15 +54,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
 
   const refreshProfile = useCallback(async () => {
-    try { const profile = await api.getProfile(); setUser(profile); setStatus('authenticated'); }
-    catch { setUser(null); setStatus('unauthenticated'); }
+    try {
+      const profile = await api.getProfile();
+      setUser(profile);
+      setStatus('authenticated');
+    } catch {
+      setUser(null);
+      setStatus('unauthenticated');
+    }
   }, []);
 
-  useEffect(() => { void (async () => { if (Platform.OS !== 'web' && !await getBearerToken()) { setStatus('unauthenticated'); return; } await refreshProfile(); })(); }, [refreshProfile]);
+  useEffect(() => {
+    void (async () => {
+      if (Platform.OS !== 'web' && !(await getBearerToken())) {
+        setStatus('unauthenticated');
+
+        return;
+      }
+
+      await refreshProfile();
+    })();
+  }, [refreshProfile]);
 
   const finishLocalLogout = useCallback(async () => {
-    await client.cancelQueries(); client.clear(); await clearLocalSession();
-    setUser(null); setStatus('unauthenticated'); setGeneration((value) => value + 1);
+    await client.cancelQueries();
+    client.clear();
+    await clearLocalSession();
+    setUser(null);
+    setStatus('unauthenticated');
+    setGeneration((value) => value + 1);
   }, [client]);
 
   const magicFlow = useRef<MagicFlow | null>(null);
@@ -44,9 +92,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const email = rawEmail.trim();
     const kind = Platform.OS === 'web' ? 'web' : 'native';
     const sent = await api.sendCode(kind, email);
-    const flow: MagicFlow = { state: sent.state, email, expiresAt: sent.expiresAt, exchangeSecret: sent.exchangeSecret };
+
+    const flow: MagicFlow = {
+      state: sent.state,
+      email,
+      expiresAt: sent.expiresAt,
+      exchangeSecret: sent.exchangeSecret,
+    };
+
     magicFlow.current = flow;
-    if (kind === 'native') await setPendingAuthFlow(flow as PendingAuthFlow);
+
+    if (kind === 'native') await setPendingAuthFlow(flow);
     setPendingEmail(email);
     setError(null);
   }, []);
@@ -57,46 +113,126 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const verifyCode = useCallback(async (code: string) => {
     const kind = Platform.OS === 'web' ? 'web' : 'native';
     const stored = kind === 'native' ? await getPendingAuthFlow() : null;
-    const flow: MagicFlow | null = magicFlow.current
-      ?? (stored?.state && stored.email
-        ? { state: stored.state, email: stored.email, expiresAt: stored.expiresAt, exchangeSecret: stored.exchangeSecret }
+
+    const flow: MagicFlow | null =
+      magicFlow.current ??
+      (stored?.state && stored.email
+        ? {
+            state: stored.state,
+            email: stored.email,
+            expiresAt: stored.expiresAt,
+            exchangeSecret: stored.exchangeSecret,
+          }
         : null);
-    if (!flow?.email || !flow.state || Date.parse(flow.expiresAt) <= Date.now()) {
+
+    if (
+      !flow?.email ||
+      !flow.state ||
+      Date.parse(flow.expiresAt) <= Date.now()
+    ) {
       magicFlow.current = null;
+
       if (kind === 'native') await setPendingAuthFlow(null);
-      throw new Error('Your sign-in request expired. Start again with your email.');
+      throw new Error(
+        'Your sign-in request expired. Start again with your email.',
+      );
     }
+
     try {
       if (kind === 'web') {
         await api.verifyCodeWeb(flow.state, flow.email, code);
       } else {
-        if (!flow.exchangeSecret) throw new Error('Sign-in request is missing its proof');
-        const result = await api.verifyCodeNative(flow.state, flow.email, code, flow.exchangeSecret);
-        if (result.session.kind !== 'bearer') throw new Error('Unsupported session response');
+        if (!flow.exchangeSecret)
+          throw new Error('Sign-in request is missing its proof');
+
+        const result = await api.verifyCodeNative(
+          flow.state,
+          flow.email,
+          code,
+          flow.exchangeSecret,
+        );
+
+        if (result.session.kind !== 'bearer')
+          throw new Error('Unsupported session response');
         await setBearerToken(result.session.token);
         await setPendingAuthFlow(null);
       }
+
       magicFlow.current = null;
       setPendingEmail(null);
       const profile = await api.getProfile();
-      setUser(profile); setStatus('authenticated'); setGeneration((value) => value + 1); setError(null);
+      setUser(profile);
+      setStatus('authenticated');
+      setGeneration((value) => value + 1);
+      setError(null);
     } catch (cause) {
-      const discard = cause instanceof ApiError && (cause.status === 403 || cause.status === 410);
+      const discard =
+        cause instanceof ApiError &&
+        (cause.status === 403 || cause.status === 410);
+
       if (discard) {
         magicFlow.current = null;
         setPendingEmail(null);
+
         if (kind === 'native') await setPendingAuthFlow(null);
       }
+
       throw cause;
     }
   }, []);
 
-  const signOut = useCallback(async () => { await api.logout(); await finishLocalLogout(); }, [finishLocalLogout]);
-  const localOnlySignOut = useCallback(async () => { if (Platform.OS === 'web') throw new Error('Web sign-out requires server confirmation'); await finishLocalLogout(); }, [finishLocalLogout]);
-  const deleteAccount = useCallback(async () => { await api.deleteAccount(Crypto.randomUUID()); await finishLocalLogout(); }, [finishLocalLogout]);
+  const signOut = useCallback(async () => {
+    await api.logout();
+    await finishLocalLogout();
+  }, [finishLocalLogout]);
 
-  const value = useMemo(() => ({ status, user, sessionGeneration, error, pendingEmail, requestCode, verifyCode, signOut, localOnlySignOut, deleteAccount, refreshProfile }), [status, user, sessionGeneration, error, pendingEmail, requestCode, verifyCode, signOut, localOnlySignOut, deleteAccount, refreshProfile]);
+  const localOnlySignOut = useCallback(async () => {
+    if (Platform.OS === 'web')
+      throw new Error('Web sign-out requires server confirmation');
+    await finishLocalLogout();
+  }, [finishLocalLogout]);
+
+  const deleteAccount = useCallback(async () => {
+    await api.deleteAccount(Crypto.randomUUID());
+    await finishLocalLogout();
+  }, [finishLocalLogout]);
+
+  const value = useMemo(
+    () => ({
+      status,
+      user,
+      sessionGeneration,
+      error,
+      pendingEmail,
+      requestCode,
+      verifyCode,
+      signOut,
+      localOnlySignOut,
+      deleteAccount,
+      refreshProfile,
+    }),
+    [
+      status,
+      user,
+      sessionGeneration,
+      error,
+      pendingEmail,
+      requestCode,
+      verifyCode,
+      signOut,
+      localOnlySignOut,
+      deleteAccount,
+      refreshProfile,
+    ],
+  );
+
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-export function useAuth() { const value = useContext(AuthContext); if (!value) throw new Error('useAuth must be used inside AuthProvider'); return value; }
+export function useAuth() {
+  const value = useContext(AuthContext);
+
+  if (!value) throw new Error('useAuth must be used inside AuthProvider');
+
+  return value;
+}

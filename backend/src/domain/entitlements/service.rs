@@ -162,16 +162,19 @@ fn map_effective(grant: &EntitlementGrant, used: i64) -> EffectiveEntitlement {
         .platform_limit
         .unwrap_or(FREE_BETA_PLATFORM_LIMIT)
         .max(1);
-    let rescans_remaining = grant.rescan_limit.map(|lim| (lim as i64 - used).max(0) as i32);
-    let active = grant.revoked_at.is_none()
-        && grant
-            .valid_until
-            .map(|u| u > Utc::now())
-            .unwrap_or(true);
+    let rescans_remaining = grant
+        .rescan_limit
+        .map(|lim| (lim as i64 - used).max(0) as i32);
+    let active =
+        grant.revoked_at.is_none() && grant.valid_until.map(|u| u > Utc::now()).unwrap_or(true);
     EffectiveEntitlement {
         grant_id: grant.id,
         product_id: grant.product_key.clone(),
-        status: if active { "active".into() } else { "inactive".into() },
+        status: if active {
+            "active".into()
+        } else {
+            "inactive".into()
+        },
         valid_from: grant.valid_from,
         expires_at: grant.valid_until,
         review_access: grant.review_access && active,

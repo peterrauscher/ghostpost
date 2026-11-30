@@ -30,7 +30,12 @@ async fn two_native_context_exchange_proof_binding() {
 
     // Wrong exchangeSecret for flow 1 → 403.
     let mismatch = verify_code_native(&app, &state1, &email1, LOGIN_CODE, &secret2).await;
-    assert_eq!(mismatch.status, StatusCode::FORBIDDEN, "{}", mismatch.text());
+    assert_eq!(
+        mismatch.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        mismatch.text()
+    );
 
     // Correct binding → 200 + bearer T1.
     let ok = verify_code_native(&app, &state1, &email1, LOGIN_CODE, &secret1).await;

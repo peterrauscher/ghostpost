@@ -148,8 +148,18 @@ pub fn minimize_text(raw: &str) -> String {
         s = s.replace(pat, "\n");
     }
     for pat in [
-        "</p>", "</div>", "</li>", "</tr>", "</h1>", "</h2>", "</h3>", "</h4>",
-        "</blockquote>", "</pre>", "</section>", "</article>",
+        "</p>",
+        "</div>",
+        "</li>",
+        "</tr>",
+        "</h1>",
+        "</h2>",
+        "</h3>",
+        "</h4>",
+        "</blockquote>",
+        "</pre>",
+        "</section>",
+        "</article>",
     ] {
         s = s.replace(pat, "\n");
     }
@@ -364,10 +374,7 @@ fn split_once<'a>(text: &'a str, max_scalars: usize) -> (&'a str, &'a str) {
 }
 
 fn byte_index_at_scalar(s: &str, n: usize) -> usize {
-    s.char_indices()
-        .nth(n)
-        .map(|(i, _)| i)
-        .unwrap_or(s.len())
+    s.char_indices().nth(n).map(|(i, _)| i).unwrap_or(s.len())
 }
 
 fn grapheme_safe_cut(s: &str, max_scalars: usize) -> usize {
@@ -410,7 +417,10 @@ pub fn compute_batch_id(
     scan_id: Uuid,
     batch_ordinal: u32,
     prompt_sha256: &[u8; 32],
-    items: &[(/* content_hmac */ &[u8], u32 /* segment_ordinal */)],
+    items: &[(
+        /* content_hmac */ &[u8],
+        u32, /* segment_ordinal */
+    )],
 ) -> String {
     let mut mac =
         HmacSha256::new_from_slice(&key.secret).expect("HMAC key length is valid for sha256");
@@ -462,10 +472,7 @@ pub fn pack_batches(
         let mut segs = segment_text(&mini, limits.max_scalars);
         // re-split if a segment still exceeds token budget alone
         let overhead = limits.system_prompt_token_estimate + 64;
-        let item_budget = limits
-            .max_tokens
-            .saturating_sub(overhead)
-            .max(64);
+        let item_budget = limits.max_tokens.saturating_sub(overhead).max(64);
         let mut final_segs = Vec::new();
         for seg in segs.drain(..) {
             let mut stack = vec![seg];
@@ -475,7 +482,10 @@ pub fn pack_batches(
                     final_segs.push(s);
                 } else {
                     let target_scalars = ((item_budget as usize).saturating_mul(4)).max(64);
-                    let smaller = segment_text(&s, target_scalars.min(scalar_len(&s).saturating_sub(1).max(1)));
+                    let smaller = segment_text(
+                        &s,
+                        target_scalars.min(scalar_len(&s).saturating_sub(1).max(1)),
+                    );
                     if smaller.len() <= 1 {
                         // cannot split further; keep as-is (plan: never drop)
                         final_segs.push(s);
@@ -694,7 +704,8 @@ mod tests {
                 !s.ends_with('\u{200d}'),
                 "segment must not end inside ZWJ sequence: {s:?}"
             );
-            if s.contains('👨') || s.contains('👩') || s.contains('👧') || s.contains('👦') {
+            if s.contains('👨') || s.contains('👩') || s.contains('👧') || s.contains('👦')
+            {
                 assert!(s.contains(emoji), "partial family emoji in segment: {s:?}");
             }
         }

@@ -22,7 +22,10 @@ import {
 } from '@/features/hooks';
 import { useLifecycle } from '@/providers/lifecycle-provider';
 import { api } from '@/services/api';
-import { bodyFromPickerAsset, putArchiveBytes } from '@/services/api/archive-upload';
+import {
+  bodyFromPickerAsset,
+  putArchiveBytes,
+} from '@/services/api/archive-upload';
 import { colors, radii } from '@/theme';
 
 type SupportedPlatform = 'reddit' | 'x';
@@ -40,13 +43,17 @@ const upcoming = [
 
 type PillTone = 'ready' | 'error' | 'pending' | 'busy' | 'idle';
 
-const pillTones: Record<PillTone, { backgroundColor: string; color: string }> = {
-  ready: { backgroundColor: colors.riskLowBg, color: colors.riskLowText },
-  error: { backgroundColor: colors.riskHighBg, color: colors.riskHighText },
-  pending: { backgroundColor: colors.accentSoft, color: colors.accentDeep },
-  busy: { backgroundColor: colors.riskMediumBg, color: colors.riskMediumText },
-  idle: { backgroundColor: colors.tagBg, color: colors.muted },
-};
+const pillTones: Record<PillTone, { backgroundColor: string; color: string }> =
+  {
+    ready: { backgroundColor: colors.riskLowBg, color: colors.riskLowText },
+    error: { backgroundColor: colors.riskHighBg, color: colors.riskHighText },
+    pending: { backgroundColor: colors.accentSoft, color: colors.accentDeep },
+    busy: {
+      backgroundColor: colors.riskMediumBg,
+      color: colors.riskMediumText,
+    },
+    idle: { backgroundColor: colors.tagBg, color: colors.muted },
+  };
 
 function StatusPill({ label, tone }: { label: string; tone: PillTone }) {
   const palette = pillTones[tone];
@@ -70,31 +77,49 @@ export default function ScanTabScreen() {
   const startScan = useStartScanMutation();
   const save = useSubmitOnboardingMutation();
   const [busy, setBusy] = useState<SupportedPlatform | null>(null);
-  const [messages, setMessages] = useState<Partial<Record<SupportedPlatform, string>>>({});
-  const [errors, setErrors] = useState<Partial<Record<SupportedPlatform, string>>>({});
+
+  const [messages, setMessages] = useState<
+    Partial<Record<SupportedPlatform, string>>
+  >({});
+
+  const [errors, setErrors] = useState<
+    Partial<Record<SupportedPlatform, string>>
+  >({});
+
   const [actionError, setActionError] = useState<string | null>(null);
-  const [savingPlatform, setSavingPlatform] = useState<SupportedPlatform | null>(null);
+
+  const [savingPlatform, setSavingPlatform] =
+    useState<SupportedPlatform | null>(null);
+
   const [focused, setFocused] = useState<SupportedPlatform | null>(null);
   const operation = useRef(false);
 
-  const selected = onboarding.data?.answers.platforms.filter(
-    (id): id is SupportedPlatform => id === 'reddit' || id === 'x',
-  ) ?? [];
+  const selected =
+    onboarding.data?.answers.platforms.filter(
+      (id): id is SupportedPlatform => id === 'reddit' || id === 'x',
+    ) ?? [];
 
-  const consented = onboarding.data?.answers.disclosureConsent.accepted === true;
+  const consented =
+    onboarding.data?.answers.disclosureConsent.accepted === true;
 
-  const platformCards: { id: SupportedPlatform; label: string }[] = onboarding.data
-    ? supported
-    : [];
+  const platformCards: { id: SupportedPlatform; label: string }[] =
+    onboarding.data ? supported : [];
 
   const readyPlatforms = new Set(
-    lifecycle.imports.filter((item) => item.status === 'ready').map((item) => item.platform),
+    lifecycle.imports
+      .filter((item) => item.status === 'ready')
+      .map((item) => item.platform),
   );
 
-  const allReady = selected.length > 0 && selected.every((id) => readyPlatforms.has(id));
+  const allReady =
+    selected.length > 0 && selected.every((id) => readyPlatforms.has(id));
 
   const locked =
-    busy !== null || save.isPending || startScan.isPending || onboarding.isPending || lifecycle.loading;
+    busy !== null ||
+    save.isPending ||
+    startScan.isPending ||
+    onboarding.isPending ||
+    lifecycle.loading;
 
   const missing = selected.filter((id) => !readyPlatforms.has(id));
 
@@ -121,7 +146,10 @@ export default function ScanTabScreen() {
   } else if (selectedProcessing || pendingUploads.length > 0) {
     hint = 'Waiting for your archives to finish processing.';
   } else if (missing.length > 0) {
-    const labels = missing.map((id) => supported.find((item) => item.id === id)?.label ?? id);
+    const labels = missing.map(
+      (id) => supported.find((item) => item.id === id)?.label ?? id,
+    );
+
     hint = `Upload a ZIP for ${labels.join(' and ')} to start.`;
   }
 
@@ -131,7 +159,10 @@ export default function ScanTabScreen() {
     setBusy(platform);
     setActionError(null);
     setErrors((current) => ({ ...current, [platform]: undefined }));
-    setMessages((current) => ({ ...current, [platform]: 'Choose your ZIP export…' }));
+    setMessages((current) => ({
+      ...current,
+      [platform]: 'Choose your ZIP export…',
+    }));
 
     try {
       const result = await DocumentPicker.getDocumentAsync({
@@ -143,17 +174,33 @@ export default function ScanTabScreen() {
       if (result.canceled) return;
       const asset = result.assets[0];
 
-      if (!asset?.size) throw new Error('The selected file has no readable size. Choose another ZIP.');
-      setMessages((current) => ({ ...current, [platform]: 'Reserving private upload…' }));
+      if (!asset?.size)
+        throw new Error(
+          'The selected file has no readable size. Choose another ZIP.',
+        );
+      setMessages((current) => ({
+        ...current,
+        [platform]: 'Reserving private upload…',
+      }));
 
       const reserve = await api.reserveArchiveImport(
-        { platform, contentLength: asset.size, contentType: asset.mimeType || 'application/zip' },
+        {
+          platform,
+          contentLength: asset.size,
+          contentType: asset.mimeType || 'application/zip',
+        },
         Crypto.randomUUID(),
       );
 
-      setMessages((current) => ({ ...current, [platform]: 'Uploading directly to private storage…' }));
+      setMessages((current) => ({
+        ...current,
+        [platform]: 'Uploading directly to private storage…',
+      }));
       await putArchiveBytes(reserve.upload, bodyFromPickerAsset(asset));
-      setMessages((current) => ({ ...current, [platform]: 'Verifying and processing archive…' }));
+      setMessages((current) => ({
+        ...current,
+        [platform]: 'Verifying and processing archive…',
+      }));
       await api.completeArchiveImport(reserve.id, Crypto.randomUUID());
 
       try {
@@ -167,7 +214,9 @@ export default function ScanTabScreen() {
       setErrors((current) => ({
         ...current,
         [platform]:
-          cause instanceof Error ? cause.message : 'Upload failed. Choose your ZIP to retry.',
+          cause instanceof Error
+            ? cause.message
+            : 'Upload failed. Choose your ZIP to retry.',
       }));
     } finally {
       setMessages((current) => ({ ...current, [platform]: undefined }));
@@ -187,13 +236,17 @@ export default function ScanTabScreen() {
         ...onboarding.data,
         answers: {
           ...onboarding.data.answers,
-          platforms: [...new Set([...onboarding.data.answers.platforms, platform])],
+          platforms: [
+            ...new Set([...onboarding.data.answers.platforms, platform]),
+          ],
         },
       });
       await lifecycle.refetch();
     } catch (cause: unknown) {
       setActionError(
-        cause instanceof Error ? cause.message : 'Could not add the platform. Please try again.',
+        cause instanceof Error
+          ? cause.message
+          : 'Could not add the platform. Please try again.',
       );
     } finally {
       setSavingPlatform(null);
@@ -211,13 +264,18 @@ export default function ScanTabScreen() {
         ...onboarding.data,
         answers: {
           ...onboarding.data.answers,
-          disclosureConsent: { ...onboarding.data.answers.disclosureConsent, accepted },
+          disclosureConsent: {
+            ...onboarding.data.answers.disclosureConsent,
+            accepted,
+          },
         },
       });
       await lifecycle.refetch();
     } catch (cause: unknown) {
       setActionError(
-        cause instanceof Error ? cause.message : 'Could not save consent. Please try again.',
+        cause instanceof Error
+          ? cause.message
+          : 'Could not save consent. Please try again.',
       );
     } finally {
       operation.current = false;
@@ -225,7 +283,14 @@ export default function ScanTabScreen() {
   };
 
   const begin = async () => {
-    if (!allReady || !consented || locked || operation.current || selectedProcessing) return;
+    if (
+      !allReady ||
+      !consented ||
+      locked ||
+      operation.current ||
+      selectedProcessing
+    )
+      return;
     operation.current = true;
     setActionError(null);
 
@@ -233,7 +298,8 @@ export default function ScanTabScreen() {
       const ids = lifecycle.imports
         .filter(
           (item) =>
-            item.status === 'ready' && selected.some((platform) => platform === item.platform),
+            item.status === 'ready' &&
+            selected.some((platform) => platform === item.platform),
         )
         .map((item) => item.id);
 
@@ -241,7 +307,9 @@ export default function ScanTabScreen() {
       router.replace({ pathname: '/scan', params: { scanId: scan.id } });
     } catch (cause: unknown) {
       setActionError(
-        cause instanceof Error ? cause.message : 'Could not start your scan. Please try again.',
+        cause instanceof Error
+          ? cause.message
+          : 'Could not start your scan. Please try again.',
       );
     } finally {
       operation.current = false;
@@ -257,13 +325,21 @@ export default function ScanTabScreen() {
               <View accessible accessibilityRole="header">
                 <AppText
                   variant="display"
-                  style={[styles.title, tight && styles.titleTight, wide && styles.titleWide]}>
+                  style={[
+                    styles.title,
+                    tight && styles.titleTight,
+                    wide && styles.titleWide,
+                  ]}>
                   scan your
                 </AppText>
                 <AppText
                   variant="display"
                   color={colors.accentDeep}
-                  style={[styles.title, tight && styles.titleTight, wide && styles.titleWide]}>
+                  style={[
+                    styles.title,
+                    tight && styles.titleTight,
+                    wide && styles.titleWide,
+                  ]}>
                   social data
                 </AppText>
               </View>
@@ -281,7 +357,8 @@ export default function ScanTabScreen() {
             </View>
           </View>
           <AppText color={colors.muted} style={styles.subtitle}>
-            Upload your exported data so we can analyze your posts, comments, and more.
+            Upload your exported data so we can analyze your posts, comments,
+            and more.
           </AppText>
         </View>
 
@@ -296,32 +373,50 @@ export default function ScanTabScreen() {
             <AppText accessibilityRole="alert">
               Could not load your platform selections.
             </AppText>
-            <Button label="Retry loading" onPress={() => void onboarding.refetch()} />
+            <Button
+              label="Retry loading"
+              onPress={() => void onboarding.refetch()}
+            />
           </SurfaceCard>
         ) : null}
 
         {platformCards.map(({ id, label }) => {
           const isSelected = selected.includes(id);
-          const imports = lifecycle.imports.filter((item) => item.platform === id);
+
+          const imports = lifecycle.imports.filter(
+            (item) => item.platform === id,
+          );
+
           const ready = imports.some((item) => item.status === 'ready');
 
           const processing = imports.some((item) =>
             ['uploaded', 'queued', 'normalizing'].includes(item.status),
           );
 
-          const failed = !ready && !processing && imports.some((item) => item.status === 'failed');
+          const failed =
+            !ready &&
+            !processing &&
+            imports.some((item) => item.status === 'failed');
+
           const error = errors[id];
           const uploading = busy === id;
           const disabled = locked || processing || !consented;
 
           const status = (
-            uploading ? { label: 'Uploading', tone: 'busy' }
-              : error ? { label: 'Try again', tone: 'error' }
-                : processing ? { label: 'Processing', tone: 'busy' }
-                  : ready ? { label: 'Ready to scan', tone: 'ready' }
-                    : failed ? { label: 'Upload failed', tone: 'error' }
-                      : !consented && isSelected ? { label: 'Consent needed', tone: 'pending' }
-                        : isSelected ? { label: 'Needs export', tone: 'pending' }
+            uploading
+              ? { label: 'Uploading', tone: 'busy' }
+              : error
+                ? { label: 'Try again', tone: 'error' }
+                : processing
+                  ? { label: 'Processing', tone: 'busy' }
+                  : ready
+                    ? { label: 'Ready to scan', tone: 'ready' }
+                    : failed
+                      ? { label: 'Upload failed', tone: 'error' }
+                      : !consented && isSelected
+                        ? { label: 'Consent needed', tone: 'pending' }
+                        : isSelected
+                          ? { label: 'Needs export', tone: 'pending' }
                           : { label: 'Not selected', tone: 'idle' }
           ) satisfies { label: string; tone: PillTone };
 
@@ -349,10 +444,18 @@ export default function ScanTabScreen() {
           }
 
           const showBrowseLine =
-            !uploading && !processing && !error && !failed && !ready && consented;
+            !uploading &&
+            !processing &&
+            !error &&
+            !failed &&
+            !ready &&
+            consented;
 
           return (
-            <SurfaceCard key={id} elevated={false} style={[styles.card, wide && styles.cardWide]}>
+            <SurfaceCard
+              key={id}
+              elevated={false}
+              style={[styles.card, wide && styles.cardWide]}>
               <View style={styles.platformRow}>
                 <PlatformIcon platform={id} size={38} />
                 <View style={styles.platformCopy}>
@@ -379,7 +482,10 @@ export default function ScanTabScreen() {
                         ? 'Wait until the current archive finishes processing'
                         : 'Opens the file picker; the archive uploads directly to private storage'
                   }
-                  accessibilityState={{ disabled, busy: uploading || processing }}
+                  accessibilityState={{
+                    disabled,
+                    busy: uploading || processing,
+                  }}
                   disabled={disabled}
                   onFocus={() => setFocused(id)}
                   onBlur={() => setFocused(null)}
@@ -416,12 +522,18 @@ export default function ScanTabScreen() {
                         accessibilityLiveRegion="polite">
                         {dropzoneTitle}
                       </AppText>
-                      <AppText variant="caption" color={colors.muted} align="center">
+                      <AppText
+                        variant="caption"
+                        color={colors.muted}
+                        align="center">
                         {dropzoneHint}
                       </AppText>
                     </>
                   )}
-                  <AppText variant="caption" color={colors.muted} align="center">
+                  <AppText
+                    variant="caption"
+                    color={colors.muted}
+                    align="center">
                     {dropzoneCaption}
                   </AppText>
                 </Pressable>
@@ -470,10 +582,11 @@ export default function ScanTabScreen() {
             <AppText variant="body">Your data stays private</AppText>
           </View>
           <AppText variant="caption" color={colors.muted}>
-            Full exports may contain private content. Ghostpost opens allowlisted text only and
-            sends minimized text to the approved model provider. Raw archives are deleted
-            immediately after processing, with a 24-hour fallback. Results stay in your account.
-            Review actions never edit live platform content.
+            Full exports may contain private content. Ghostpost opens
+            allowlisted text only and sends minimized text to the approved model
+            provider. Raw archives are deleted immediately after processing,
+            with a 24-hour fallback. Results stay in your account. Review
+            actions never edit live platform content.
           </AppText>
           {onboarding.data && !consented ? (
             <View
@@ -524,7 +637,12 @@ const styles = StyleSheet.create({
   cardWide: { padding: 18 },
   platformRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   platformCopy: { flex: 1, minWidth: 0, gap: 4 },
-  nameRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  nameRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
   platformNote: { fontSize: 13, lineHeight: 18 },
   pill: { borderRadius: radii.full, paddingHorizontal: 9, paddingVertical: 5 },
   dropzone: {
@@ -548,7 +666,11 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 5,
   },
-  focused: { borderStyle: 'solid', borderWidth: 2, borderColor: colors.accentDeep },
+  focused: {
+    borderStyle: 'solid',
+    borderWidth: 2,
+    borderColor: colors.accentDeep,
+  },
   pressed: { backgroundColor: colors.progressTrack },
   disabled: { opacity: 0.65 },
   compactCard: {
@@ -564,5 +686,10 @@ const styles = StyleSheet.create({
   scanAction: { gap: 12, paddingHorizontal: 4, paddingTop: 6 },
   privacyTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   consentLocked: { opacity: 0.6 },
-  loading: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },
+  loading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+  },
 });

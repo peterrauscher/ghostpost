@@ -86,12 +86,10 @@ pub async fn load_auth_flow_by_state(
     pool: &PgPool,
     state: &str,
 ) -> Result<Option<AuthFlowRow>, sqlx::Error> {
-    sqlx::query_as::<_, AuthFlowRow>(
-        r#"SELECT * FROM auth_flows WHERE state = $1"#,
-    )
-    .bind(state)
-    .fetch_optional(pool)
-    .await
+    sqlx::query_as::<_, AuthFlowRow>(r#"SELECT * FROM auth_flows WHERE state = $1"#)
+        .bind(state)
+        .fetch_optional(pool)
+        .await
 }
 
 pub async fn insert_magic_flow(

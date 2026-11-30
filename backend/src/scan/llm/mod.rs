@@ -78,8 +78,12 @@ pub trait ScanLlmProvider: Send + Sync {
 pub fn build_provider_from_env() -> Result<std::sync::Arc<dyn ScanLlmProvider>, ScanLlmError> {
     let name = std::env::var("SCAN_LLM_PROVIDER").unwrap_or_else(|_| "stub-deterministic".into());
     match name.as_str() {
-        "stub-deterministic" => Ok(std::sync::Arc::new(stub::StubDeterministicProvider::default())),
+        "stub-deterministic" => Ok(std::sync::Arc::new(
+            stub::StubDeterministicProvider::default(),
+        )),
         "jev" => Ok(std::sync::Arc::new(jev::JevScanProvider::from_env()?)),
-        other => Err(ScanLlmError::Misconfigured(format!("unknown SCAN_LLM_PROVIDER={other}"))),
+        other => Err(ScanLlmError::Misconfigured(format!(
+            "unknown SCAN_LLM_PROVIDER={other}"
+        ))),
     }
 }

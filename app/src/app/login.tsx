@@ -18,11 +18,17 @@ export default function LoginScreen() {
     if (!emailValid || sending) return;
     setSending(true);
     setError(null);
+
     try {
       await auth.requestCode(email);
       router.push('/login/code');
     } catch (cause: unknown) {
-      setError(errorMessage(cause instanceof Error ? cause : null, 'Could not send a sign-in code. Please try again.'));
+      setError(
+        errorMessage(
+          cause instanceof Error ? cause : null,
+          'Could not send a sign-in code. Please try again.',
+        ),
+      );
     } finally {
       setSending(false);
     }
@@ -30,13 +36,16 @@ export default function LoginScreen() {
 
   return (
     <Screen tone="welcome">
-      <View style={styles.header}><BackButton onPress={() => router.back()} /></View>
+      <View style={styles.header}>
+        <BackButton onPress={() => router.back()} />
+      </View>
       <View style={styles.content}>
         <AppText variant="title" align="center">
           log in
         </AppText>
         <AppText variant="bodyRegular" color={colors.muted} align="center">
-          Enter your email and we&apos;ll send a six-digit code. Signing in and signing up work the same way.
+          Enter your email and we&apos;ll send a six-digit code. Signing in and
+          signing up work the same way.
         </AppText>
         <TextInput
           accessibilityLabel="Email address"
@@ -51,10 +60,19 @@ export default function LoginScreen() {
           style={styles.input}
           value={email}
         />
-        {error ? <AppText variant="caption" color={colors.accentDeep} align="center">{error}</AppText> : null}
+        {error ? (
+          <AppText variant="caption" color={colors.accentDeep} align="center">
+            {error}
+          </AppText>
+        ) : null}
       </View>
       <View style={styles.footer}>
-        <Button label="send code" onPress={() => void continueToCode()} disabled={!emailValid} loading={sending} />
+        <Button
+          label="send code"
+          onPress={() => void continueToCode()}
+          disabled={!emailValid}
+          loading={sending}
+        />
       </View>
     </Screen>
   );

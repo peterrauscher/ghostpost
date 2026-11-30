@@ -9,10 +9,23 @@ const ARTWORK = {
   phone: require('@/assets/images/onboarding-phone.png'),
 };
 
-export function OnboardingMascot({ prop, width = 190 }: { prop: MascotProp; width?: number }) {
+export function OnboardingMascot({
+  prop,
+  width = 190,
+}: {
+  prop: MascotProp;
+  width?: number;
+}) {
   return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ alignItems: 'center' }}>
-      <Image source={ARTWORK[prop]} contentFit="contain" style={{ width, height: width * 328 / 380 }} />
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ alignItems: 'center' }}>
+      <Image
+        source={ARTWORK[prop]}
+        contentFit="contain"
+        style={{ width, height: (width * 328) / 380 }}
+      />
     </View>
   );
 }

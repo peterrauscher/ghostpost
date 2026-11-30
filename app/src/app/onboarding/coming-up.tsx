@@ -25,7 +25,10 @@ import {
 import { OnboardingMascot } from '@/components/onboarding/OnboardingMascot';
 import { mergeOnboarding } from '@/domain/onboarding';
 import { COMING_UP_OPTIONS, type ComingUpOption } from '@/domain/types';
-import { useOnboardingQuery, useSubmitOnboardingMutation } from '@/features/hooks';
+import {
+  useOnboardingQuery,
+  useSubmitOnboardingMutation,
+} from '@/features/hooks';
 
 const ICONS: Record<ComingUpOption, LucideIcon> = {
   job_interviews: Briefcase,
@@ -52,7 +55,9 @@ const ORDER: ComingUpOption[] = [
   'just_concerned',
 ];
 
-const OPTIONS = [...COMING_UP_OPTIONS].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
+const OPTIONS = [...COMING_UP_OPTIONS].sort(
+  (a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id),
+);
 
 export default function ComingUpScreen() {
   const query = useOnboardingQuery();
@@ -65,7 +70,11 @@ export default function ComingUpScreen() {
   const status: OnboardingStatusView | null = onboarding
     ? null
     : query.isError
-      ? { kind: 'error', message: errorMessage(query.error, 'Could not load your answers.'), onRetry: () => void query.refetch() }
+      ? {
+          kind: 'error',
+          message: errorMessage(query.error, 'Could not load your answers.'),
+          onRetry: () => void query.refetch(),
+        }
       : { kind: 'loading', label: 'Loading your answers…' };
 
   const next = async () => {
@@ -74,10 +83,17 @@ export default function ComingUpScreen() {
     setSaveError(null);
 
     try {
-      await save.mutateAsync(mergeOnboarding(onboarding, { comingUp: selected }, 2));
+      await save.mutateAsync(
+        mergeOnboarding(onboarding, { comingUp: selected }, 2),
+      );
       router.push('/onboarding/concerns');
     } catch (cause: unknown) {
-      setSaveError(errorMessage(cause instanceof Error ? cause : null, 'Could not save your answers. Please try again.'));
+      setSaveError(
+        errorMessage(
+          cause instanceof Error ? cause : null,
+          'Could not save your answers. Please try again.',
+        ),
+      );
     }
   };
 

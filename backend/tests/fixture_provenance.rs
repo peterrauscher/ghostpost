@@ -56,11 +56,19 @@ fn every_advertised_archive_family_has_a_real_redacted_approved_fixture() {
             continue;
         }
         let manifest_bytes = fs::read(&path).expect("read provenance manifest");
-        let manifest: ProvenanceManifest = serde_json::from_slice(&manifest_bytes)
-            .unwrap_or_else(|error| panic!("{} is not a valid provenance manifest: {error}", path.display()));
+        let manifest: ProvenanceManifest =
+            serde_json::from_slice(&manifest_bytes).unwrap_or_else(|error| {
+                panic!(
+                    "{} is not a valid provenance manifest: {error}",
+                    path.display()
+                )
+            });
 
         assert!(
-            matches!(manifest.family.as_str(), "RedditGdprCsv" | "XGdpr" | "XClassic"),
+            matches!(
+                manifest.family.as_str(),
+                "RedditGdprCsv" | "XGdpr" | "XClassic"
+            ),
             "{} declares an unknown family {}",
             path.display(),
             manifest.family
@@ -94,7 +102,9 @@ fn every_advertised_archive_family_has_a_real_redacted_approved_fixture() {
         );
 
         let fixture_path = root.join(&manifest.fixture);
-        if manifest.fixture.ends_with("reddit/user_redacted_posts_v1.zip")
+        if manifest
+            .fixture
+            .ends_with("reddit/user_redacted_posts_v1.zip")
             || manifest.fixture == "reddit/user_redacted_posts_v1.zip"
         {
             saw_reddit_posts_gate = true;

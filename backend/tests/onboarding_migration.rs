@@ -9,7 +9,8 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-const MIGRATION: &str = include_str!("../migrations/20261111000017_onboarding_three_step_catalog.sql");
+const MIGRATION: &str =
+    include_str!("../migrations/20261111000017_onboarding_three_step_catalog.sql");
 
 async fn seed(
     conn: &mut PgConnection,
@@ -109,10 +110,25 @@ CREATE TEMP TABLE onboarding_profiles (
     .await
     .expect("create legacy temp table");
 
-    let expanded = seed(&mut conn, &["drinking_drugs", "negativity", "drug_use"], 4, 5, true).await;
+    let expanded = seed(
+        &mut conn,
+        &["drinking_drugs", "negativity", "drug_use"],
+        4,
+        5,
+        true,
+    )
+    .await;
     let only_other = seed(&mut conn, &["other"], 4, 2, true).await;
-    let other_in_progress = seed(&mut conn, &["inappropriate_language", "other"], 2, 1, false).await;
-    let mixed = seed(&mut conn, &["drinking_drugs", "other", "public_image"], 4, 0, true).await;
+    let other_in_progress =
+        seed(&mut conn, &["inappropriate_language", "other"], 2, 1, false).await;
+    let mixed = seed(
+        &mut conn,
+        &["drinking_drugs", "other", "public_image"],
+        4,
+        0,
+        true,
+    )
+    .await;
     let step4_in_progress = seed(&mut conn, &["political_takes"], 4, 3, false).await;
     let duplicates = seed(&mut conn, &["negativity", "negativity"], 3, 1, false).await;
     let already_valid = seed(&mut conn, &["public_image", "hate"], 3, 7, true).await;
@@ -143,7 +159,10 @@ CREATE TEMP TABLE onboarding_profiles (
     assert_eq!((r.step, r.revision, r.completed), (2, 2, false));
 
     let r = load(&mut conn, mixed).await;
-    assert_eq!(r.concerns, ["underage_drinking", "drug_use", "public_image"]);
+    assert_eq!(
+        r.concerns,
+        ["underage_drinking", "drug_use", "public_image"]
+    );
     assert_eq!((r.step, r.revision, r.completed), (3, 1, true));
 
     // In-progress rows on the retired step 4 move to step 3 with answers intact.
@@ -171,7 +190,10 @@ CREATE TEMP TABLE onboarding_profiles (
         .bind(already_valid)
         .execute(&mut *conn)
         .await;
-    assert!(stale.is_err(), "current_step 4 must violate the new check constraint");
+    assert!(
+        stale.is_err(),
+        "current_step 4 must violate the new check constraint"
+    );
 
     sqlx::raw_sql("DROP TABLE pg_temp.onboarding_profiles")
         .execute(&mut *conn)

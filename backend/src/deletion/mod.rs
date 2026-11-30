@@ -37,8 +37,13 @@ async fn delete_archive_objects(
     blob: &dyn BlobStore,
     marker: &AccountDeletionMarker,
 ) -> AppResult<()> {
-    let keys: Vec<Option<String>> = sqlx::query_scalar("SELECT raw_storage_key FROM archive_imports WHERE tenant_id=$1 AND user_id=$2")
-        .bind(marker.tenant_id).bind(marker.user_id).fetch_all(pool).await?;
+    let keys: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT raw_storage_key FROM archive_imports WHERE tenant_id=$1 AND user_id=$2",
+    )
+    .bind(marker.tenant_id)
+    .bind(marker.user_id)
+    .fetch_all(pool)
+    .await?;
     for key in keys.into_iter().flatten() {
         match blob.delete_object(&key).await {
             Ok(()) | Err(BlobError::NotFound) => {}

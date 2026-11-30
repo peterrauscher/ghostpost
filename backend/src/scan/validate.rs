@@ -24,7 +24,10 @@ const REASON_BY_CATEGORY: &[(&str, &[&str])] = &[
             "explicit_sexual_language",
         ],
     ),
-    ("hate", &["hateful_or_dehumanizing_content", "targeted_harassment"]),
+    (
+        "hate",
+        &["hateful_or_dehumanizing_content", "targeted_harassment"],
+    ),
     ("underage_drinking", &["underage_drinking_evidence"]),
     ("drug_use", &["risky_drug_use"]),
     ("drinking_drugs", &["risky_alcohol_or_drug_content"]),
@@ -183,7 +186,9 @@ fn validate_one(
                     });
                 }
                 let summary_scalars = reason.summary.chars().count();
-                if reason.summary.is_empty() || summary_scalars > 240 || reason.summary.contains('\0')
+                if reason.summary.is_empty()
+                    || summary_scalars > 240
+                    || reason.summary.contains('\0')
                 {
                     return Err(ValidateError {
                         code: "SCAN_OUTPUT_TEXT_LIMIT",
@@ -476,7 +481,10 @@ mod tests {
     fn rejects_fenced_json() {
         let input = sample_input("hello", "authored");
         let raw = "```json\n{\"schemaVersion\":\"scan-output.v1\",\"results\":[]}\n```";
-        assert_eq!(parse_and_validate(&input, raw).unwrap_err().code, "SCAN_OUTPUT_JSON");
+        assert_eq!(
+            parse_and_validate(&input, raw).unwrap_err().code,
+            "SCAN_OUTPUT_JSON"
+        );
     }
 
     #[test]

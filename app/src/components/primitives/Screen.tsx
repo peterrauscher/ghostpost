@@ -21,7 +21,10 @@ type ScreenProps = ViewProps & {
   edges?: ('top' | 'bottom')[];
 };
 
-const gradients: Record<'welcome' | 'detail', readonly [string, string, ...string[]]> = {
+const gradients: Record<
+  'welcome' | 'detail',
+  readonly [string, string, ...string[]]
+> = {
   welcome: colors.welcomeGradient,
   detail: colors.detailGradient,
 };
@@ -38,19 +41,14 @@ export function Screen({
   ...props
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
+
   const paddingStyle = {
     paddingTop: edges.includes('top') ? insets.top : 0,
     paddingBottom: edges.includes('bottom') ? insets.bottom : 0,
   };
 
   const content = (
-    <View
-      style={[
-        styles.inner,
-        padded && styles.padded,
-        style,
-      ]}
-      {...props}>
+    <View style={[styles.inner, padded && styles.padded, style]} {...props}>
       {children}
     </View>
   );
@@ -67,7 +65,13 @@ export function Screen({
   );
 
   const shell = (
-    <View style={[styles.root, paddingStyle, tone === 'tint' && { backgroundColor: colors.screenTint }, tone === 'surface' && { backgroundColor: colors.surface }]}>
+    <View
+      style={[
+        styles.root,
+        paddingStyle,
+        tone === 'tint' && { backgroundColor: colors.screenTint },
+        tone === 'surface' && { backgroundColor: colors.surface },
+      ]}>
       <View style={styles.maxWidth}>
         {body}
         {footer}

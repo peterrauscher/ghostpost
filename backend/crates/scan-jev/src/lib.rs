@@ -175,17 +175,26 @@ pub const REASON_CODES: &[ReasonCode] = &[
 ];
 
 fn reason(code: &str) -> &'static ReasonCode {
-    REASON_CODES.iter().find(|r| r.code == code).expect("rubric reason codes are in REASON_CODES")
+    REASON_CODES
+        .iter()
+        .find(|r| r.code == code)
+        .expect("rubric reason codes are in REASON_CODES")
 }
 
 /// Audience lens per coming-up context; affects only risk wording, never the flag.
 pub const AUDIENCES: &[(&str, &str)] = &[
     ("rush", "peers in a student organization"),
-    ("college_apps", "college admissions and scholarship reviewers"),
+    (
+        "college_apps",
+        "college admissions and scholarship reviewers",
+    ),
     ("job_interviews", "recruiters and employers"),
     ("internships", "internship recruiters and supervisors"),
     ("career_change", "hiring managers and professional contacts"),
-    ("background_check", "background-check screeners and employers"),
+    (
+        "background_check",
+        "background-check screeners and employers",
+    ),
     ("friends_family", "friends and family"),
 ];
 const GENERAL_AUDIENCE: &str = "a general audience";
@@ -221,7 +230,9 @@ fn risk_instruction(post: &str, label: &str, audience: &str) -> String {
 }
 
 fn reason_instruction(post: &str, label: &str) -> String {
-    format!("Which best describes the {label} in `{post}`? Judge only the text of `{post}`. {GUARD}")
+    format!(
+        "Which best describes the {label} in `{post}`? Judge only the text of `{post}`. {GUARD}"
+    )
 }
 
 fn evidence_instruction(post: &str, label: &str) -> String {
@@ -258,7 +269,10 @@ pub fn questions_sha256_hex() -> String {
 
 /// Rubrics for the selected concerns in canonical order; unknown ids and `other` drop out.
 pub fn rubrics_for(concerns: &[String]) -> Vec<&'static ConcernRubric> {
-    CONCERN_RUBRICS.iter().filter(|r| concerns.iter().any(|c| c == r.id)).collect()
+    CONCERN_RUBRICS
+        .iter()
+        .filter(|r| concerns.iter().any(|c| c == r.id))
+        .collect()
 }
 
 // ---- System One wire types ----------------------------------------------------
@@ -278,9 +292,18 @@ pub struct State {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Question {
-    Noul { instructions: String, criteria: NoulCriteria },
-    Score { instructions: String, criteria: Vec<&'static str> },
-    Choice { instructions: String, criteria: Options },
+    Noul {
+        instructions: String,
+        criteria: NoulCriteria,
+    },
+    Score {
+        instructions: String,
+        criteria: Vec<&'static str>,
+    },
+    Choice {
+        instructions: String,
+        criteria: Options,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -317,7 +340,9 @@ pub struct SystemOneResponse {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Answer {
-    Noul { noul: f64 },
+    Noul {
+        noul: f64,
+    },
     Score {
         score: f64,
         #[serde(default)]
@@ -352,10 +377,23 @@ impl SystemOneResponse {
     /// confirm Noul). Falls back to the raw score without a distribution.
     fn flagged_risk_score(&self, key: &str) -> Option<f64> {
         match self.answers.get(key) {
-            Some(Answer::Score { score, probabilities }) if score.is_finite() => {
-                let p = |l: &str| probabilities.get(l).copied().filter(|v| v.is_finite()).unwrap_or(0.0);
+            Some(Answer::Score {
+                score,
+                probabilities,
+            }) if score.is_finite() => {
+                let p = |l: &str| {
+                    probabilities
+                        .get(l)
+                        .copied()
+                        .filter(|v| v.is_finite())
+                        .unwrap_or(0.0)
+                };
                 let mass = p("1") + p("2") + p("3");
-                Some(if mass > 0.0 { (p("1") + 2.0 * p("2") + 3.0 * p("3")) / mass } else { *score })
+                Some(if mass > 0.0 {
+                    (p("1") + 2.0 * p("2") + 3.0 * p("3")) / mass
+                } else {
+                    *score
+                })
             }
             _ => None,
         }
@@ -368,7 +406,9 @@ impl SystemOneResponse {
     }
     fn choice_probability(&self, key: &str, option: &str) -> Option<f64> {
         match self.answers.get(key) {
-            Some(Answer::Choice { probabilities, .. }) => probabilities.get(option).copied().filter(|v| v.is_finite()),
+            Some(Answer::Choice { probabilities, .. }) => {
+                probabilities.get(option).copied().filter(|v| v.is_finite())
+            }
             _ => None,
         }
     }
@@ -378,7 +418,9 @@ impl SystemOneResponse {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum JevError {
-    RateLimited { retry_after_ms: Option<u64> },
+    RateLimited {
+        retry_after_ms: Option<u64>,
+    },
     /// 5xx/529, or a 2xx body missing answers this crate asked for.
     Unavailable,
     Timeout,
@@ -443,7 +485,12 @@ fn post_tokens(text: &str) -> u32 {
 
 /// Greedy packing under the post/state/request budgets; never splits a post and
 /// always makes progress (an oversized post gets a request of its own).
-fn pack(posts: &[usize], post_cost: impl Fn(usize) -> u32, question_cost: impl Fn(usize) -> u32, limits: &JevLimits) -> Vec<Vec<usize>> {
+fn pack(
+    posts: &[usize],
+    post_cost: impl Fn(usize) -> u32,
+    question_cost: impl Fn(usize) -> u32,
+    limits: &JevLimits,
+) -> Vec<Vec<usize>> {
     let mut chunks = Vec::new();
     let mut current = Vec::new();
     let (mut state, mut request) = (0u32, 0u32);
@@ -470,7 +517,10 @@ fn pack(posts: &[usize], post_cost: impl Fn(usize) -> u32, question_cost: impl F
 fn screen_question(local: usize, rubric: &ConcernRubric) -> Question {
     Question::Noul {
         instructions: screen_instruction(&format!("posts[{local}]"), rubric.label),
-        criteria: NoulCriteria { yes: rubric.matches, no: rubric.does_not_match },
+        criteria: NoulCriteria {
+            yes: rubric.matches,
+            no: rubric.does_not_match,
+        },
     }
 }
 
@@ -500,7 +550,11 @@ pub struct ScreenPlan {
 }
 
 /// Stage-1 requests over `posts` (minimized text). Empty posts are skipped.
-pub fn plan_screen(posts: &[String], rubrics: &[&'static ConcernRubric], limits: &JevLimits) -> ScreenPlan {
+pub fn plan_screen(
+    posts: &[String],
+    rubrics: &[&'static ConcernRubric],
+    limits: &JevLimits,
+) -> ScreenPlan {
     let mut out = ScreenPlan::default();
     if rubrics.is_empty() {
         return out;
@@ -526,17 +580,27 @@ pub fn plan_screen(posts: &[String], rubrics: &[&'static ConcernRubric], limits:
         }
         let request = SystemOneRequest {
             model: MODEL_ID,
-            state: State { posts: chunk.iter().map(|&i| posts[i].clone()).collect() },
+            state: State {
+                posts: chunk.iter().map(|&i| posts[i].clone()).collect(),
+            },
             questions,
         };
-        out.chunks.push(ScreenChunk { posts: chunk, request });
+        out.chunks.push(ScreenChunk {
+            posts: chunk,
+            request,
+        });
     }
     out
 }
 
 /// Per post in `chunk`: the selected concerns that reached `escalate_at`.
 /// A missing or non-finite answer counts as reached (recall-first).
-pub fn screen_hits(chunk: &ScreenChunk, rubrics: &[&'static ConcernRubric], response: &SystemOneResponse, escalate_at: f64) -> Vec<Vec<(&'static ConcernRubric, f64)>> {
+pub fn screen_hits(
+    chunk: &ScreenChunk,
+    rubrics: &[&'static ConcernRubric],
+    response: &SystemOneResponse,
+    escalate_at: f64,
+) -> Vec<Vec<(&'static ConcernRubric, f64)>> {
     (0..chunk.posts.len())
         .map(|local| {
             rubrics
@@ -565,8 +629,15 @@ pub fn evidence_passages(text: &str) -> Vec<&str> {
                 }
                 return;
             }
-            let limit = rest.char_indices().nth(MAX_EVIDENCE_SCALARS).map(|(i, _)| i).unwrap_or(rest.len());
-            let cut = rest[..limit].rfind(char::is_whitespace).filter(|&i| i > 0).unwrap_or(limit);
+            let limit = rest
+                .char_indices()
+                .nth(MAX_EVIDENCE_SCALARS)
+                .map(|(i, _)| i)
+                .unwrap_or(rest.len());
+            let cut = rest[..limit]
+                .rfind(char::is_whitespace)
+                .filter(|&i| i > 0)
+                .unwrap_or(limit);
             let head = rest[..cut].trim();
             if head.chars().any(char::is_alphanumeric) {
                 out.push(head);
@@ -626,7 +697,15 @@ pub struct Evidence {
 
 impl ScanResult {
     fn no_flag(item_index: u32, confidence: f64) -> Self {
-        Self { item_index, decision: "no_flag", risk: "none", category: None, confidence: confidence.clamp(0.0, 1.0), reasons: vec![], evidence: vec![] }
+        Self {
+            item_index,
+            decision: "no_flag",
+            risk: "none",
+            category: None,
+            confidence: confidence.clamp(0.0, 1.0),
+            reasons: vec![],
+            evidence: vec![],
+        }
     }
 }
 
@@ -693,17 +772,27 @@ fn confirm_tokens(c: &Candidate, audience: &str) -> u32 {
                 + 16;
             if r.reasons.len() > 1 {
                 t += estimate_tokens(&reason_instruction("posts[00]", r.label))
-                    + r.reasons.iter().map(|c| estimate_tokens(reason(c).description) + 6).sum::<u32>();
+                    + r.reasons
+                        .iter()
+                        .map(|c| estimate_tokens(reason(c).description) + 6)
+                        .sum::<u32>();
             }
             if c.passages.len() > 1 {
                 t += estimate_tokens(&evidence_instruction("posts[00]", r.label))
-                    + c.passages.iter().map(|p| estimate_tokens(p) + 6).sum::<u32>();
+                    + c.passages
+                        .iter()
+                        .map(|p| estimate_tokens(p) + 6)
+                        .sum::<u32>();
             }
             t
         })
         .sum();
     let primary = if c.hits.len() > 1 {
-        estimate_tokens(&primary_instruction("posts[00]")) + c.hits.iter().map(|r| estimate_tokens(r.matches) + 6).sum::<u32>()
+        estimate_tokens(&primary_instruction("posts[00]"))
+            + c.hits
+                .iter()
+                .map(|r| estimate_tokens(r.matches) + 6)
+                .sum::<u32>()
     } else {
         0
     };
@@ -712,11 +801,20 @@ fn confirm_tokens(c: &Candidate, audience: &str) -> u32 {
 
 /// Classify `items` against the selected concerns. Every item gets exactly one
 /// result. Errors are transport-level; callers retry the whole call.
-pub async fn classify(client: &dyn SystemOne, concerns: &[String], coming_up: &[String], items: &[Item<'_>], limits: &JevLimits) -> Result<Classified, JevError> {
+pub async fn classify(
+    client: &dyn SystemOne,
+    concerns: &[String],
+    coming_up: &[String],
+    items: &[Item<'_>],
+    limits: &JevLimits,
+) -> Result<Classified, JevError> {
     let rubrics = rubrics_for(concerns);
     let mut calls = Vec::new();
     if rubrics.is_empty() {
-        let results = items.iter().map(|it| ScanResult::no_flag(it.item_index, 1.0)).collect();
+        let results = items
+            .iter()
+            .map(|it| ScanResult::no_flag(it.item_index, 1.0))
+            .collect();
         return Ok(Classified { results, calls });
     }
     let texts: Vec<String> = items.iter().map(|it| it.text.to_string()).collect();
@@ -734,24 +832,48 @@ pub async fn classify(client: &dyn SystemOne, concerns: &[String], coming_up: &[
         }
     }
     for chunk in &plan.chunks {
-        let call = client.evaluate(&serde_json::to_string(&chunk.request).expect("serializable")).await?;
+        let call = client
+            .evaluate(&serde_json::to_string(&chunk.request).expect("serializable"))
+            .await?;
         let hits = screen_hits(chunk, &rubrics, &call.response, limits.escalate_at);
         for (local, &i) in chunk.posts.iter().enumerate() {
             if hits[local].is_empty() {
-                let max = rubrics.iter().filter_map(|r| call.response.noul(&screen_key(local, r.id))).fold(0.0, f64::max);
+                let max = rubrics
+                    .iter()
+                    .filter_map(|r| call.response.noul(&screen_key(local, r.id)))
+                    .fold(0.0, f64::max);
                 results[i] = Some(ScanResult::no_flag(items[i].item_index, 1.0 - max));
             } else {
-                let passages = evidence_passages(&texts[i]).into_iter().take(MAX_CHOICE_OPTIONS).map(String::from).collect();
-                candidates.push(Candidate { item: i, hits: hits[local].iter().map(|(r, _)| *r).collect(), passages });
+                let passages = evidence_passages(&texts[i])
+                    .into_iter()
+                    .take(MAX_CHOICE_OPTIONS)
+                    .map(String::from)
+                    .collect();
+                candidates.push(Candidate {
+                    item: i,
+                    hits: hits[local].iter().map(|(r, _)| *r).collect(),
+                    passages,
+                });
             }
         }
-        calls.push(CallMeta { stage: "screen", model: call.response.model, response_sha256: call.response_sha256, latency_ms: call.latency_ms, usage: call.response.usage });
+        calls.push(CallMeta {
+            stage: "screen",
+            model: call.response.model,
+            response_sha256: call.response_sha256,
+            latency_ms: call.latency_ms,
+            usage: call.response.usage,
+        });
     }
 
     // Stage 2: confirm, risk, reason, evidence.
     let aud = audience(coming_up);
     let order: Vec<usize> = (0..candidates.len()).collect();
-    let chunks = pack(&order, |c| post_tokens(&texts[candidates[c].item]), |c| confirm_tokens(&candidates[c], &aud), limits);
+    let chunks = pack(
+        &order,
+        |c| post_tokens(&texts[candidates[c].item]),
+        |c| confirm_tokens(&candidates[c], &aud),
+        limits,
+    );
     for chunk in chunks {
         let mut questions = BTreeMap::new();
         for (local, &ci) in chunk.iter().enumerate() {
@@ -761,37 +883,80 @@ pub async fn classify(client: &dyn SystemOne, concerns: &[String], coming_up: &[
                 questions.insert(format!("c{local}:{}", r.id), screen_question(local, r));
                 questions.insert(
                     format!("r{local}:{}", r.id),
-                    Question::Score { instructions: risk_instruction(&post, r.label, &aud), criteria: RISK_LEVELS.to_vec() },
+                    Question::Score {
+                        instructions: risk_instruction(&post, r.label, &aud),
+                        criteria: RISK_LEVELS.to_vec(),
+                    },
                 );
                 if r.reasons.len() > 1 {
-                    let opts = r.reasons.iter().map(|code| (code.to_string(), reason(code).description.to_string())).collect();
-                    questions.insert(format!("k{local}:{}", r.id), Question::Choice { instructions: reason_instruction(&post, r.label), criteria: Options(opts) });
+                    let opts = r
+                        .reasons
+                        .iter()
+                        .map(|code| (code.to_string(), reason(code).description.to_string()))
+                        .collect();
+                    questions.insert(
+                        format!("k{local}:{}", r.id),
+                        Question::Choice {
+                            instructions: reason_instruction(&post, r.label),
+                            criteria: Options(opts),
+                        },
+                    );
                 }
                 if c.passages.len() > 1 {
-                    let opts = c.passages.iter().enumerate().map(|(j, p)| (format!("s{j:03}"), p.clone())).collect();
-                    questions.insert(format!("e{local}:{}", r.id), Question::Choice { instructions: evidence_instruction(&post, r.label), criteria: Options(opts) });
+                    let opts = c
+                        .passages
+                        .iter()
+                        .enumerate()
+                        .map(|(j, p)| (format!("s{j:03}"), p.clone()))
+                        .collect();
+                    questions.insert(
+                        format!("e{local}:{}", r.id),
+                        Question::Choice {
+                            instructions: evidence_instruction(&post, r.label),
+                            criteria: Options(opts),
+                        },
+                    );
                 }
             }
             if c.hits.len() > 1 {
                 // Speculative: answered for every multi-concern post, consumed only
                 // when two or more concerns confirm.
-                let opts = c.hits.iter().map(|r| (r.id.to_string(), r.matches.to_string())).collect();
-                questions.insert(format!("g{local}:primary"), Question::Choice { instructions: primary_instruction(&post), criteria: Options(opts) });
+                let opts = c
+                    .hits
+                    .iter()
+                    .map(|r| (r.id.to_string(), r.matches.to_string()))
+                    .collect();
+                questions.insert(
+                    format!("g{local}:primary"),
+                    Question::Choice {
+                        instructions: primary_instruction(&post),
+                        criteria: Options(opts),
+                    },
+                );
             }
         }
         let request = SystemOneRequest {
             model: MODEL_ID,
-            state: State { posts: chunk.iter().map(|&ci| texts[candidates[ci].item].clone()).collect() },
+            state: State {
+                posts: chunk
+                    .iter()
+                    .map(|&ci| texts[candidates[ci].item].clone())
+                    .collect(),
+            },
             questions,
         };
-        let call = client.evaluate(&serde_json::to_string(&request).expect("serializable")).await?;
+        let call = client
+            .evaluate(&serde_json::to_string(&request).expect("serializable"))
+            .await?;
         let resp = &call.response;
         for (local, &ci) in chunk.iter().enumerate() {
             let c = &candidates[ci];
             let mut confirmed: Vec<(&ConcernRubric, f64)> = Vec::new();
             let mut best_rejected = 0.0f64;
             for r in &c.hits {
-                let v = resp.noul(&format!("c{local}:{}", r.id)).ok_or(JevError::Unavailable)?;
+                let v = resp
+                    .noul(&format!("c{local}:{}", r.id))
+                    .ok_or(JevError::Unavailable)?;
                 if v >= limits.flag_at {
                     confirmed.push((r, v));
                 } else {
@@ -804,26 +969,49 @@ pub async fn classify(client: &dyn SystemOne, concerns: &[String], coming_up: &[
             // tie order "only when equally supported": options within
             // PRIMARY_TIE_MARGIN of the best count as tied, and `confirmed` is
             // already in tie order, so the first such option wins.
-            let rank = |r: &ConcernRubric, v: f64| resp.choice_probability(&format!("g{local}:primary"), r.id).filter(|_| confirmed.len() > 1).unwrap_or(v);
-            let best = confirmed.iter().map(|&(r, v)| rank(r, v)).fold(f64::NEG_INFINITY, f64::max);
-            let primary = confirmed.iter().copied().find(|&(r, v)| rank(r, v) >= best - PRIMARY_TIE_MARGIN);
+            let rank = |r: &ConcernRubric, v: f64| {
+                resp.choice_probability(&format!("g{local}:primary"), r.id)
+                    .filter(|_| confirmed.len() > 1)
+                    .unwrap_or(v)
+            };
+            let best = confirmed
+                .iter()
+                .map(|&(r, v)| rank(r, v))
+                .fold(f64::NEG_INFINITY, f64::max);
+            let primary = confirmed
+                .iter()
+                .copied()
+                .find(|&(r, v)| rank(r, v) >= best - PRIMARY_TIE_MARGIN);
             let Some((rubric, confidence)) = primary else {
                 results[c.item] = Some(ScanResult::no_flag(item_index, 1.0 - best_rejected));
                 continue;
             };
-            let score = resp.flagged_risk_score(&format!("r{local}:{}", rubric.id)).ok_or(JevError::Unavailable)?;
+            let score = resp
+                .flagged_risk_score(&format!("r{local}:{}", rubric.id))
+                .ok_or(JevError::Unavailable)?;
             let code = if rubric.reasons.len() == 1 {
                 rubric.reasons[0]
             } else {
-                let chosen = resp.choice(&format!("k{local}:{}", rubric.id)).ok_or(JevError::Unavailable)?;
-                *rubric.reasons.iter().find(|r| **r == chosen).ok_or(JevError::Unavailable)?
+                let chosen = resp
+                    .choice(&format!("k{local}:{}", rubric.id))
+                    .ok_or(JevError::Unavailable)?;
+                *rubric
+                    .reasons
+                    .iter()
+                    .find(|r| **r == chosen)
+                    .ok_or(JevError::Unavailable)?
             };
             let evidence_text = match c.passages.len() {
                 0 => whole_text_evidence(&texts[c.item]).to_string(),
                 1 => c.passages[0].clone(),
                 _ => {
-                    let chosen = resp.choice(&format!("e{local}:{}", rubric.id)).ok_or(JevError::Unavailable)?;
-                    let j: usize = chosen.strip_prefix('s').and_then(|n| n.parse().ok()).ok_or(JevError::Unavailable)?;
+                    let chosen = resp
+                        .choice(&format!("e{local}:{}", rubric.id))
+                        .ok_or(JevError::Unavailable)?;
+                    let j: usize = chosen
+                        .strip_prefix('s')
+                        .and_then(|n| n.parse().ok())
+                        .ok_or(JevError::Unavailable)?;
                     c.passages.get(j).ok_or(JevError::Unavailable)?.clone()
                 }
             };
@@ -833,14 +1021,32 @@ pub async fn classify(client: &dyn SystemOne, concerns: &[String], coming_up: &[
                 risk: risk_from_score(score, rubric.max_risk).as_str(),
                 category: Some(rubric.id),
                 confidence: confidence.clamp(0.0, 1.0),
-                reasons: vec![Reason { code, summary: reason(code).summary }],
-                evidence: vec![Evidence { text: evidence_text, supports_reason_code: code }],
+                reasons: vec![Reason {
+                    code,
+                    summary: reason(code).summary,
+                }],
+                evidence: vec![Evidence {
+                    text: evidence_text,
+                    supports_reason_code: code,
+                }],
             });
         }
-        calls.push(CallMeta { stage: "confirm", model: call.response.model, response_sha256: call.response_sha256, latency_ms: call.latency_ms, usage: call.response.usage });
+        calls.push(CallMeta {
+            stage: "confirm",
+            model: call.response.model,
+            response_sha256: call.response_sha256,
+            latency_ms: call.latency_ms,
+            usage: call.response.usage,
+        });
     }
 
-    Ok(Classified { results: results.into_iter().map(|r| r.expect("every item classified")).collect(), calls })
+    Ok(Classified {
+        results: results
+            .into_iter()
+            .map(|r| r.expect("every item classified"))
+            .collect(),
+        calls,
+    })
 }
 
 #[cfg(test)]
@@ -869,7 +1075,18 @@ mod tests {
                     (k.clone(), (self.rule)(k, posts[local].as_str().unwrap()))
                 })
                 .collect();
-            Ok(Call { response: SystemOneResponse { model: MODEL_ID.into(), answers, usage: Usage { input_tokens: 100, output_tokens: 1 } }, response_sha256: "x".into(), latency_ms: 1 })
+            Ok(Call {
+                response: SystemOneResponse {
+                    model: MODEL_ID.into(),
+                    answers,
+                    usage: Usage {
+                        input_tokens: 100,
+                        output_tokens: 1,
+                    },
+                },
+                response_sha256: "x".into(),
+                latency_ms: 1,
+            })
         }
     }
 
@@ -881,27 +1098,65 @@ mod tests {
         Box::new(|key, text| {
             let hostile = text.contains("worthless");
             match key.as_bytes()[0] {
-                b'p' | b'c' => Answer::Noul { noul: if hostile && key.ends_with("negativity") { 0.9 } else { 0.02 } },
-                b'r' => Answer::Score { score: 2.7, probabilities: HashMap::new() },
-                b'e' => Answer::Choice { choice: "s001".into(), probabilities: HashMap::new() },
-                _ => Answer::Choice { choice: "targeted_insult".into(), probabilities: HashMap::new() },
+                b'p' | b'c' => Answer::Noul {
+                    noul: if hostile && key.ends_with("negativity") {
+                        0.9
+                    } else {
+                        0.02
+                    },
+                },
+                b'r' => Answer::Score {
+                    score: 2.7,
+                    probabilities: HashMap::new(),
+                },
+                b'e' => Answer::Choice {
+                    choice: "s001".into(),
+                    probabilities: HashMap::new(),
+                },
+                _ => Answer::Choice {
+                    choice: "targeted_insult".into(),
+                    probabilities: HashMap::new(),
+                },
             }
         })
     }
 
     #[tokio::test]
     async fn flags_only_confirmed_posts_with_substring_evidence() {
-        let fake = Fake { rule: hostile_rule(), seen: Mutex::new(vec![]) };
+        let fake = Fake {
+            rule: hostile_rule(),
+            seen: Mutex::new(vec![]),
+        };
         let items = [
-            Item { item_index: 0, text: "Lovely day at the beach." },
-            Item { item_index: 1, text: "Long week. You are worthless and everyone knows it." },
+            Item {
+                item_index: 0,
+                text: "Lovely day at the beach.",
+            },
+            Item {
+                item_index: 1,
+                text: "Long week. You are worthless and everyone knows it.",
+            },
         ];
-        let out = classify(&fake, &concerns(&["negativity", "political_takes"]), &[], &items, &JevLimits::default()).await.unwrap();
+        let out = classify(
+            &fake,
+            &concerns(&["negativity", "political_takes"]),
+            &[],
+            &items,
+            &JevLimits::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(out.results[0].decision, "no_flag");
         let r = &out.results[1];
-        assert_eq!((r.decision, r.category, r.risk), ("flag", Some("negativity"), "high"));
+        assert_eq!(
+            (r.decision, r.category, r.risk),
+            ("flag", Some("negativity"), "high")
+        );
         assert_eq!(r.reasons[0].code, "sustained_hostility");
-        assert_eq!(r.evidence[0].text, "You are worthless and everyone knows it.");
+        assert_eq!(
+            r.evidence[0].text,
+            "You are worthless and everyone knows it."
+        );
         assert!(items[1].text.contains(&r.evidence[0].text));
         // Stage 2 only carried the escalated post.
         let seen = fake.seen.lock();
@@ -915,68 +1170,177 @@ mod tests {
         let fake = Fake {
             rule: Box::new(|key, _| match key.as_bytes()[0] {
                 b'p' => Answer::Noul { noul: 0.9 },
-                b'c' => Answer::Noul { noul: if key.ends_with("controversial_topics") { 0.8 } else { 0.3 } },
-                b'r' => Answer::Score { score: 3.0, probabilities: HashMap::new() },
+                b'c' => Answer::Noul {
+                    noul: if key.ends_with("controversial_topics") {
+                        0.8
+                    } else {
+                        0.3
+                    },
+                },
+                b'r' => Answer::Score {
+                    score: 3.0,
+                    probabilities: HashMap::new(),
+                },
                 _ => Answer::Other,
             }),
             seen: Mutex::new(vec![]),
         };
-        let items = [Item { item_index: 0, text: "Everyone who disagrees with this stance is illegitimate" }];
-        let out = classify(&fake, &concerns(&["controversial_topics", "political_takes"]), &[], &items, &JevLimits::default()).await.unwrap();
+        let items = [Item {
+            item_index: 0,
+            text: "Everyone who disagrees with this stance is illegitimate",
+        }];
+        let out = classify(
+            &fake,
+            &concerns(&["controversial_topics", "political_takes"]),
+            &[],
+            &items,
+            &JevLimits::default(),
+        )
+        .await
+        .unwrap();
         let r = &out.results[0];
-        assert_eq!((r.category, r.risk), (Some("controversial_topics"), "low"), "controversy alone is never above low");
+        assert_eq!(
+            (r.category, r.risk),
+            (Some("controversial_topics"), "low"),
+            "controversy alone is never above low"
+        );
         assert!((r.confidence - 0.8).abs() < 1e-12);
     }
 
     #[tokio::test]
     async fn primary_choice_decides_between_confirmed_concerns_and_risk_is_conditional() {
-        let probs = |pairs: &[(&str, f64)]| pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect::<HashMap<_, _>>();
+        let probs = |pairs: &[(&str, f64)]| {
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), *v))
+                .collect::<HashMap<_, _>>()
+        };
         let fake = Fake {
             rule: Box::new(move |key, _| match key.as_bytes()[0] {
                 b'p' => Answer::Noul { noul: 0.9 },
                 // negativity confirms higher, but the Choice says the language is more specific.
-                b'c' => Answer::Noul { noul: if key.ends_with("negativity") { 0.95 } else { 0.8 } },
-                b'g' => Answer::Choice { choice: "inappropriate_language".into(), probabilities: probs(&[("inappropriate_language", 0.7), ("negativity", 0.3)]) },
+                b'c' => Answer::Noul {
+                    noul: if key.ends_with("negativity") {
+                        0.95
+                    } else {
+                        0.8
+                    },
+                },
+                b'g' => Answer::Choice {
+                    choice: "inappropriate_language".into(),
+                    probabilities: probs(&[("inappropriate_language", 0.7), ("negativity", 0.3)]),
+                },
                 // Raw expectation 1.1 (low); conditioned on "present" it is (0.3 + 0.8) / 0.7 ≈ 1.57 (medium).
-                b'r' => Answer::Score { score: 1.1, probabilities: probs(&[("0", 0.3), ("1", 0.3), ("2", 0.4), ("3", 0.0)]) },
-                _ => Answer::Choice { choice: "threat_or_incitement".into(), probabilities: HashMap::new() },
+                b'r' => Answer::Score {
+                    score: 1.1,
+                    probabilities: probs(&[("0", 0.3), ("1", 0.3), ("2", 0.4), ("3", 0.0)]),
+                },
+                _ => Answer::Choice {
+                    choice: "threat_or_incitement".into(),
+                    probabilities: HashMap::new(),
+                },
             }),
             seen: Mutex::new(vec![]),
         };
-        let items = [Item { item_index: 0, text: "I will beat you up if you show your face" }];
-        let out = classify(&fake, &concerns(&["inappropriate_language", "negativity"]), &[], &items, &JevLimits::default()).await.unwrap();
+        let items = [Item {
+            item_index: 0,
+            text: "I will beat you up if you show your face",
+        }];
+        let out = classify(
+            &fake,
+            &concerns(&["inappropriate_language", "negativity"]),
+            &[],
+            &items,
+            &JevLimits::default(),
+        )
+        .await
+        .unwrap();
         let r = &out.results[0];
-        assert_eq!((r.category, r.risk, r.reasons[0].code), (Some("inappropriate_language"), "medium", "threat_or_incitement"));
-        assert!((r.confidence - 0.8).abs() < 1e-12, "confidence is the primary's confirm");
+        assert_eq!(
+            (r.category, r.risk, r.reasons[0].code),
+            (
+                Some("inappropriate_language"),
+                "medium",
+                "threat_or_incitement"
+            )
+        );
+        assert!(
+            (r.confidence - 0.8).abs() < 1e-12,
+            "confidence is the primary's confirm"
+        );
     }
 
     #[tokio::test]
     async fn missing_stage_two_answer_is_a_retryable_error() {
         let fake = Fake {
-            rule: Box::new(|key, _| if key.starts_with('p') { Answer::Noul { noul: 0.9 } } else { Answer::Other }),
+            rule: Box::new(|key, _| {
+                if key.starts_with('p') {
+                    Answer::Noul { noul: 0.9 }
+                } else {
+                    Answer::Other
+                }
+            }),
             seen: Mutex::new(vec![]),
         };
-        let items = [Item { item_index: 0, text: "x" }];
-        let err = classify(&fake, &concerns(&["negativity"]), &[], &items, &JevLimits::default()).await.unwrap_err();
+        let items = [Item {
+            item_index: 0,
+            text: "x",
+        }];
+        let err = classify(
+            &fake,
+            &concerns(&["negativity"]),
+            &[],
+            &items,
+            &JevLimits::default(),
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err, JevError::Unavailable);
     }
 
     #[tokio::test]
     async fn other_only_policy_asks_nothing_and_clears() {
-        let fake = Fake { rule: hostile_rule(), seen: Mutex::new(vec![]) };
-        let items = [Item { item_index: 3, text: "you are worthless" }];
-        let out = classify(&fake, &concerns(&["other"]), &[], &items, &JevLimits::default()).await.unwrap();
+        let fake = Fake {
+            rule: hostile_rule(),
+            seen: Mutex::new(vec![]),
+        };
+        let items = [Item {
+            item_index: 3,
+            text: "you are worthless",
+        }];
+        let out = classify(
+            &fake,
+            &concerns(&["other"]),
+            &[],
+            &items,
+            &JevLimits::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(out.results, vec![ScanResult::no_flag(3, 1.0)]);
         assert!(fake.seen.lock().is_empty());
     }
 
-
     #[tokio::test]
     async fn oversized_posts_are_refused() {
-        let fake = Fake { rule: hostile_rule(), seen: Mutex::new(vec![]) };
+        let fake = Fake {
+            rule: hostile_rule(),
+            seen: Mutex::new(vec![]),
+        };
         let long = "word ".repeat(10_000);
-        let items = [Item { item_index: 0, text: &long }];
-        let err = classify(&fake, &concerns(&["negativity"]), &[], &items, &JevLimits::default()).await.unwrap_err();
+        let items = [Item {
+            item_index: 0,
+            text: &long,
+        }];
+        let err = classify(
+            &fake,
+            &concerns(&["negativity"]),
+            &[],
+            &items,
+            &JevLimits::default(),
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err, JevError::PostTooLong);
     }
 
@@ -986,8 +1350,13 @@ mod tests {
         let text = format!("First one! Second?\n\n...\n{long_sentence}. Last");
         let passages = evidence_passages(&text);
         assert_eq!(&passages[..2], &["First one!", "Second?"]);
-        assert!(passages.iter().all(|p| text.contains(p) && p.chars().count() <= 160 && !p.is_empty()));
-        assert!(passages.len() >= 4, "long sentence split at whitespace: {passages:?}");
+        assert!(passages
+            .iter()
+            .all(|p| text.contains(p) && p.chars().count() <= 160 && !p.is_empty()));
+        assert!(
+            passages.len() >= 4,
+            "long sentence split at whitespace: {passages:?}"
+        );
         assert_eq!(*passages.last().unwrap(), "Last");
         assert!(evidence_passages("!!! ...").is_empty());
         assert_eq!(whole_text_evidence("  !!!  "), "!!!");
@@ -995,26 +1364,61 @@ mod tests {
 
     #[test]
     fn packing_respects_post_cap_and_token_budgets() {
-        let limits = JevLimits { max_posts: 2, max_post_tokens: 50, ..Default::default() };
-        let posts: Vec<String> = vec!["a".into(), "".into(), "x".repeat(400), "b".into(), "c".into()];
+        let limits = JevLimits {
+            max_posts: 2,
+            max_post_tokens: 50,
+            ..Default::default()
+        };
+        let posts: Vec<String> = vec![
+            "a".into(),
+            "".into(),
+            "x".repeat(400),
+            "b".into(),
+            "c".into(),
+        ];
         let rubrics = rubrics_for(&concerns(&["negativity", "drinking_drugs"]));
         let p = plan_screen(&posts, &rubrics, &limits);
         assert_eq!(p.oversized, vec![2]);
-        assert_eq!(p.chunks.iter().map(|c| c.posts.clone()).collect::<Vec<_>>(), vec![vec![0, 3], vec![4]]);
-        assert!(matches!(&p.chunks[0].request.questions["p1:negativity"], Question::Noul { instructions, .. } if instructions.contains("`posts[1]`")));
+        assert_eq!(
+            p.chunks.iter().map(|c| c.posts.clone()).collect::<Vec<_>>(),
+            vec![vec![0, 3], vec![4]]
+        );
+        assert!(
+            matches!(&p.chunks[0].request.questions["p1:negativity"], Question::Noul { instructions, .. } if instructions.contains("`posts[1]`"))
+        );
 
-        let tight = JevLimits { max_request_tokens: 400, ..Default::default() };
+        let tight = JevLimits {
+            max_request_tokens: 400,
+            ..Default::default()
+        };
         let many: Vec<String> = (0..10).map(|i| format!("post {i}")).collect();
         let p = plan_screen(&many, &rubrics, &tight);
         assert!(p.chunks.len() > 1);
-        assert_eq!(p.chunks.iter().flat_map(|c| c.posts.clone()).collect::<Vec<_>>(), (0..10).collect::<Vec<_>>());
+        assert_eq!(
+            p.chunks
+                .iter()
+                .flat_map(|c| c.posts.clone())
+                .collect::<Vec<_>>(),
+            (0..10).collect::<Vec<_>>()
+        );
     }
 
     #[test]
     fn wire_format_matches_system_one_api() {
-        let opts = Options(vec![("s001".into(), "b".into()), ("s000".into(), "a".into())]);
-        assert_eq!(serde_json::to_string(&opts).unwrap(), r#"{"s001":"b","s000":"a"}"#, "insertion order kept");
-        let q = serde_json::to_value(Question::Score { instructions: "i".into(), criteria: RISK_LEVELS.to_vec() }).unwrap();
+        let opts = Options(vec![
+            ("s001".into(), "b".into()),
+            ("s000".into(), "a".into()),
+        ]);
+        assert_eq!(
+            serde_json::to_string(&opts).unwrap(),
+            r#"{"s001":"b","s000":"a"}"#,
+            "insertion order kept"
+        );
+        let q = serde_json::to_value(Question::Score {
+            instructions: "i".into(),
+            criteria: RISK_LEVELS.to_vec(),
+        })
+        .unwrap();
         assert_eq!(q["type"], "score");
         assert_eq!(q["criteria"].as_array().unwrap().len(), 4);
         let parsed: SystemOneResponse = serde_json::from_str(
@@ -1028,8 +1432,11 @@ mod tests {
         .unwrap();
         assert_eq!(parsed.noul("a"), Some(0.4));
         assert_eq!(parsed.choice("b"), Some("x"));
-        assert_eq!(parsed.flagged_risk_score("c"), Some(1.2), "no mass on levels 1-3: raw score");
+        assert_eq!(
+            parsed.flagged_risk_score("c"),
+            Some(1.2),
+            "no mass on levels 1-3: raw score"
+        );
         assert!(matches!(parsed.answers["d"], Answer::Other));
     }
-
 }

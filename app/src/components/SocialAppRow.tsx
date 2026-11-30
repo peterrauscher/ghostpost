@@ -13,7 +13,12 @@ type Props = {
   onPress?: () => void;
 };
 
-export function SocialAppRow({ platform, label, selected = false, onPress }: Props) {
+export function SocialAppRow({
+  platform,
+  label,
+  selected = false,
+  onPress,
+}: Props) {
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -21,7 +26,11 @@ export function SocialAppRow({ platform, label, selected = false, onPress }: Pro
       onPress={onPress}
       style={[styles.row, selected ? styles.selected : styles.default]}>
       <PlatformIcon platform={platform} size={28} />
-      <AppText variant="body" color={colors.fg} weight="600" style={styles.label}>
+      <AppText
+        variant="body"
+        color={colors.fg}
+        weight="600"
+        style={styles.label}>
         {label}
       </AppText>
       <View style={styles.spacer} />

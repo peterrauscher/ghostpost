@@ -60,12 +60,14 @@ fn allowed(platform: ArchivePlatform, name: &str) -> bool {
 }
 
 fn part_number(name: &str) -> Option<u32> {
-    ["data/tweets-part", "data/tweet-part"].into_iter().find_map(|prefix| {
-        let value = name.strip_prefix(prefix)?.strip_suffix(".js")?;
-        (!value.is_empty() && value.len() <= 4 && value.bytes().all(|b| b.is_ascii_digit()))
-            .then(|| value.parse().ok())
-            .flatten()
-    })
+    ["data/tweets-part", "data/tweet-part"]
+        .into_iter()
+        .find_map(|prefix| {
+            let value = name.strip_prefix(prefix)?.strip_suffix(".js")?;
+            (!value.is_empty() && value.len() <= 4 && value.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| value.parse().ok())
+                .flatten()
+        })
 }
 
 fn valid_numbered(name: &str, prefix: &str, suffix: &str) -> bool {
@@ -88,7 +90,10 @@ fn valid_classic_month(name: &str) -> bool {
         && bytes[0..4].iter().all(u8::is_ascii_digit)
         && bytes[4] == b'_'
         && bytes[5..7].iter().all(u8::is_ascii_digit)
-        && matches!(&stem[5..7], "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08" | "09" | "10" | "11" | "12")
+        && matches!(
+            &stem[5..7],
+            "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08" | "09" | "10" | "11" | "12"
+        )
 }
 
 fn unsupported(_: io::Error) -> ImportError {
@@ -96,11 +101,15 @@ fn unsupported(_: io::Error) -> ImportError {
 }
 
 fn u16_at(bytes: &[u8], offset: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(bytes.get(offset..offset + 2)?.try_into().ok()?))
+    Some(u16::from_le_bytes(
+        bytes.get(offset..offset + 2)?.try_into().ok()?,
+    ))
 }
 
 fn u32_at(bytes: &[u8], offset: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?))
+    Some(u32::from_le_bytes(
+        bytes.get(offset..offset + 4)?.try_into().ok()?,
+    ))
 }
 
 /// 128-bit digest of a name: duplicate detection over up to `MAX_ZIP_ENTRIES`
@@ -122,7 +131,9 @@ struct Eocd {
 fn read_exact_eocd<R: Read + Seek>(reader: &mut R, len: u64) -> Result<Eocd, ImportError> {
     const EOCD_LEN: usize = 22;
     let window = len.min((EOCD_LEN + u16::MAX as usize) as u64);
-    reader.seek(SeekFrom::Start(len - window)).map_err(unsupported)?;
+    reader
+        .seek(SeekFrom::Start(len - window))
+        .map_err(unsupported)?;
     let mut tail = vec![0u8; window as usize];
     reader.read_exact(&mut tail).map_err(unsupported)?;
     let offset = tail
@@ -132,13 +143,22 @@ fn read_exact_eocd<R: Read + Seek>(reader: &mut R, len: u64) -> Result<Eocd, Imp
     if offset + EOCD_LEN > tail.len() {
         return Err(ImportErrorCode::UnsupportedZip.into());
     }
-    let comment_len = u16_at(&tail, offset + 20).ok_or_else(|| ImportError::from(ImportErrorCode::UnsupportedZip))? as usize;
+    let comment_len = u16_at(&tail, offset + 20)
+        .ok_or_else(|| ImportError::from(ImportErrorCode::UnsupportedZip))?
+        as usize;
     if offset + EOCD_LEN + comment_len != tail.len() {
         return Err(ImportErrorCode::UnsupportedZip.into());
     }
-    let count = u16_at(&tail, offset + 10).ok_or_else(|| ImportError::from(ImportErrorCode::UnsupportedZip))? as usize;
-    let central_offset = u32_at(&tail, offset + 16).ok_or_else(|| ImportError::from(ImportErrorCode::UnsupportedZip))? as u64;
-    Ok(Eocd { count, central_offset })
+    let count = u16_at(&tail, offset + 10)
+        .ok_or_else(|| ImportError::from(ImportErrorCode::UnsupportedZip))?
+        as usize;
+    let central_offset = u32_at(&tail, offset + 16)
+        .ok_or_else(|| ImportError::from(ImportErrorCode::UnsupportedZip))?
+        as u64;
+    Ok(Eocd {
+        count,
+        central_offset,
+    })
 }
 
 struct CentralEntry {
@@ -162,10 +182,16 @@ fn scan_central<R: Read + Seek>(reader: &mut R, eocd: &Eocd) -> Result<CentralSc
     if eocd.count > MAX_ZIP_ENTRIES {
         return Err(ImportErrorCode::ZipLimitExceeded.into());
     }
-    reader.seek(SeekFrom::Start(eocd.central_offset)).map_err(unsupported)?;
+    reader
+        .seek(SeekFrom::Start(eocd.central_offset))
+        .map_err(unsupported)?;
     let mut reader = BufReader::with_capacity(64 * 1024, reader);
     let mut canonical_names = HashSet::with_capacity(eocd.count);
-    let mut scan = CentralScan { has_reddit: false, has_x: false, allowlisted: Vec::new() };
+    let mut scan = CentralScan {
+        has_reddit: false,
+        has_x: false,
+        allowlisted: Vec::new(),
+    };
     let mut header = [0u8; 46];
     let mut raw_name = Vec::with_capacity(MAX_ENTRY_NAME_BYTES);
     for _ in 0..eocd.count {
@@ -180,7 +206,9 @@ fn scan_central<R: Read + Seek>(reader: &mut R, eocd: &Eocd) -> Result<CentralSc
         let comment_len = u16_at(&header, 32).expect("fixed header") as i64;
         raw_name.resize(name_len, 0);
         reader.read_exact(&mut raw_name).map_err(unsupported)?;
-        reader.seek_relative(extra_len + comment_len).map_err(unsupported)?;
+        reader
+            .seek_relative(extra_len + comment_len)
+            .map_err(unsupported)?;
         let name = std::str::from_utf8(&raw_name)
             .map_err(|_| ImportError::from(ImportErrorCode::UnsafeZipEntry))?;
         if !safe_path(name) || name.to_ascii_lowercase().ends_with(".zip") {
@@ -195,7 +223,11 @@ fn scan_central<R: Read + Seek>(reader: &mut R, eocd: &Eocd) -> Result<CentralSc
         scan.has_reddit |= reddit;
         scan.has_x |= x;
         if reddit || x {
-            scan.allowlisted.push(CentralEntry { name: name.to_owned(), flags, method });
+            scan.allowlisted.push(CentralEntry {
+                name: name.to_owned(),
+                flags,
+                method,
+            });
         }
     }
     Ok(scan)
@@ -218,7 +250,10 @@ impl<R: Read> Read for VerifiedReader<R> {
                 self.read += n as u64;
                 if self.read > self.limit {
                     self.io_failed = true;
-                    return Err(io::Error::new(io::ErrorKind::InvalidData, "entry longer than its central size"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "entry longer than its central size",
+                    ));
                 }
                 Ok(n)
             }
@@ -238,7 +273,8 @@ impl<R: Read + Seek> SafeArchive<R> {
         }
         let mut magic = [0u8; 4];
         reader.seek(SeekFrom::Start(0)).map_err(unsupported)?;
-        if len < 4 || reader.read_exact(&mut magic).is_err()
+        if len < 4
+            || reader.read_exact(&mut magic).is_err()
             || !matches!(&magic, b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08")
         {
             return Err(ImportErrorCode::NotZip.into());
@@ -255,7 +291,11 @@ impl<R: Read + Seek> SafeArchive<R> {
         if !declared_present && other_present {
             return Err(ImportErrorCode::PlatformMismatch.into());
         }
-        for entry in central.allowlisted.iter().filter(|entry| allowed(platform, &entry.name)) {
+        for entry in central
+            .allowlisted
+            .iter()
+            .filter(|entry| allowed(platform, &entry.name))
+        {
             if entry.flags & 1 != 0 {
                 return Err(ImportErrorCode::EncryptedZip.into());
             }
@@ -282,7 +322,9 @@ impl<R: Read + Seek> SafeArchive<R> {
                 .map_err(|_| ImportError::from(ImportErrorCode::UnsafeZipEntry))?;
             if !safe_path(name)
                 || name.to_ascii_lowercase().ends_with(".zip")
-                || file.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000)
+                || file
+                    .unix_mode()
+                    .is_some_and(|mode| mode & 0o170000 == 0o120000)
             {
                 return Err(ImportErrorCode::UnsafeZipEntry.into());
             }
@@ -298,7 +340,10 @@ impl<R: Read + Seek> SafeArchive<R> {
                 {
                     return Err(ImportErrorCode::ZipLimitExceeded.into());
                 }
-                if !matches!(file.compression(), CompressionMethod::Stored | CompressionMethod::Deflated) {
+                if !matches!(
+                    file.compression(),
+                    CompressionMethod::Stored | CompressionMethod::Deflated
+                ) {
                     return Err(ImportErrorCode::UnsupportedCompression.into());
                 }
                 let compressed = file.compressed_size();
@@ -338,7 +383,11 @@ impl<R: Read + Seek> SafeArchive<R> {
         {
             return Err(ImportErrorCode::ZipLimitExceeded.into());
         }
-        if platform != ArchivePlatform::X || !selected.iter().any(|entry| part_number(&entry.name).is_some()) {
+        if platform != ArchivePlatform::X
+            || !selected
+                .iter()
+                .any(|entry| part_number(&entry.name).is_some())
+        {
             selected.sort_by(|left, right| left.name.cmp(&right.name));
         }
         Ok(Self { zip, selected })
@@ -362,7 +411,12 @@ impl<R: Read + Seek> SafeArchive<R> {
             .zip
             .by_name(name)
             .map_err(|_| ImportError::from(ImportErrorCode::IntegrityMismatch))?;
-        let mut reader = VerifiedReader { inner: file, limit: expected, read: 0, io_failed: false };
+        let mut reader = VerifiedReader {
+            inner: file,
+            limit: expected,
+            read: 0,
+            io_failed: false,
+        };
         let result = parse(&mut reader);
         if reader.io_failed {
             return Err(ImportErrorCode::IntegrityMismatch.into());

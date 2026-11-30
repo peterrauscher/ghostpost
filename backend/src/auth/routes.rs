@@ -58,7 +58,13 @@ pub async fn verify_code(
     };
     let (native, web_cookie) = state
         .auth
-        .verify_magic_code(body.client, &body.state, &body.email, &body.code, proof.as_deref())
+        .verify_magic_code(
+            body.client,
+            &body.state,
+            &body.email,
+            &body.code,
+            proof.as_deref(),
+        )
         .await?;
 
     let mut res = if let Some(payload) = native {

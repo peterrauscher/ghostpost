@@ -36,6 +36,7 @@ export function BottomTabBar({ active, onPress, dimmed = false }: TabBarProps) {
       {tabs.map(({ key, label, Icon }) => {
         const selected = active === key;
         const color = selected ? colors.accent : colors.tabInactive;
+
         return (
           <Pressable
             key={key}
@@ -62,14 +63,35 @@ type ActionProps = {
 };
 
 const toneMap = {
-  danger: { icon: Trash2, color: colors.riskHigh, bg: colors.riskHighBg, title: colors.riskHigh },
-  accent: { icon: Archive, color: colors.accent, bg: colors.accentSoft, title: colors.fg },
-  success: { icon: Check, color: colors.riskLow, bg: colors.riskLowBg, title: colors.fg },
+  danger: {
+    icon: Trash2,
+    color: colors.riskHigh,
+    bg: colors.riskHighBg,
+    title: colors.riskHigh,
+  },
+  accent: {
+    icon: Archive,
+    color: colors.accent,
+    bg: colors.accentSoft,
+    title: colors.fg,
+  },
+  success: {
+    icon: Check,
+    color: colors.riskLow,
+    bg: colors.riskLowBg,
+    title: colors.fg,
+  },
 } as const;
 
-export function ActionRow({ title, subtitle, tone = 'accent', onPress }: ActionProps) {
+export function ActionRow({
+  title,
+  subtitle,
+  tone = 'accent',
+  onPress,
+}: ActionProps) {
   const meta = toneMap[tone];
   const Icon = meta.icon;
+
   return (
     <Pressable onPress={onPress} accessibilityRole="button">
       <SurfaceCard elevated={false} style={styles.action}>
@@ -77,7 +99,11 @@ export function ActionRow({ title, subtitle, tone = 'accent', onPress }: ActionP
           <Icon size={18} color={meta.color} />
         </View>
         <View style={styles.actionCopy}>
-          <AppText variant="bodyRegular" color={meta.title} weight="600" style={{ fontSize: 14 }}>
+          <AppText
+            variant="bodyRegular"
+            color={meta.title}
+            weight="600"
+            style={{ fontSize: 14 }}>
             {title}
           </AppText>
           <AppText variant="caption" color={colors.muted} weight="400">
@@ -104,16 +130,25 @@ const helpIcons = {
 
 export function HelpStepRow({ title, description, icon }: HelpProps) {
   const Icon = helpIcons[icon];
+
   return (
     <SurfaceCard elevated={false} style={styles.help}>
       <View style={styles.helpIcon}>
         <Icon size={22} color={colors.accent} />
       </View>
       <View style={styles.helpCopy}>
-        <AppText variant="bodyRegular" color={colors.fg} weight="700" style={{ fontSize: 14 }}>
+        <AppText
+          variant="bodyRegular"
+          color={colors.fg}
+          weight="700"
+          style={{ fontSize: 14 }}>
           {title}
         </AppText>
-        <AppText variant="caption" color={colors.muted} weight="400" style={{ lineHeight: 17 }}>
+        <AppText
+          variant="caption"
+          color={colors.muted}
+          weight="400"
+          style={{ lineHeight: 17 }}>
           {description}
         </AppText>
       </View>

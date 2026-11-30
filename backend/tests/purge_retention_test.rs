@@ -17,13 +17,12 @@ async fn purge_retention_hides_and_sweeps() {
     let user = unique_workos_id("purge_ret");
     login_web(&app, &mock, &mut jar, &user).await;
 
-    let tenant_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT tenant_id FROM users WHERE workos_user_id = $1",
-    )
-    .bind(&user)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let tenant_id =
+        sqlx::query_scalar::<_, Uuid>("SELECT tenant_id FROM users WHERE workos_user_id = $1")
+            .bind(&user)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let user_id = sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE workos_user_id = $1")
         .bind(&user)
         .fetch_one(&pool)
@@ -80,7 +79,11 @@ RETURNING id
         None,
     )
     .await;
-    assert_eq!(res.status, StatusCode::NOT_FOUND, "hidden flag not readable");
+    assert_eq!(
+        res.status,
+        StatusCode::NOT_FOUND,
+        "hidden flag not readable"
+    );
 
     // Seed expired idempotency row and sweep.
     sqlx::query(

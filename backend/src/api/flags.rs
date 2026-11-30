@@ -25,10 +25,7 @@ type ApiResult<T> = Result<T, Problem>;
 fn problem(status: StatusCode, detail: &str, code: Option<&str>) -> Problem {
     Problem {
         type_uri: "https://ghostpost.app/problems/product".into(),
-        title: status
-            .canonical_reason()
-            .unwrap_or("Request failed")
-            .into(),
+        title: status.canonical_reason().unwrap_or("Request failed").into(),
         status: status.as_u16(),
         detail: detail.into(),
         instance: None,

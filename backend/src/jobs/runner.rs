@@ -1,6 +1,6 @@
-use crate::blob::BlobStore;
 use crate::auth::purge::{emit_purge_alarm, handle_account_purge};
 use crate::auth::AuthService;
+use crate::blob::BlobStore;
 use crate::config::Config;
 use crate::error::{AppError, AppResult};
 use crate::jobs::{archive_import, cancel, queue, sweeper};
@@ -69,7 +69,13 @@ pub mod test_hang {
     }
 }
 
-pub async fn run(pool: PgPool, config: Config, auth: Arc<AuthService>, blob: Arc<dyn BlobStore>, token: CancellationToken) -> AppResult<()> {
+pub async fn run(
+    pool: PgPool,
+    config: Config,
+    auth: Arc<AuthService>,
+    blob: Arc<dyn BlobStore>,
+    token: CancellationToken,
+) -> AppResult<()> {
     let owned: OwnedLeases = Arc::new(Mutex::new(Vec::new()));
     let lease_owner = config.instance_id.clone();
 
@@ -141,7 +147,9 @@ pub async fn run(pool: PgPool, config: Config, auth: Arc<AuthService>, blob: Arc
                     guard.push((item.tenant_id, item.id));
                 }
                 // Process errors (lost lease, DB) must not terminate future claiming.
-                if let Err(err) = process_item(&pool, &item, &lease_owner, auth.clone(), blob.clone()).await {
+                if let Err(err) =
+                    process_item(&pool, &item, &lease_owner, auth.clone(), blob.clone()).await
+                {
                     warn!(
                         kind = %item.kind,
                         id = %item.id,
@@ -181,7 +189,13 @@ pub async fn run(pool: PgPool, config: Config, auth: Arc<AuthService>, blob: Arc
     Ok(())
 }
 
-async fn process_item(pool: &PgPool, item: &WorkItem, lease_owner: &str, auth: Arc<AuthService>, blob: Arc<dyn BlobStore>) -> AppResult<()> {
+async fn process_item(
+    pool: &PgPool,
+    item: &WorkItem,
+    lease_owner: &str,
+    auth: Arc<AuthService>,
+    blob: Arc<dyn BlobStore>,
+) -> AppResult<()> {
     // Re-read cancel flag after claim so mid-flight cancel_requested_at is honored
     // (claim SQL excludes already-cancelled pending rows; this covers the race).
     let cancel_requested = sqlx::query_scalar!(
@@ -222,7 +236,9 @@ WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'running'
         let result = if item.kind == "import.normalize" {
             archive_import::normalize(pool, blob.clone(), item, lease_owner).await
         } else {
-            archive_import::purge_job(pool, blob.clone(), item).await.map(|()| archive_import::NormalizeOutcome::Completed)
+            archive_import::purge_job(pool, blob.clone(), item)
+                .await
+                .map(|()| archive_import::NormalizeOutcome::Completed)
         };
         match result {
             Ok(archive_import::NormalizeOutcome::Completed) => {
@@ -231,18 +247,37 @@ WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'running'
                 }
             }
             Ok(archive_import::NormalizeOutcome::Deferred { seconds }) => {
-                if !queue::defer(pool, item.tenant_id, item.id, lease_owner, seconds, "waiting for identical archive to finish").await? {
+                if !queue::defer(
+                    pool,
+                    item.tenant_id,
+                    item.id,
+                    lease_owner,
+                    seconds,
+                    "waiting for identical archive to finish",
+                )
+                .await?
+                {
                     warn!(kind = %item.kind, id = %item.id, "lost lease on archive defer");
                 }
             }
             Err(err) => {
                 let message = err.to_string();
                 let rejected = item.kind == "import.normalize"
-                    && archive_import::reject_if_deterministic(pool, blob.clone(), item, &message).await?;
+                    && archive_import::reject_if_deterministic(pool, blob.clone(), item, &message)
+                        .await?;
                 if rejected {
                     queue::commit_success(pool, item.tenant_id, item.id, lease_owner).await?;
                 } else {
-                    let status = queue::commit_failure(pool, item.tenant_id, item.id, lease_owner, &message, item.attempt_count, item.max_attempts).await?;
+                    let status = queue::commit_failure(
+                        pool,
+                        item.tenant_id,
+                        item.id,
+                        lease_owner,
+                        &message,
+                        item.attempt_count,
+                        item.max_attempts,
+                    )
+                    .await?;
                     if status == "failed" && item.kind == "import.normalize" {
                         archive_import::fail_terminal(pool, blob.clone(), item).await?;
                     }
@@ -480,7 +515,6 @@ mod tests {
             std::env::set_var("GHOSTPOST_ENV", "development");
         }
     }
-
 
     fn test_auth(pool: PgPool) -> Arc<AuthService> {
         use crate::auth::provider::{

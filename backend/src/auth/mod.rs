@@ -26,9 +26,9 @@ pub mod types;
 
 pub use catalog::platforms_catalog;
 pub use config::AuthConfig;
+pub use provider::sdk::SdkWorkosProvider;
 pub use provider::{
     ProviderAuthSession, ProviderError, ProviderUser, VerifiedWebhookEvent, WorkosIdentityProvider,
 };
-pub use provider::sdk::SdkWorkosProvider;
 pub use service::AuthService;
 pub use types::{AppSession, AuthClient, TenantContext};

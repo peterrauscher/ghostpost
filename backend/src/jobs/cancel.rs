@@ -110,10 +110,7 @@ WHERE cancel_requested_at IS NOT NULL
     if work > 0 || total_scans > 0 || imports_cancel > 0 {
         info!(
             work,
-            scans_cancel,
-            scans_resume,
-            imports_cancel,
-            "cancellation recovery tick"
+            scans_cancel, scans_resume, imports_cancel, "cancellation recovery tick"
         );
     }
     Ok((work, total_scans, imports_cancel))

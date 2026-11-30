@@ -9,14 +9,14 @@ use axum::body::Body;
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode};
 use axum::Router;
 use ghostpost_backend::api::router::{self, AppState};
-use ghostpost_backend::blob::BlobStore;
 use ghostpost_backend::auth::crypto::derive_key32;
 use ghostpost_backend::auth::keys::SessionKeyring;
+pub use ghostpost_backend::auth::ProviderAuthSession;
 use ghostpost_backend::auth::{
     AuthConfig, AuthService, ProviderError, ProviderUser, VerifiedWebhookEvent,
     WorkosIdentityProvider,
 };
-pub use ghostpost_backend::auth::ProviderAuthSession;
+use ghostpost_backend::blob::BlobStore;
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
 use http_body_util::BodyExt;
@@ -28,7 +28,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 use uuid::Uuid;
-
 
 pub const WEB_ORIGIN: &str = "http://localhost:8081";
 pub const DISCLOSURE_VERSION: &str = "2026-07-23";
@@ -164,8 +163,8 @@ impl WorkosIdentityProvider for MockWorkos {
         if signature_header != "sig_test_ok" {
             return Err(ProviderError::Webhook("bad signature".into()));
         }
-        let v: Value = serde_json::from_slice(body)
-            .map_err(|err| ProviderError::Webhook(err.to_string()))?;
+        let v: Value =
+            serde_json::from_slice(body).map_err(|err| ProviderError::Webhook(err.to_string()))?;
         Ok(VerifiedWebhookEvent {
             event_id: v
                 .get("id")
@@ -518,7 +517,10 @@ pub async fn send_code_web(app: &Router, jar: &mut CookieJar, email: &str) -> Va
     );
     let body = res.json();
     assert!(body.get("state").is_some(), "send-code returns state");
-    assert!(body.get("expiresAt").is_some(), "send-code returns expiresAt");
+    assert!(
+        body.get("expiresAt").is_some(),
+        "send-code returns expiresAt"
+    );
     assert!(
         body.get("exchangeSecret").is_none(),
         "web must not leak exchangeSecret in JSON"
@@ -544,7 +546,9 @@ pub async fn send_code_native(app: &Router, email: &str) -> Value {
     );
     let body = res.json();
     assert!(
-        body.get("exchangeSecret").and_then(|v| v.as_str()).is_some(),
+        body.get("exchangeSecret")
+            .and_then(|v| v.as_str())
+            .is_some(),
         "native send-code must include exchangeSecret"
     );
     body
@@ -625,12 +629,7 @@ pub fn register_login(mock: &MockWorkos, workos_user_id: &str, display_name: &st
     email
 }
 
-pub async fn login_web(
-    app: &Router,
-    mock: &MockWorkos,
-    jar: &mut CookieJar,
-    workos_user_id: &str,
-) {
+pub async fn login_web(app: &Router, mock: &MockWorkos, jar: &mut CookieJar, workos_user_id: &str) {
     let email = register_login(mock, workos_user_id, "Test User");
     let sent = send_code_web(app, jar, &email).await;
     let state = sent["state"].as_str().unwrap().to_string();

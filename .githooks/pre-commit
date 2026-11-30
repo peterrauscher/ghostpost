@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+
+if grep -qE '^backend/.*\.rs$' <<<"$staged"; then
+  echo "pre-commit: cargo fmt"
+  (cd backend && cargo fmt --all -- --check)
+fi
+
+if grep -qE '^app/' <<<"$staged"; then
+  echo "pre-commit: format"
+  (cd app && npm run format:check)
+
+  echo "pre-commit: lint"
+  (cd app && npm run lint)
+
+  echo "pre-commit: typecheck"
+  (cd app && npm run typecheck)
+fi

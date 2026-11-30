@@ -4,7 +4,9 @@ use common::blob::{BlobCall, InMemoryBlobStore};
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
 use ghostpost_backend::import::ImportErrorCode;
-use ghostpost_backend::jobs::archive_import::{normalize, purge_one, reject_if_deterministic, sweep_due};
+use ghostpost_backend::jobs::archive_import::{
+    normalize, purge_one, reject_if_deterministic, sweep_due,
+};
 use ghostpost_backend::repository::{archive_imports, users, work_items};
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
@@ -57,9 +59,7 @@ fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
                 SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
             )
             .expect("start synthetic ZIP entry");
-        writer
-            .write_all(bytes)
-            .expect("write synthetic ZIP entry");
+        writer.write_all(bytes).expect("write synthetic ZIP entry");
     }
     writer.finish().expect("finish synthetic ZIP").into_inner()
 }
@@ -150,7 +150,8 @@ async fn running_normalize_item(
 
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires migrated local Postgres"]
-async fn worker_reads_only_the_pinned_etag_then_atomically_commits_multifile_records_without_scan_or_model_work() {
+async fn worker_reads_only_the_pinned_etag_then_atomically_commits_multifile_records_without_scan_or_model_work(
+) {
     let _fingerprint_key = EnvRestore::set(
         "ARCHIVE_FINGERPRINT_KEYS",
         r#"[{"version":7,"secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]"#,
@@ -168,15 +169,8 @@ async fn worker_reads_only_the_pinned_etag_then_atomically_commits_multifile_rec
     ]);
     let key = format!("archive-imports/{}/source.zip", Uuid::new_v4());
     let pinned_etag = "\"etag-a\"";
-    let (tenant_id, user_id, import_id) = pinned_import(
-        &pool,
-        "reddit",
-        &archive,
-        &key,
-        pinned_etag,
-        "queued",
-    )
-    .await;
+    let (tenant_id, user_id, import_id) =
+        pinned_import(&pool, "reddit", &archive, &key, pinned_etag, "queued").await;
     let item = running_normalize_item(
         &pool,
         tenant_id,
@@ -217,7 +211,10 @@ async fn worker_reads_only_the_pinned_etag_then_atomically_commits_multifile_rec
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(staged_after_stale, 3, "lost fencing retains the retryable staged set");
+    assert_eq!(
+        staged_after_stale, 3,
+        "lost fencing retains the retryable staged set"
+    );
     let published_after_stale: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint FROM archive_import_content_items WHERE tenant_id=$1 AND import_id=$2",
     )
@@ -260,7 +257,12 @@ async fn worker_reads_only_the_pinned_etag_then_atomically_commits_multifile_rec
     assert_eq!(
         committed,
         vec![
-            ("c1".into(), "active".into(), None, Some("comment body".into())),
+            (
+                "c1".into(),
+                "active".into(),
+                None,
+                Some("comment body".into())
+            ),
             (
                 "p1".into(),
                 "active".into(),
@@ -412,10 +414,7 @@ async fn x_worker_orders_shards_joins_notes_preserves_tombstones_and_coalesces_c
         .expect("greatest edit revision is staged");
     assert_eq!(edited["source_logical_id"], "10");
     assert_eq!(edited["body"], "final edited body");
-    assert_eq!(
-        edited["provenance"]["source_file"],
-        "data/tweets-part2.js"
-    );
+    assert_eq!(edited["provenance"]["source_file"], "data/tweets-part2.js");
     assert_eq!(edited["provenance"]["source_ordinal"], 1);
 
     let note = staged
@@ -427,10 +426,7 @@ async fn x_worker_orders_shards_joins_notes_preserves_tombstones_and_coalesces_c
         "Long-form orchestration preview extended through the real archive worker."
     );
     assert_eq!(note["text_format"], "long_form_note");
-    assert_eq!(
-        note["provenance"]["source_file"],
-        "data/tweets-part0.js"
-    );
+    assert_eq!(note["provenance"]["source_file"], "data/tweets-part0.js");
     assert_eq!(note["provenance"]["source_ordinal"], 2);
 
     let tombstone = staged
@@ -606,7 +602,10 @@ async fn immediate_raw_purge_retries_provider_failure_without_marking_the_checkp
         ("deleting".into(), false),
         "failed deletion cannot advance the durable checkpoint"
     );
-    assert!(blob.contains(&key), "the raw archive survives the failed attempt");
+    assert!(
+        blob.contains(&key),
+        "the raw archive survives the failed attempt"
+    );
 
     purge_one(&pool, blob.clone(), tenant_id, import_id)
         .await
@@ -630,7 +629,10 @@ async fn immediate_raw_purge_retries_provider_failure_without_marking_the_checkp
     purge_one(&pool, blob.clone(), tenant_id, import_id)
         .await
         .expect("purging an already-purged import is a no-op");
-    assert!(blob.calls().is_empty(), "a completed purge never touches storage again");
+    assert!(
+        blob.calls().is_empty(),
+        "a completed purge never touches storage again"
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -646,8 +648,15 @@ async fn worker_rejects_bytes_replaced_after_completion_and_purges_them() {
         &b"id,permalink,date,subreddit,parent,body\nc1,/r/s/comments/t3_p1/c1,2026-07-23T12:01:00Z,s,t3_p1,comment body\n"[..],
     )]);
     let key = format!("archive-imports/{}/source.zip", Uuid::new_v4());
-    let (tenant_id, user_id, import_id) =
-        pinned_import(&pool, "reddit", &archive, &key, "\"etag-completed\"", "queued").await;
+    let (tenant_id, user_id, import_id) = pinned_import(
+        &pool,
+        "reddit",
+        &archive,
+        &key,
+        "\"etag-completed\"",
+        "queued",
+    )
+    .await;
     let item = running_normalize_item(
         &pool,
         tenant_id,
@@ -665,7 +674,9 @@ async fn worker_rejects_bytes_replaced_after_completion_and_purges_them() {
         .await
         .expect_err("bytes whose ETag changed after completion are never parsed");
     assert!(
-        error.to_string().contains(ImportErrorCode::IntegrityMismatch.as_str()),
+        error
+            .to_string()
+            .contains(ImportErrorCode::IntegrityMismatch.as_str()),
         "replacement surfaces as a deterministic integrity rejection: {error}"
     );
     assert!(
@@ -684,7 +695,11 @@ async fn worker_rejects_bytes_replaced_after_completion_and_purges_them() {
     .unwrap();
     assert_eq!(
         state,
-        ("rejected".into(), Some(ImportErrorCode::IntegrityMismatch.as_str().into()), true)
+        (
+            "rejected".into(),
+            Some(ImportErrorCode::IntegrityMismatch.as_str().into()),
+            true
+        )
     );
     assert!(!blob.contains(&key), "the replaced bytes are purged");
     let published: i64 = sqlx::query_scalar(
@@ -695,7 +710,10 @@ async fn worker_rejects_bytes_replaced_after_completion_and_purges_them() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(published, 0, "nothing from the replaced archive is published");
+    assert_eq!(
+        published, 0,
+        "nothing from the replaced archive is published"
+    );
 }
 
 #[tokio::test]
@@ -706,10 +724,24 @@ async fn scheduled_raw_purge_deletes_only_due_archives() {
     let future_bytes = b"future archive";
     let due_key = format!("archive-imports/{}/source.zip", Uuid::new_v4());
     let future_key = format!("archive-imports/{}/source.zip", Uuid::new_v4());
-    let (due_tenant, _due_user, due_import) =
-        pinned_import(&pool, "reddit", due_bytes, &due_key, "\"due-etag\"", "ready").await;
-    let (future_tenant, _future_user, future_import) =
-        pinned_import(&pool, "reddit", future_bytes, &future_key, "\"future-etag\"", "ready").await;
+    let (due_tenant, _due_user, due_import) = pinned_import(
+        &pool,
+        "reddit",
+        due_bytes,
+        &due_key,
+        "\"due-etag\"",
+        "ready",
+    )
+    .await;
+    let (future_tenant, _future_user, future_import) = pinned_import(
+        &pool,
+        "reddit",
+        future_bytes,
+        &future_key,
+        "\"future-etag\"",
+        "ready",
+    )
+    .await;
     sqlx::query(
         "UPDATE archive_imports SET raw_delete_after=now()-interval '1 second' WHERE tenant_id=$1 AND id=$2",
     )
@@ -726,7 +758,12 @@ async fn scheduled_raw_purge_deletes_only_due_archives() {
     .unwrap();
     let blob = Arc::new(InMemoryBlobStore::default());
     blob.put(&due_key, "\"due-etag\"", "application/zip", &due_bytes[..]);
-    blob.put(&future_key, "\"future-etag\"", "application/zip", &future_bytes[..]);
+    blob.put(
+        &future_key,
+        "\"future-etag\"",
+        "application/zip",
+        &future_bytes[..],
+    );
 
     let swept = sweep_due(&pool, blob.clone())
         .await
@@ -750,6 +787,12 @@ async fn scheduled_raw_purge_deletes_only_due_archives() {
     .unwrap();
     assert!(due_deleted, "the due archive is purged");
     assert!(!future_deleted, "a future deadline is not purged early");
-    assert!(!blob.contains(&due_key), "the sweeper deletes the due archive");
-    assert!(blob.contains(&future_key), "the sweeper does not touch a future archive");
+    assert!(
+        !blob.contains(&due_key),
+        "the sweeper deletes the due archive"
+    );
+    assert!(
+        blob.contains(&future_key),
+        "the sweeper does not touch a future archive"
+    );
 }

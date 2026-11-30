@@ -239,33 +239,35 @@ async fn webhook_failure_after_claim_allows_retry_exactly_once() {
         Some(success_payload.clone()),
     )
     .await;
-    assert_eq!(ok.status, StatusCode::OK, "retry must succeed: {}", ok.text());
+    assert_eq!(
+        ok.status,
+        StatusCode::OK,
+        "retry must succeed: {}",
+        ok.text()
+    );
     assert_eq!(ok.json()["ok"], true);
     assert!(
         webhook_event_claimed(&pool, &event_id).await,
         "successful processing claims event_id"
     );
 
-    let display_name: Option<String> = sqlx::query_scalar(
-        "SELECT display_name FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let display_name: Option<String> =
+        sqlx::query_scalar("SELECT display_name FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(
         display_name.as_deref(),
         Some("Retry Applied"),
         "retry must apply side effects"
     );
 
-    let avatar: Option<String> = sqlx::query_scalar(
-        "SELECT avatar_url FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let avatar: Option<String> = sqlx::query_scalar("SELECT avatar_url FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(avatar.as_deref(), Some("https://cdn.example/retry.png"));
 
     // Replay: idempotent success, side effects remain exactly-once.
@@ -291,26 +293,27 @@ async fn webhook_failure_after_claim_allows_retry_exactly_once() {
     assert_eq!(replay.status, StatusCode::OK, "{}", replay.text());
     assert_eq!(replay.json()["ok"], true);
 
-    let display_name_after: Option<String> = sqlx::query_scalar(
-        "SELECT display_name FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let display_name_after: Option<String> =
+        sqlx::query_scalar("SELECT display_name FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(
         display_name_after.as_deref(),
         Some("Retry Applied"),
         "replay must not re-apply side effects"
     );
-    let avatar_after: Option<String> = sqlx::query_scalar(
-        "SELECT avatar_url FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(avatar_after.as_deref(), Some("https://cdn.example/retry.png"));
+    let avatar_after: Option<String> =
+        sqlx::query_scalar("SELECT avatar_url FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        avatar_after.as_deref(),
+        Some("https://cdn.example/retry.png")
+    );
 }
 
 /// Defect 3b: refresh must unseal workos session under previous and re-seal with current.

@@ -137,11 +137,7 @@ WHERE tenant_id = $1 AND id = $2
     Ok(row.map(|row| map_work_item!(row)))
 }
 
-pub async fn request_cancel(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    id: Uuid,
-) -> Result<u64, sqlx::Error> {
+pub async fn request_cancel(pool: &PgPool, tenant_id: Uuid, id: Uuid) -> Result<u64, sqlx::Error> {
     let result = sqlx::query!(
         r#"
 UPDATE work_items

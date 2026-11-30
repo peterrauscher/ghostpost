@@ -2,13 +2,13 @@ use crate::api::{archive_imports, flags, health, profile, scans};
 use crate::auth::routes as auth_routes;
 use crate::auth::AuthService;
 use crate::blob::{BlobStore, DeterministicBlobStore};
+use axum::http::{HeaderName, HeaderValue, Method};
 use axum::routing::{get, post};
 use axum::Router;
 use sqlx::PgPool;
 use std::sync::Arc;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
-use axum::http::{HeaderName, HeaderValue, Method};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -57,16 +57,28 @@ pub fn build_with_blob_store(state: AppState, blob_store: Arc<dyn BlobStore>) ->
         .route("/v1/auth/refresh", post(auth_routes::refresh))
         .route("/v1/auth/logout", post(auth_routes::logout))
         .route("/v1/auth/csrf", get(auth_routes::csrf))
-        .route("/v1/me", get(auth_routes::me).delete(auth_routes::delete_me))
+        .route(
+            "/v1/me",
+            get(auth_routes::me).delete(auth_routes::delete_me),
+        )
         .route(
             "/v1/me/onboarding",
             get(auth_routes::get_onboarding).put(auth_routes::put_onboarding),
         )
         .route("/v1/platforms", get(auth_routes::platforms))
         .route("/v1/webhooks/workos", post(auth_routes::workos_webhook))
-        .route("/v1/archive-imports", get(archive_imports::list).post(archive_imports::reserve))
-        .route("/v1/archive-imports/{id}", get(archive_imports::get_one).delete(archive_imports::delete_one))
-        .route("/v1/archive-imports/{id}/complete", post(archive_imports::complete))
+        .route(
+            "/v1/archive-imports",
+            get(archive_imports::list).post(archive_imports::reserve),
+        )
+        .route(
+            "/v1/archive-imports/{id}",
+            get(archive_imports::get_one).delete(archive_imports::delete_one),
+        )
+        .route(
+            "/v1/archive-imports/{id}/complete",
+            post(archive_imports::complete),
+        )
         .route("/v1/scans", post(scans::create_scan))
         .route("/v1/scans/current", get(scans::get_current))
         .route("/v1/scans/{id}", get(scans::get_one))

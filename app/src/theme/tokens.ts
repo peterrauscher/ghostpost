@@ -85,17 +85,72 @@ export const radii = {
 } as const;
 
 export const typography = {
-  display: { fontSize: 32, fontWeight: '700' as const, letterSpacing: -0.96, lineHeight: 38 },
-  title: { fontSize: 24, fontWeight: '700' as const, letterSpacing: -0.72, lineHeight: 30 },
-  titleSm: { fontSize: 22, fontWeight: '700' as const, letterSpacing: -0.4, lineHeight: 28 },
-  headline: { fontSize: 18, fontWeight: '700' as const, letterSpacing: -0.36, lineHeight: 24 },
-  bodyLg: { fontSize: 16, fontWeight: '600' as const, letterSpacing: -0.32, lineHeight: 22 },
-  body: { fontSize: 15, fontWeight: '600' as const, letterSpacing: -0.3, lineHeight: 21 },
-  bodyRegular: { fontSize: 13, fontWeight: '400' as const, letterSpacing: 0, lineHeight: 19 },
-  caption: { fontSize: 12, fontWeight: '500' as const, letterSpacing: 0, lineHeight: 16 },
-  captionBold: { fontSize: 12, fontWeight: '700' as const, letterSpacing: 0.24, lineHeight: 16 },
-  label: { fontSize: 11, fontWeight: '600' as const, letterSpacing: 0, lineHeight: 14 },
-  micro: { fontSize: 10, fontWeight: '600' as const, letterSpacing: 0.3, lineHeight: 12 },
+  display: {
+    fontSize: 32,
+    fontWeight: '700' as const,
+    letterSpacing: -0.96,
+    lineHeight: 38,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: '700' as const,
+    letterSpacing: -0.72,
+    lineHeight: 30,
+  },
+  titleSm: {
+    fontSize: 22,
+    fontWeight: '700' as const,
+    letterSpacing: -0.4,
+    lineHeight: 28,
+  },
+  headline: {
+    fontSize: 18,
+    fontWeight: '700' as const,
+    letterSpacing: -0.36,
+    lineHeight: 24,
+  },
+  bodyLg: {
+    fontSize: 16,
+    fontWeight: '600' as const,
+    letterSpacing: -0.32,
+    lineHeight: 22,
+  },
+  body: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    letterSpacing: -0.3,
+    lineHeight: 21,
+  },
+  bodyRegular: {
+    fontSize: 13,
+    fontWeight: '400' as const,
+    letterSpacing: 0,
+    lineHeight: 19,
+  },
+  caption: {
+    fontSize: 12,
+    fontWeight: '500' as const,
+    letterSpacing: 0,
+    lineHeight: 16,
+  },
+  captionBold: {
+    fontSize: 12,
+    fontWeight: '700' as const,
+    letterSpacing: 0.24,
+    lineHeight: 16,
+  },
+  label: {
+    fontSize: 11,
+    fontWeight: '600' as const,
+    letterSpacing: 0,
+    lineHeight: 14,
+  },
+  micro: {
+    fontSize: 10,
+    fontWeight: '600' as const,
+    letterSpacing: 0.3,
+    lineHeight: 12,
+  },
 } as const;
 
 export const shadows = {
@@ -138,7 +193,15 @@ export const layout = {
 export type RiskLevel = 'high' | 'medium' | 'low';
 
 export const riskColors = {
-  high: { text: colors.riskHighText, bg: colors.riskHighBg, dot: colors.riskHigh },
-  medium: { text: colors.riskMediumText, bg: colors.riskMediumBg, dot: colors.riskMedium },
+  high: {
+    text: colors.riskHighText,
+    bg: colors.riskHighBg,
+    dot: colors.riskHigh,
+  },
+  medium: {
+    text: colors.riskMediumText,
+    bg: colors.riskMediumBg,
+    dot: colors.riskMedium,
+  },
   low: { text: colors.riskLowText, bg: colors.riskLowBg, dot: colors.riskLow },
 } as const;

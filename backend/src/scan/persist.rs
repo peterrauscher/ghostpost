@@ -1,5 +1,5 @@
 //! Fenced persistence helpers — hashes/metrics only; flags only for decision=flag.
-use crate::scan::dto::{ScanBatchOutput, ScanReason, ScanEvidence};
+use crate::scan::dto::{ScanBatchOutput, ScanEvidence, ScanReason};
 use crate::scan::{hex_encode, sha256_hex};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -171,14 +171,8 @@ pub async fn record_attempt(
     batch_id: Uuid,
     rec: &ModelAttemptRecord,
 ) -> Result<Uuid, sqlx::Error> {
-    crate::repository::scans::record_model_attempt_fenced(
-        pool,
-        tenant_id,
-        scan_id,
-        batch_id,
-        rec,
-    )
-    .await
+    crate::repository::scans::record_model_attempt_fenced(pool, tenant_id, scan_id, batch_id, rec)
+        .await
 }
 
 pub async fn insert_flags(

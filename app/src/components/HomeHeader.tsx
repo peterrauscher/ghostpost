@@ -17,7 +17,9 @@ export function GreetingHeader({ name, onAvatarPress }: GreetingProps) {
         hey, {name} 👋
       </AppText>
       <Pressable accessibilityRole="button" onPress={onAvatarPress}>
-        <LinearGradient colors={[...colors.avatarGradient]} style={styles.avatar}>
+        <LinearGradient
+          colors={[...colors.avatarGradient]}
+          style={styles.avatar}>
           <Image
             source={require('@/assets/images/ghosts/avatar-ghost.png')}
             style={styles.avatarImage}
@@ -37,8 +39,12 @@ type AuditProps = {
 export function AuditBanner({ headline, onReview }: AuditProps) {
   return (
     <LinearGradient colors={[...colors.auditGradient]} style={styles.banner}>
-      <AppText variant="caption" color="#FFFFFFEB" weight="600" style={styles.auditLabel}>
-        your ghost audit   ⓘ
+      <AppText
+        variant="caption"
+        color="#FFFFFFEB"
+        weight="600"
+        style={styles.auditLabel}>
+        your ghost audit ⓘ
       </AppText>
       <AppText variant="headline" color={colors.white} style={styles.headline}>
         {headline}
@@ -52,7 +58,11 @@ export function AuditBanner({ headline, onReview }: AuditProps) {
         accessibilityRole="button"
         onPress={onReview}
         style={styles.reviewBtn}>
-        <AppText variant="bodyRegular" color={colors.white} weight="600" style={{ fontSize: 14 }}>
+        <AppText
+          variant="bodyRegular"
+          color={colors.white}
+          weight="600"
+          style={{ fontSize: 14 }}>
           review now →
         </AppText>
       </Pressable>

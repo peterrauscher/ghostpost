@@ -16,6 +16,7 @@ const labels: Record<RiskLevel, string> = {
 
 export function RiskBadge({ level, label }: Props) {
   const palette = riskColors[level];
+
   return (
     <View style={[styles.badge, { backgroundColor: palette.bg }]}>
       <AppText variant="label" color={palette.text} weight="600">

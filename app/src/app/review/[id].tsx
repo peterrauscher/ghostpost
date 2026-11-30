@@ -24,7 +24,13 @@ export default function FlagDetailScreen() {
   const apply = async (action: ReviewAction) => {
     if (!id) return;
     await actionMutation.mutateAsync({ id, action });
-    if (action === 'resolve' || action === 'delete_local' || action === 'archive' || action === 'keep') {
+
+    if (
+      action === 'resolve' ||
+      action === 'delete_local' ||
+      action === 'archive' ||
+      action === 'keep'
+    ) {
       router.back();
     }
   };
@@ -61,11 +67,17 @@ export default function FlagDetailScreen() {
       <View style={styles.content}>
         <View style={styles.riskHeader}>
           <View style={styles.riskCopy}>
-            <AppText variant="caption" color={riskColors[post.risk].dot} weight="700">
+            <AppText
+              variant="caption"
+              color={riskColors[post.risk].dot}
+              weight="700">
               {riskLabel}
             </AppText>
             <AppText variant="titleSm">potentially problematic</AppText>
-            <AppText variant="bodyRegular" color={colors.muted} style={{ lineHeight: 18 }}>
+            <AppText
+              variant="bodyRegular"
+              color={colors.muted}
+              style={{ lineHeight: 18 }}>
               {post.explanation}
             </AppText>
           </View>
@@ -92,23 +104,42 @@ export default function FlagDetailScreen() {
           </AppText>
           {post.likes !== undefined || post.comments !== undefined ? (
             <View style={styles.stats}>
-              {post.likes !== undefined ? <AppText variant="caption" color={colors.muted}>♡ {post.likes}</AppText> : null}
-              {post.comments !== undefined ? <AppText variant="caption" color={colors.muted}>💬 {post.comments}</AppText> : null}
+              {post.likes !== undefined ? (
+                <AppText variant="caption" color={colors.muted}>
+                  ♡ {post.likes}
+                </AppText>
+              ) : null}
+              {post.comments !== undefined ? (
+                <AppText variant="caption" color={colors.muted}>
+                  💬 {post.comments}
+                </AppText>
+              ) : null}
             </View>
           ) : null}
         </SurfaceCard>
 
         <View style={styles.section}>
-          <AppText variant="caption" color={colors.fg} weight="700" style={{ fontSize: 13 }}>
+          <AppText
+            variant="caption"
+            color={colors.fg}
+            weight="700"
+            style={{ fontSize: 13 }}>
             Why it’s flagged
           </AppText>
-          <AppText variant="bodyRegular" color={colors.muted} style={{ lineHeight: 19 }}>
+          <AppText
+            variant="bodyRegular"
+            color={colors.muted}
+            style={{ lineHeight: 19 }}>
             {post.whyFlagged}
           </AppText>
         </View>
 
         <View style={styles.actions}>
-          <AppText variant="caption" color={colors.fg} weight="700" style={{ fontSize: 13 }}>
+          <AppText
+            variant="caption"
+            color={colors.fg}
+            weight="700"
+            style={{ fontSize: 13 }}>
             what you can do
           </AppText>
           <ActionRow

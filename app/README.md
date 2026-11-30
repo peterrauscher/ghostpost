@@ -72,7 +72,6 @@ For real AI scanning rather than the offline scanner, set `SCAN_LLM_PROVIDER=jev
 and `TYPESAFE_API_KEY` before starting the local stack (see `.env.example`).
 The local backend uses PostgreSQL and MinIO; these tests do not need the VPS or R2.
 
-
 `E2E_WORKOS_API_KEY` must belong to the same WorkOS environment as the API.
 Missing credentials fail the run rather than silently skipping it.
 

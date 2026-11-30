@@ -2,9 +2,7 @@ use chrono::{Duration as ChronoDuration, Utc};
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
 use ghostpost_backend::jobs::{cancel, queue, sweeper};
-use ghostpost_backend::repository::{
-    archive_imports, entitlements, users, work_items,
-};
+use ghostpost_backend::repository::{archive_imports, entitlements, users, work_items};
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -132,14 +130,26 @@ async fn work_item_claim_fence() {
     assert_eq!(claimed.id, item.id);
     assert_eq!(claimed.lease_owner.as_deref(), Some("owner-a"));
 
-    let hb_ok = queue::heartbeat(&pool, tenant_id, item.id, "owner-a", Duration::from_secs(60))
-        .await
-        .expect("hb");
+    let hb_ok = queue::heartbeat(
+        &pool,
+        tenant_id,
+        item.id,
+        "owner-a",
+        Duration::from_secs(60),
+    )
+    .await
+    .expect("hb");
     assert!(hb_ok);
 
-    let hb_bad = queue::heartbeat(&pool, tenant_id, item.id, "owner-b", Duration::from_secs(60))
-        .await
-        .expect("hb bad");
+    let hb_bad = queue::heartbeat(
+        &pool,
+        tenant_id,
+        item.id,
+        "owner-b",
+        Duration::from_secs(60),
+    )
+    .await
+    .expect("hb bad");
     assert!(!hb_bad);
 
     let commit_bad = queue::commit_success(&pool, tenant_id, item.id, "owner-b")

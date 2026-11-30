@@ -1,10 +1,13 @@
 :root {
-  --font-display: 'SN Pro', ui-sans-serif, system-ui, sans-serif, Apple Color Emoji, Segoe UI Emoji,
-    Segoe UI Symbol, Noto Color Emoji;
-  --font-mono: 'SN Pro', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono,
-    Courier New, monospace;
-  --font-rounded: 'SN Pro', 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo, 'MS PGothic',
-    sans-serif;
+  --font-display:
+    'SN Pro', ui-sans-serif, system-ui, sans-serif, Apple Color Emoji,
+    Segoe UI Emoji, Segoe UI Symbol, Noto Color Emoji;
+  --font-mono:
+    'SN Pro', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    Liberation Mono, Courier New, monospace;
+  --font-rounded:
+    'SN Pro', 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo,
+    'MS PGothic', sans-serif;
   --font-serif: 'SN Pro', Georgia, 'Times New Roman', serif;
   --color-bg: #f4eefc;
   --color-surface: #ffffff;

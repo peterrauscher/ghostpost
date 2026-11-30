@@ -35,7 +35,9 @@ export function FlaggedPostCard({ post, onPress }: CardProps) {
           {post.tags.map((tag) => (
             <TagPill key={tag} label={tag} />
           ))}
-          {post.engagementLabel ? <TagPill label={post.engagementLabel} /> : null}
+          {post.engagementLabel ? (
+            <TagPill label={post.engagementLabel} />
+          ) : null}
           <View style={styles.spacer} />
           <ChevronRight size={16} color={colors.chevronMuted} />
         </View>
@@ -46,17 +48,19 @@ export function FlaggedPostCard({ post, onPress }: CardProps) {
 
 export function FlagListRow({ post, onPress }: CardProps) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={styles.row}>
+    <Pressable accessibilityRole="button" onPress={onPress} style={styles.row}>
       <PlatformIcon platform={post.platform} size={22} />
       <View style={styles.meta}>
-        <AppText variant="caption" color={colors.fg} weight="600" numberOfLines={1}>
+        <AppText
+          variant="caption"
+          color={colors.fg}
+          weight="600"
+          numberOfLines={1}>
           {post.quote}
         </AppText>
         <AppText variant="label" color={colors.muted} weight="400">
-          {post.risk.charAt(0).toUpperCase() + post.risk.slice(1)} · {post.category}
+          {post.risk.charAt(0).toUpperCase() + post.risk.slice(1)} ·{' '}
+          {post.category}
         </AppText>
       </View>
     </Pressable>

@@ -20,6 +20,7 @@ export function AppText({
   ...props
 }: Props) {
   const base = typography[variant];
+
   return (
     <Text
       {...props}

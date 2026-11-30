@@ -22,7 +22,9 @@ export function Checkbox({ checked = false, onPress, size = 22 }: Props) {
           { width: size, height: size, borderRadius: radii.full },
           checked ? styles.checked : styles.empty,
         ]}>
-        {checked ? <Check size={14} color={colors.white} strokeWidth={3} /> : null}
+        {checked ? (
+          <Check size={14} color={colors.white} strokeWidth={3} />
+        ) : null}
       </View>
     </Pressable>
   );

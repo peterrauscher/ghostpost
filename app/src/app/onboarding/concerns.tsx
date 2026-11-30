@@ -26,7 +26,10 @@ import {
 import { OnboardingMascot } from '@/components/onboarding/OnboardingMascot';
 import { mergeOnboarding } from '@/domain/onboarding';
 import { CONCERN_OPTIONS, type ConcernOption } from '@/domain/types';
-import { useOnboardingQuery, useSubmitOnboardingMutation } from '@/features/hooks';
+import {
+  useOnboardingQuery,
+  useSubmitOnboardingMutation,
+} from '@/features/hooks';
 
 const ICONS: Record<ConcernOption, LucideIcon> = {
   inappropriate_language: MessageSquareWarning,
@@ -50,7 +53,11 @@ export default function ConcernsScreen() {
   const status: OnboardingStatusView | null = onboarding
     ? null
     : query.isError
-      ? { kind: 'error', message: errorMessage(query.error, 'Could not load your answers.'), onRetry: () => void query.refetch() }
+      ? {
+          kind: 'error',
+          message: errorMessage(query.error, 'Could not load your answers.'),
+          onRetry: () => void query.refetch(),
+        }
       : { kind: 'loading', label: 'Loading your answers…' };
 
   const next = async () => {
@@ -59,10 +66,17 @@ export default function ConcernsScreen() {
     setSaveError(null);
 
     try {
-      await save.mutateAsync(mergeOnboarding(onboarding, { concerns: selected }, 3));
+      await save.mutateAsync(
+        mergeOnboarding(onboarding, { concerns: selected }, 3),
+      );
       router.push('/onboarding/platforms');
     } catch (cause: unknown) {
-      setSaveError(errorMessage(cause instanceof Error ? cause : null, 'Could not save your answers. Please try again.'));
+      setSaveError(
+        errorMessage(
+          cause instanceof Error ? cause : null,
+          'Could not save your answers. Please try again.',
+        ),
+      );
     }
   };
 

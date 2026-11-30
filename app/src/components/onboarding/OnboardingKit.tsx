@@ -1,7 +1,19 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { ArrowRight, Check, ChevronLeft, type LucideIcon } from 'lucide-react-native';
+import {
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { Children, Fragment, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/primitives/AppText';
@@ -14,7 +26,9 @@ const ICON_BG = '#F1EBFD';
 const UNCHECKED = '#C9C3D4';
 
 export function toggleValue<T>(values: readonly T[], value: T): T[] {
-  return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
+  return values.includes(value)
+    ? values.filter((item) => item !== value)
+    : [...values, value];
 }
 
 export function errorMessage(error: Error | null, fallback: string): string {
@@ -68,7 +82,9 @@ export function OnboardingFrame({
   const blocked = status != null;
 
   return (
-    <LinearGradient colors={['#FBF9FF', '#F5F0FF', '#F1EAFE']} style={styles.root}>
+    <LinearGradient
+      colors={['#FBF9FF', '#F5F0FF', '#F1EAFE']}
+      style={styles.root}>
       <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
         <View style={styles.column}>
           <View style={styles.header}>
@@ -84,13 +100,20 @@ export function OnboardingFrame({
             ) : (
               <View style={styles.backSpacer} />
             )}
-            <View style={styles.progress} accessibilityLabel={`Step ${step} of ${ONBOARDING_STEPS}`}>
+            <View
+              style={styles.progress}
+              accessibilityLabel={`Step ${step} of ${ONBOARDING_STEPS}`}>
               <Text style={styles.progressCount}>
                 {step}
                 <Text style={styles.progressTotal}> / {ONBOARDING_STEPS}</Text>
               </Text>
               <View style={styles.track}>
-                <View style={[styles.fill, { width: `${(step / ONBOARDING_STEPS) * 100}%` }]} />
+                <View
+                  style={[
+                    styles.fill,
+                    { width: `${(step / ONBOARDING_STEPS) * 100}%` },
+                  ]}
+                />
               </View>
             </View>
             <View style={styles.backSpacer} />
@@ -102,7 +125,11 @@ export function OnboardingFrame({
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled">
             {title}
-            <AppText variant="bodyLg" color={colors.muted} weight="500" style={styles.subtitle}>
+            <AppText
+              variant="bodyLg"
+              color={colors.muted}
+              weight="500"
+              style={styles.subtitle}>
               {subtitle}
             </AppText>
             {status?.kind === 'loading' ? (
@@ -115,19 +142,33 @@ export function OnboardingFrame({
             ) : null}
             {status?.kind === 'error' ? (
               <View style={styles.statusBox} accessibilityLiveRegion="polite">
-                <AppText variant="body" color={colors.riskHighText} align="center">
+                <AppText
+                  variant="body"
+                  color={colors.riskHighText}
+                  align="center">
                   {status.message}
                 </AppText>
-                <Button label="try again" onPress={status.onRetry} style={styles.retry} />
+                <Button
+                  label="try again"
+                  onPress={status.onRetry}
+                  style={styles.retry}
+                />
               </View>
             ) : null}
             {blocked ? null : children}
           </ScrollView>
 
-          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
+          <View
+            style={[
+              styles.footer,
+              { paddingBottom: Math.max(insets.bottom, 12) + 4 },
+            ]}>
             {actionError ? (
               <View style={styles.errorBox} accessibilityLiveRegion="assertive">
-                <AppText variant="caption" color={colors.riskHighText} weight="600">
+                <AppText
+                  variant="caption"
+                  color={colors.riskHighText}
+                  weight="600">
                   {actionError}
                 </AppText>
               </View>
@@ -148,12 +189,21 @@ export function OnboardingFrame({
   );
 }
 
-function CheckBadge({ selected, disabled }: { selected: boolean; disabled?: boolean }) {
+function CheckBadge({
+  selected,
+  disabled,
+}: {
+  selected: boolean;
+  disabled?: boolean;
+}) {
   if (disabled) return <View style={styles.checkSlot} />;
 
   return (
-    <View style={[styles.checkSlot, selected ? styles.checkOn : styles.checkOff]}>
-      {selected ? <Check size={16} color={colors.white} strokeWidth={3} /> : null}
+    <View
+      style={[styles.checkSlot, selected ? styles.checkOn : styles.checkOff]}>
+      {selected ? (
+        <Check size={16} color={colors.white} strokeWidth={3} />
+      ) : null}
     </View>
   );
 }
@@ -175,7 +225,13 @@ type ChoiceProps = {
 };
 
 /** Full-width selectable row (upcoming events). */
-export function ChoiceRow({ label, icon, selected, onPress, disabled }: ChoiceProps & { icon: LucideIcon }) {
+export function ChoiceRow({
+  label,
+  icon,
+  selected,
+  onPress,
+  disabled,
+}: ChoiceProps & { icon: LucideIcon }) {
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -184,7 +240,12 @@ export function ChoiceRow({ label, icon, selected, onPress, disabled }: ChoicePr
       aria-disabled={disabled}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.card, styles.row, selected && styles.cardOn, pressed && styles.pressed]}>
+      style={({ pressed }) => [
+        styles.card,
+        styles.row,
+        selected && styles.cardOn,
+        pressed && styles.pressed,
+      ]}>
       <IconBadge icon={icon} />
       <AppText variant="bodyLg" weight="700" style={styles.rowLabel}>
         {label}
@@ -228,7 +289,11 @@ export function ChoiceTile({
           {label}
         </AppText>
         {note ? (
-          <AppText variant="caption" color={colors.muted} weight="600" style={styles.tileNote}>
+          <AppText
+            variant="caption"
+            color={colors.muted}
+            weight="600"
+            style={styles.tileNote}>
             {note}
           </AppText>
         ) : null}
@@ -282,12 +347,28 @@ const styles = StyleSheet.create({
   },
   backSpacer: { width: 44, height: 44 },
   progress: { flex: 1, alignItems: 'center', gap: 6 },
-  progressCount: { fontFamily: 'SN Pro', fontSize: 17, fontWeight: '800', color: colors.accent },
+  progressCount: {
+    fontFamily: 'SN Pro',
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.accent,
+  },
   progressTotal: { fontWeight: '600', color: colors.carouselInactive },
-  track: { alignSelf: 'stretch', height: 7, borderRadius: 999, backgroundColor: colors.progressTrack, overflow: 'hidden' },
+  track: {
+    alignSelf: 'stretch',
+    height: 7,
+    borderRadius: 999,
+    backgroundColor: colors.progressTrack,
+    overflow: 'hidden',
+  },
   fill: { height: '100%', borderRadius: 999, backgroundColor: colors.accent },
   scroll: { flex: 1 },
-  scrollContent: { flexGrow: 1, paddingHorizontal: layout.screenPadding, paddingTop: 20, paddingBottom: 20 },
+  scrollContent: {
+    flexGrow: 1,
+    paddingHorizontal: layout.screenPadding,
+    paddingTop: 20,
+    paddingBottom: 20,
+  },
   title: {
     fontFamily: 'SN Pro',
     fontSize: 36,
@@ -302,7 +383,12 @@ const styles = StyleSheet.create({
   retry: { minWidth: 160 },
   footer: { paddingHorizontal: layout.screenPadding, paddingTop: 10, gap: 10 },
   continue: { alignSelf: 'stretch' },
-  errorBox: { borderRadius: 14, backgroundColor: colors.riskHighBg, paddingHorizontal: 14, paddingVertical: 10 },
+  errorBox: {
+    borderRadius: 14,
+    backgroundColor: colors.riskHighBg,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
   card: {
     backgroundColor: colors.white,
     borderRadius: 22,
@@ -314,14 +400,44 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.9 },
   disabled: { opacity: 0.55 },
   plainCard: { padding: 14 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 14, paddingVertical: 8 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 60,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
   rowLabel: { flex: 1, fontSize: 17, lineHeight: 22 },
-  iconBadge: { width: 40, height: 40, borderRadius: 13, backgroundColor: ICON_BG, alignItems: 'center', justifyContent: 'center' },
-  checkSlot: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  iconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: ICON_BG,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkSlot: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   checkOn: { backgroundColor: colors.accent },
   checkOff: { borderWidth: 1.5, borderColor: UNCHECKED },
-  tile: { flex: 1, minHeight: 104, padding: 12, justifyContent: 'space-between', gap: 10 },
-  tileTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
+  tile: {
+    flex: 1,
+    minHeight: 104,
+    padding: 12,
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  tileTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
   tileLabel: { fontSize: 16, lineHeight: 20 },
   tileNote: { marginTop: 2 },
   grid: { gap: 12 },

@@ -6,7 +6,12 @@ type Props = ViewProps & {
   elevated?: boolean;
 };
 
-export function SurfaceCard({ elevated = true, style, children, ...props }: Props) {
+export function SurfaceCard({
+  elevated = true,
+  style,
+  children,
+  ...props
+}: Props) {
   return (
     <View style={[styles.card, elevated && shadows.card, style]} {...props}>
       {children}

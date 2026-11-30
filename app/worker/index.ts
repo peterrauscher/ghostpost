@@ -7,12 +7,17 @@ interface Env {
 }
 
 // Keep in lockstep with DYNAMIC in scripts/prepare-web-dist.mjs.
-const DYNAMIC: Array<[RegExp, string]> = [[/^\/review\/[^/]+\/?$/, "/_dynamic/review-id"]];
+const DYNAMIC: Array<[RegExp, string]> = [
+  [/^\/review\/[^/]+\/?$/, '/_dynamic/review-id'],
+];
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const shell = DYNAMIC.find(([pattern]) => pattern.test(url.pathname))?.[1];
-    return env.ASSETS.fetch(shell ? new Request(new URL(shell, url), request) : request);
+
+    return env.ASSETS.fetch(
+      shell ? new Request(new URL(shell, url), request) : request,
+    );
   },
 };

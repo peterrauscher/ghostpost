@@ -85,7 +85,11 @@ impl InMemoryBlobStore {
     }
 
     pub fn contains(&self, key: &str) -> bool {
-        self.state.lock().expect("blob fixture mutex").objects.contains_key(key)
+        self.state
+            .lock()
+            .expect("blob fixture mutex")
+            .objects
+            .contains_key(key)
     }
 
     pub fn set_delete_failures(&self, count: usize) {
@@ -96,11 +100,7 @@ impl InMemoryBlobStore {
     }
 
     pub fn calls(&self) -> Vec<BlobCall> {
-        self.state
-            .lock()
-            .expect("blob fixture mutex")
-            .calls
-            .clone()
+        self.state.lock().expect("blob fixture mutex").calls.clone()
     }
 
     pub fn clear_calls(&self) {
@@ -116,7 +116,11 @@ impl InMemoryBlobStore {
         }
     }
 
-    fn matching<'a>(state: &'a State, key: &str, etag: &str) -> Result<&'a StoredObject, BlobError> {
+    fn matching<'a>(
+        state: &'a State,
+        key: &str,
+        etag: &str,
+    ) -> Result<&'a StoredObject, BlobError> {
         let object = state.objects.get(key).ok_or(BlobError::NotFound)?;
         if object.etag != etag {
             return Err(BlobError::Integrity);
@@ -153,8 +157,14 @@ impl BlobStore for InMemoryBlobStore {
 
     async fn head_object(&self, key: &str) -> Result<ObjectHead, BlobError> {
         let mut state = self.state.lock().expect("blob fixture mutex");
-        state.calls.push(BlobCall::Head { key: key.to_owned() });
-        state.objects.get(key).map(Self::object_head).ok_or(BlobError::NotFound)
+        state.calls.push(BlobCall::Head {
+            key: key.to_owned(),
+        });
+        state
+            .objects
+            .get(key)
+            .map(Self::object_head)
+            .ok_or(BlobError::NotFound)
     }
 
     async fn head_object_if_match(&self, key: &str, etag: &str) -> Result<ObjectHead, BlobError> {
@@ -166,7 +176,12 @@ impl BlobStore for InMemoryBlobStore {
         Self::matching(&state, key, etag).map(Self::object_head)
     }
 
-    async fn get_range(&self, key: &str, etag: &str, range: Range<u64>) -> Result<Bytes, BlobError> {
+    async fn get_range(
+        &self,
+        key: &str,
+        etag: &str,
+        range: Range<u64>,
+    ) -> Result<Bytes, BlobError> {
         let mut state = self.state.lock().expect("blob fixture mutex");
         state.calls.push(BlobCall::GetRange {
             key: key.to_owned(),
@@ -184,11 +199,17 @@ impl BlobStore for InMemoryBlobStore {
 
     async fn delete_object(&self, key: &str) -> Result<(), BlobError> {
         let mut state = self.state.lock().expect("blob fixture mutex");
-        state.calls.push(BlobCall::Delete { key: key.to_owned() });
+        state.calls.push(BlobCall::Delete {
+            key: key.to_owned(),
+        });
         if state.delete_failures_remaining > 0 {
             state.delete_failures_remaining -= 1;
             return Err(BlobError::Provider("synthetic delete failure".into()));
         }
-        state.objects.remove(key).map(|_| ()).ok_or(BlobError::NotFound)
+        state
+            .objects
+            .remove(key)
+            .map(|_| ())
+            .ok_or(BlobError::NotFound)
     }
 }

@@ -14,9 +14,18 @@ type Props = {
   gaugeSweep?: number;
 };
 
-export function RiskSummaryCard({ level, flaggedCount, gaugeSweep = 245 }: Props) {
+export function RiskSummaryCard({
+  level,
+  flaggedCount,
+  gaugeSweep = 245,
+}: Props) {
   const label = level.charAt(0).toUpperCase() + level.slice(1);
-  const palette = level === 'none' ? { dot: colors.muted, text: colors.muted } : riskColors[level];
+
+  const palette =
+    level === 'none'
+      ? { dot: colors.muted, text: colors.muted }
+      : riskColors[level];
+
   const stroke = palette.dot;
   const radius = 31;
   const circumference = 2 * Math.PI * radius;
@@ -25,7 +34,11 @@ export function RiskSummaryCard({ level, flaggedCount, gaugeSweep = 245 }: Props
 
   return (
     <SurfaceCard style={styles.card}>
-      <AppText variant="caption" color={colors.fg} weight="600" style={{ fontSize: 13 }}>
+      <AppText
+        variant="caption"
+        color={colors.fg}
+        weight="600"
+        style={{ fontSize: 13 }}>
         overall risk level
       </AppText>
       <View style={styles.row}>
@@ -84,7 +97,11 @@ export function FlaggedPostsCard({ count, children }: FlaggedCardProps) {
   return (
     <SurfaceCard style={styles.flaggedCard}>
       <View style={styles.flaggedHeader}>
-        <AppText variant="caption" color={colors.fg} weight="600" style={{ fontSize: 13 }}>
+        <AppText
+          variant="caption"
+          color={colors.fg}
+          weight="600"
+          style={{ fontSize: 13 }}>
           flagged posts
         </AppText>
         <CountBadge count={count} />

@@ -14,8 +14,14 @@ export default function TabsLayout() {
     <Tabs
       tabBar={({ state }) => {
         const routeName = state.routes[state.index]?.name;
+
         const active =
-          routeName === 'scan' ? 'scan' : routeName === 'profile' ? 'profile' : 'home';
+          routeName === 'scan'
+            ? 'scan'
+            : routeName === 'profile'
+              ? 'profile'
+              : 'home';
+
         return (
           <View
             style={{
@@ -26,7 +32,9 @@ export default function TabsLayout() {
               active={active}
               onPress={(key) => {
                 if (key === 'home') router.navigate('/(tabs)');
+
                 if (key === 'scan') router.navigate('/(tabs)/scan');
+
                 if (key === 'profile') router.navigate('/(tabs)/profile');
               }}
             />

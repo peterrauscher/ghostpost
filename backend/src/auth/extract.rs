@@ -1,8 +1,8 @@
+use crate::api::router::AppState;
 use crate::auth::cookies::{parse_cookie, SESSION_COOKIE};
 use crate::auth::problem::AuthProblem;
 use crate::auth::service::AuthService;
 use crate::auth::types::{AppSession, AuthClient, TenantContext};
-use crate::api::router::AppState;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{header, Method};
@@ -12,7 +12,11 @@ pub struct AuthSession(pub AppSession);
 pub struct Tenant(pub TenantContext);
 
 fn extract_raw_token(parts: &Parts) -> Option<String> {
-    if let Some(auth) = parts.headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
+    if let Some(auth) = parts
+        .headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
         if let Some(token) = auth.strip_prefix("Bearer ") {
             return Some(token.to_string());
         }
@@ -31,8 +35,8 @@ impl FromRequestParts<AppState> for AuthSession {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let raw = extract_raw_token(parts)
-            .ok_or_else(|| AuthProblem::unauthorized("missing session"))?;
+        let raw =
+            extract_raw_token(parts).ok_or_else(|| AuthProblem::unauthorized("missing session"))?;
         let session = state.auth.resolve_session_token(&raw).await?;
         Ok(AuthSession(session))
     }

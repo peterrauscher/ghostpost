@@ -37,27 +37,11 @@ async fn two_cookie_jar_web_session_isolation() {
     assert!(jar_a.get("gp_session").is_some());
 
     // B has no session → 401.
-    let me_b = call(
-        &app,
-        Method::GET,
-        "/v1/me",
-        Some(&mut jar_b),
-        &[],
-        None,
-    )
-    .await;
+    let me_b = call(&app, Method::GET, "/v1/me", Some(&mut jar_b), &[], None).await;
     assert_eq!(me_b.status, StatusCode::UNAUTHORIZED, "{}", me_b.text());
 
     // A is authenticated → 200 profile only.
-    let me_a = call(
-        &app,
-        Method::GET,
-        "/v1/me",
-        Some(&mut jar_a),
-        &[],
-        None,
-    )
-    .await;
+    let me_a = call(&app, Method::GET, "/v1/me", Some(&mut jar_a), &[], None).await;
     assert_eq!(me_a.status, StatusCode::OK, "{}", me_a.text());
     let me_json = me_a.json();
     assert!(me_json.get("user").is_some());
@@ -68,13 +52,11 @@ async fn two_cookie_jar_web_session_isolation() {
     let raw = jar_a.get("gp_session").unwrap().to_string();
     assert_session_hash_only(&pool, &raw).await;
     let user_id = uuid::Uuid::parse_str(me_json["user"]["id"].as_str().unwrap()).unwrap();
-    let tenant_id: uuid::Uuid = sqlx::query_scalar(
-        "SELECT tenant_id FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let tenant_id: uuid::Uuid = sqlx::query_scalar("SELECT tenant_id FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_workos_sealed(&pool, tenant_id, user_id).await;
 
     // Wrong Origin on mutating route → 403.
@@ -94,7 +76,12 @@ async fn two_cookie_jar_web_session_isolation() {
         None,
     )
     .await;
-    assert_eq!(bad_origin.status, StatusCode::FORBIDDEN, "{}", bad_origin.text());
+    assert_eq!(
+        bad_origin.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        bad_origin.text()
+    );
 
     // Logout A with correct guards → subsequent /me is 401.
     let csrf = fetch_csrf(&app, &mut jar_a).await;
@@ -108,15 +95,7 @@ async fn two_cookie_jar_web_session_isolation() {
     )
     .await;
     assert_eq!(logout.status, StatusCode::NO_CONTENT, "{}", logout.text());
-    let me_after = call(
-        &app,
-        Method::GET,
-        "/v1/me",
-        Some(&mut jar_a),
-        &[],
-        None,
-    )
-    .await;
+    let me_after = call(&app, Method::GET, "/v1/me", Some(&mut jar_a), &[], None).await;
     assert_eq!(me_after.status, StatusCode::UNAUTHORIZED);
 
     // Replay consumed state → 410.

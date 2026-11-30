@@ -1,20 +1,16 @@
 //! Durable `scan_posts` worker: pack → classifier → validate → fenced persist.
 use crate::error::{AppError, AppResult};
 use crate::repository::work_items::WorkItem;
-use crate::scan::dto::{
-    sort_coming_up, sort_concerns, ScanBatchInput, ScanInputItem, ScanPolicy,
-};
+use crate::scan::dto::{sort_coming_up, sort_concerns, ScanBatchInput, ScanInputItem, ScanPolicy};
 use crate::scan::llm::{self, ScanCompletionRequest, ScanLlmError, ScanLlmProvider};
-use crate::scan::persist::{
-    self, FlagInsert, ModelAttemptRecord,
-};
+use crate::scan::persist::{self, FlagInsert, ModelAttemptRecord};
 use crate::scan::validate::parse_and_validate;
-use sha2::Digest;
 use scan_text::{
-    aggregate_source_results, pack_batches, Authorship, BatchHmacKey, BatchLimits, NormalizedRow,
-    SegmentResult, AggregateEvidence, AggregateReason,
+    aggregate_source_results, pack_batches, AggregateEvidence, AggregateReason, Authorship,
+    BatchHmacKey, BatchLimits, NormalizedRow, SegmentResult,
 };
 use serde::Deserialize;
+use sha2::Digest;
 use sqlx::PgPool;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -161,7 +157,16 @@ WHERE tenant_id = $1 AND id = $2
     .ok_or_else(|| worker_err("scan not found"))?;
 
     if scan.cancel_requested_at.is_some() {
-        persist::update_scan_progress(pool, tenant_id, scan_id, "cancelled", "complete", scan.progress, None).await?;
+        persist::update_scan_progress(
+            pool,
+            tenant_id,
+            scan_id,
+            "cancelled",
+            "complete",
+            scan.progress,
+            None,
+        )
+        .await?;
         return Ok(());
     }
 
@@ -239,13 +244,15 @@ ORDER BY c.source_logical_id NULLS LAST, c.id
         normalized.push(NormalizedRow {
             content_item_id: r.id,
             platform: r.platform,
-            kind: if r.kind.is_empty() { "post".into() } else { r.kind },
+            kind: if r.kind.is_empty() {
+                "post".into()
+            } else {
+                r.kind
+            },
             authorship: auth,
             text,
             content_hmac: hmac,
-            source_logical_id: r
-                .source_logical_id
-                .unwrap_or_else(|| r.id.to_string()),
+            source_logical_id: r.source_logical_id.unwrap_or_else(|| r.id.to_string()),
             source_order: order as u64,
         });
     }
@@ -276,8 +283,13 @@ ORDER BY c.source_logical_id NULLS LAST, c.id
         .await?;
         if cancel.is_some() {
             persist::update_scan_progress(
-                pool, tenant_id, scan_id, "cancelled", "complete",
-                ((bi * 100) / total) as i32, None,
+                pool,
+                tenant_id,
+                scan_id,
+                "cancelled",
+                "complete",
+                ((bi * 100) / total) as i32,
+                None,
             )
             .await?;
             return Ok(());
@@ -332,9 +344,9 @@ ORDER BY c.source_logical_id NULLS LAST, c.id
                 let by_idx: HashMap<u32, _> =
                     batch.items.iter().map(|i| (i.item_index, i)).collect();
                 for r in output.results {
-                    let packed = by_idx.get(&r.item_index).ok_or_else(|| {
-                        worker_err("internal itemIndex map miss")
-                    })?;
+                    let packed = by_idx
+                        .get(&r.item_index)
+                        .ok_or_else(|| worker_err("internal itemIndex map miss"))?;
                     all_segments.push(SegmentResult {
                         content_item_id: packed.content_item_id,
                         segment_ordinal: packed.segment_ordinal,
@@ -542,7 +554,14 @@ async fn run_batch_with_budget(
                 }
             }
             Err(err) => {
-                let _ = persist::record_attempt(pool, tenant_id, scan_id, batch_id, &transport_failure(attempt_no, err.code())).await;
+                let _ = persist::record_attempt(
+                    pool,
+                    tenant_id,
+                    scan_id,
+                    batch_id,
+                    &transport_failure(attempt_no, err.code()),
+                )
+                .await;
                 if err.is_retryable_transport() && http_calls < MAX_HTTP_CALLS {
                     let mut delay = BACKOFF_MS.get(backoff_idx).copied().unwrap_or(4000);
                     if let ScanLlmError::RateLimited {

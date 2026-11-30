@@ -59,10 +59,7 @@ pub fn scan_to_response(scan: &Scan) -> ScanStatusResponse {
     } else {
         None
     };
-    let finished_at = if matches!(
-        scan.status.as_str(),
-        "succeeded" | "failed" | "cancelled"
-    ) {
+    let finished_at = if matches!(scan.status.as_str(), "succeeded" | "failed" | "cancelled") {
         scan.finished_at
     } else {
         None

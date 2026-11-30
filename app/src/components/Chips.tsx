@@ -11,7 +11,13 @@ type FilterProps = {
   onPress?: () => void;
 };
 
-export function FilterChip({ label, count, active = false, risk = 'all', onPress }: FilterProps) {
+export function FilterChip({
+  label,
+  count,
+  active = false,
+  risk = 'all',
+  onPress,
+}: FilterProps) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -19,7 +25,9 @@ export function FilterChip({ label, count, active = false, risk = 'all', onPress
       onPress={onPress}
       style={[styles.chip, active ? styles.active : styles.inactive]}>
       {risk !== 'all' && !active ? (
-        <AppText style={{ color: riskColors[risk].dot, fontSize: 10 }}>●</AppText>
+        <AppText style={{ color: riskColors[risk].dot, fontSize: 10 }}>
+          ●
+        </AppText>
       ) : null}
       <AppText
         variant="caption"

@@ -19,13 +19,12 @@ async fn product_disposition_idempotency() {
     login_web(&app, &mock, &mut jar, &user).await;
     let csrf = fetch_csrf(&app, &mut jar).await;
 
-    let tenant_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT tenant_id FROM users WHERE workos_user_id = $1",
-    )
-    .bind(&user)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let tenant_id =
+        sqlx::query_scalar::<_, Uuid>("SELECT tenant_id FROM users WHERE workos_user_id = $1")
+            .bind(&user)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let user_id = sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE workos_user_id = $1")
         .bind(&user)
         .fetch_one(&pool)

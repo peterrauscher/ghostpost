@@ -7,7 +7,12 @@ use serde_json::json;
 use std::sync::Arc;
 use uuid::Uuid;
 
-async fn seed_ready_import(pool: &sqlx::PgPool, tenant_id: Uuid, user_id: Uuid, platform: &str) -> Uuid {
+async fn seed_ready_import(
+    pool: &sqlx::PgPool,
+    tenant_id: Uuid,
+    user_id: Uuid,
+    platform: &str,
+) -> Uuid {
     sqlx::query_scalar(
         r#"
 INSERT INTO archive_imports (tenant_id, user_id, platform, status)
@@ -37,13 +42,12 @@ async fn product_scan_poll_create_and_terminal() {
 
     let me = call(&app, Method::GET, "/v1/me", Some(&mut jar), &[], None).await;
     assert_eq!(me.status, StatusCode::OK, "{}", me.text());
-    let tenant_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT tenant_id FROM users WHERE workos_user_id = $1",
-    )
-    .bind(&user)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let tenant_id =
+        sqlx::query_scalar::<_, Uuid>("SELECT tenant_id FROM users WHERE workos_user_id = $1")
+            .bind(&user)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let user_id = sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE workos_user_id = $1")
         .bind(&user)
         .fetch_one(&pool)

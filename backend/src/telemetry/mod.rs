@@ -1,7 +1,7 @@
 use crate::config::LogFormat;
 use crate::error::{AppError, AppResult};
 use std::env;
-use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt};
+use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 pub fn init_from_env() -> AppResult<()> {
     let format = LogFormat::parse(&env::var("LOG_FORMAT").unwrap_or_else(|_| "pretty".into()))?;
@@ -19,7 +19,12 @@ pub fn init(format: LogFormat) -> AppResult<()> {
             .try_init(),
         LogFormat::Json => tracing_subscriber::registry()
             .with(filter)
-            .with(fmt::layer().json().with_current_span(true).with_span_list(false))
+            .with(
+                fmt::layer()
+                    .json()
+                    .with_current_span(true)
+                    .with_span_list(false),
+            )
             .try_init(),
     };
 

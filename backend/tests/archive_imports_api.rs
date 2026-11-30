@@ -1,27 +1,21 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::*;
 use common::blob::{reserved_key, BlobCall, InMemoryBlobStore};
+use common::*;
 use ghostpost_backend::r#import::limits::MAX_ARCHIVE_BYTES;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use uuid::Uuid;
 
-fn with_idempotency<'a>(
-    mut headers: Vec<(&'a str, String)>,
-    key: &str,
-) -> Vec<(&'a str, String)> {
+fn with_idempotency<'a>(mut headers: Vec<(&'a str, String)>, key: &str) -> Vec<(&'a str, String)> {
     headers.push(("idempotency-key", key.into()));
     headers
 }
 
 fn assert_archive_response_is_sanitized(body: &Value, expected_id: &str) {
     assert_eq!(body["id"], expected_id);
-    assert!(matches!(
-        body["platform"].as_str(),
-        Some("reddit" | "x")
-    ));
+    assert!(matches!(body["platform"].as_str(), Some("reddit" | "x")));
     assert!(matches!(
         body["status"].as_str(),
         Some(
@@ -61,14 +55,22 @@ async fn archive_routes_authenticate_reads_and_mutations_instead_of_hiding_missi
     let app = build_app(pool, Arc::new(MockWorkos::new()), KEY_K1_JSON);
     let id = Uuid::new_v4();
     let cases = [
-        (Method::POST, "/v1/archive-imports".to_string(), Some(json!({
-            "platform":"reddit",
-            "contentLength":128,
-            "contentType":"application/zip"
-        }))),
+        (
+            Method::POST,
+            "/v1/archive-imports".to_string(),
+            Some(json!({
+                "platform":"reddit",
+                "contentLength":128,
+                "contentType":"application/zip"
+            })),
+        ),
         (Method::GET, "/v1/archive-imports".to_string(), None),
         (Method::GET, format!("/v1/archive-imports/{id}"), None),
-        (Method::POST, format!("/v1/archive-imports/{id}/complete"), None),
+        (
+            Method::POST,
+            format!("/v1/archive-imports/{id}/complete"),
+            None,
+        ),
         (Method::DELETE, format!("/v1/archive-imports/{id}"), None),
     ];
 
@@ -92,7 +94,13 @@ async fn web_archive_mutations_require_origin_csrf_and_idempotency_key() {
     let mock = Arc::new(MockWorkos::new());
     let app = build_app(pool, mock.clone(), KEY_K1_JSON);
     let mut jar = CookieJar::new();
-    login_web(&app, &mock, &mut jar, &unique_workos_id("archive-web-guards")).await;
+    login_web(
+        &app,
+        &mock,
+        &mut jar,
+        &unique_workos_id("archive-web-guards"),
+    )
+    .await;
     let csrf = fetch_csrf(&app, &mut jar).await;
     let body = json!({
         "platform":"reddit",
@@ -120,7 +128,12 @@ async fn web_archive_mutations_require_origin_csrf_and_idempotency_key() {
         Some(body),
     )
     .await;
-    assert_eq!(no_idempotency.status, StatusCode::BAD_REQUEST, "{}", no_idempotency.text());
+    assert_eq!(
+        no_idempotency.status,
+        StatusCode::BAD_REQUEST,
+        "{}",
+        no_idempotency.text()
+    );
     no_idempotency.assert_problem_json();
 
     let cross_site_headers = vec![
@@ -139,7 +152,12 @@ async fn web_archive_mutations_require_origin_csrf_and_idempotency_key() {
         None,
     )
     .await;
-    assert_eq!(cross_site.status, StatusCode::FORBIDDEN, "{}", cross_site.text());
+    assert_eq!(
+        cross_site.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        cross_site.text()
+    );
 }
 
 #[tokio::test]
@@ -197,14 +215,19 @@ async fn reserve_validates_platform_length_type_and_replays_one_server_minted_ke
     )
     .await;
     assert_eq!(replay.status, StatusCode::CREATED, "{}", replay.text());
-    assert_eq!(replay.json(), first_body, "idempotent replay returns the same reservation and policy");
+    assert_eq!(
+        replay.json(),
+        first_body,
+        "idempotent replay returns the same reservation and policy"
+    );
 
     let user_id = Uuid::parse_str(session["user"]["id"].as_str().unwrap()).unwrap();
-    let imports: i64 = sqlx::query_scalar("SELECT count(*)::bigint FROM archive_imports WHERE user_id=$1")
-        .bind(user_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let imports: i64 =
+        sqlx::query_scalar("SELECT count(*)::bigint FROM archive_imports WHERE user_id=$1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(imports, 1, "reserve replay creates no duplicate import");
 
     for (name, invalid, expected_code) in [
@@ -247,7 +270,11 @@ async fn reserve_validates_platform_length_type_and_replays_one_server_minted_ke
         );
         response.assert_problem_json();
         if let Some(expected_code) = expected_code {
-            assert_eq!(response.problem_code().as_deref(), Some(expected_code), "case {name}");
+            assert_eq!(
+                response.problem_code().as_deref(),
+                Some(expected_code),
+                "case {name}"
+            );
         }
     }
 }
@@ -281,12 +308,11 @@ async fn list_get_and_delete_are_tenant_scoped_sanitized_and_preserve_shared_con
     let import_uuid = Uuid::parse_str(&import_id).unwrap();
     let owner_user_id =
         Uuid::parse_str(owner_session["user"]["id"].as_str().expect("owner user id")).unwrap();
-    let tenant_id: Uuid =
-        sqlx::query_scalar("SELECT tenant_id FROM users WHERE id=$1")
-            .bind(owner_user_id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let tenant_id: Uuid = sqlx::query_scalar("SELECT tenant_id FROM users WHERE id=$1")
+        .bind(owner_user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     let second_import = ghostpost_backend::repository::archive_imports::create_import(
         &pool,
         tenant_id,
@@ -295,18 +321,17 @@ async fn list_get_and_delete_are_tenant_scoped_sanitized_and_preserve_shared_con
     )
     .await
     .expect("second import sharing canonical content");
-    let shared_item =
-        ghostpost_backend::repository::archive_imports::insert_content_item(
-            &pool,
-            tenant_id,
-            owner_user_id,
-            "x",
-            "post",
-            "owner_authored",
-            Some("synthetic shared canonical content"),
-        )
-        .await
-        .unwrap();
+    let shared_item = ghostpost_backend::repository::archive_imports::insert_content_item(
+        &pool,
+        tenant_id,
+        owner_user_id,
+        "x",
+        "post",
+        "owner_authored",
+        Some("synthetic shared canonical content"),
+    )
+    .await
+    .unwrap();
     for linked_import in [import_uuid, second_import.id] {
         sqlx::query(
             "INSERT INTO archive_import_content_items(tenant_id,import_id,content_item_id) VALUES($1,$2,$3)",
@@ -392,14 +417,13 @@ async fn list_get_and_delete_are_tenant_scoped_sanitized_and_preserve_shared_con
     .await;
     assert_eq!(delete.status, StatusCode::ACCEPTED, "{}", delete.text());
     assert_eq!(delete.json(), json!({"id":import_id,"status":"deleting"}));
-    let deleting_status: String = sqlx::query_scalar(
-        "SELECT status FROM archive_imports WHERE tenant_id=$1 AND id=$2",
-    )
-    .bind(tenant_id)
-    .bind(import_uuid)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let deleting_status: String =
+        sqlx::query_scalar("SELECT status FROM archive_imports WHERE tenant_id=$1 AND id=$2")
+            .bind(tenant_id)
+            .bind(import_uuid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(deleting_status, "deleting");
     let purge_jobs: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint FROM work_items WHERE tenant_id=$1 AND kind='import.purge_raw' AND payload->>'import_id'=$2",
@@ -429,7 +453,10 @@ async fn list_get_and_delete_are_tenant_scoped_sanitized_and_preserve_shared_con
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(purge_jobs_after_replay, 1, "DELETE replay does not enqueue twice");
+    assert_eq!(
+        purge_jobs_after_replay, 1,
+        "DELETE replay does not enqueue twice"
+    );
     let shared_survives: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint FROM content_items c JOIN archive_import_content_items l ON l.tenant_id=c.tenant_id AND l.content_item_id=c.id WHERE c.tenant_id=$1 AND c.id=$2 AND l.import_id=$3",
     )
@@ -451,14 +478,8 @@ async fn complete_verifies_uploaded_object_once_pins_its_etag_and_replays_withou
     let pool = app_pool().await;
     let workos = Arc::new(MockWorkos::new());
     let blob = Arc::new(InMemoryBlobStore::default());
-    let app = build_app_with_blob_store(
-        pool.clone(),
-        workos.clone(),
-        KEY_K1_JSON,
-        blob.clone(),
-    );
-    let (session, token) =
-        login_native(&app, &workos, &unique_workos_id("archive-complete")).await;
+    let app = build_app_with_blob_store(pool.clone(), workos.clone(), KEY_K1_JSON, blob.clone());
+    let (session, token) = login_native(&app, &workos, &unique_workos_id("archive-complete")).await;
     let reserve = call(
         &app,
         Method::POST,
@@ -484,8 +505,7 @@ async fn complete_verifies_uploaded_object_once_pins_its_etag_and_replays_withou
     );
     blob.clear_calls();
 
-    let mut nonempty_headers =
-        with_idempotency(bearer_headers(&token), "archive-complete-body");
+    let mut nonempty_headers = with_idempotency(bearer_headers(&token), "archive-complete-body");
     nonempty_headers.push(("content-length", "1".into()));
     let nonempty = call(
         &app,
@@ -496,14 +516,18 @@ async fn complete_verifies_uploaded_object_once_pins_its_etag_and_replays_withou
         Some(json!({"clientVersion": "must-not-be-trusted"})),
     )
     .await;
-    assert_eq!(nonempty.status, StatusCode::BAD_REQUEST, "{}", nonempty.text());
+    assert_eq!(
+        nonempty.status,
+        StatusCode::BAD_REQUEST,
+        "{}",
+        nonempty.text()
+    );
     assert!(
         blob.calls().is_empty(),
         "a nonempty completion body is rejected before object storage is consulted"
     );
 
-    let complete_headers =
-        with_idempotency(bearer_headers(&token), "archive-complete-empty");
+    let complete_headers = with_idempotency(bearer_headers(&token), "archive-complete-empty");
     let first = call(
         &app,
         Method::POST,
@@ -538,10 +562,7 @@ async fn complete_verifies_uploaded_object_once_pins_its_etag_and_replays_withou
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(
-        pinned,
-        ("queued".into(), Some("\"etag-a\"".into()), true)
-    );
+    assert_eq!(pinned, ("queued".into(), Some("\"etag-a\"".into()), true));
     let jobs: Vec<(String, serde_json::Value)> = sqlx::query_as(
         "SELECT kind,payload FROM work_items WHERE tenant_id=$1 AND payload->>'import_id'=$2",
     )
@@ -604,14 +625,8 @@ async fn complete_rejects_missing_length_and_type_mismatches_without_pinning_or_
     let pool = app_pool().await;
     let workos = Arc::new(MockWorkos::new());
     let blob = Arc::new(InMemoryBlobStore::default());
-    let app = build_app_with_blob_store(
-        pool.clone(),
-        workos.clone(),
-        KEY_K1_JSON,
-        blob.clone(),
-    );
-    let (session, token) =
-        login_native(&app, &workos, &unique_workos_id("archive-mismatch")).await;
+    let app = build_app_with_blob_store(pool.clone(), workos.clone(), KEY_K1_JSON, blob.clone());
+    let (session, token) = login_native(&app, &workos, &unique_workos_id("archive-mismatch")).await;
     let user_id = Uuid::parse_str(session["user"]["id"].as_str().unwrap()).unwrap();
     let tenant_id: Uuid = sqlx::query_scalar("SELECT tenant_id FROM users WHERE id=$1")
         .bind(user_id)
@@ -620,12 +635,7 @@ async fn complete_rejects_missing_length_and_type_mismatches_without_pinning_or_
         .unwrap();
 
     for (name, stored, stored_type, expected_code) in [
-        (
-            "missing",
-            None,
-            "application/zip",
-            "UPLOAD_NOT_FOUND",
-        ),
+        ("missing", None, "application/zip", "UPLOAD_NOT_FOUND"),
         (
             "wrong-length",
             Some(&b"PK short"[..]),
@@ -655,17 +665,17 @@ async fn complete_rejects_missing_length_and_type_mismatches_without_pinning_or_
             })),
         )
         .await;
-        assert_eq!(reserve.status, StatusCode::CREATED, "case {name}: {}", reserve.text());
+        assert_eq!(
+            reserve.status,
+            StatusCode::CREATED,
+            "case {name}: {}",
+            reserve.text()
+        );
         let body = reserve.json();
         let import_id = body["id"].as_str().unwrap();
         let storage_key = reserved_key(&body);
         if let Some(bytes) = stored {
-            blob.put(
-                storage_key,
-                format!("\"etag-{name}\""),
-                stored_type,
-                bytes,
-            );
+            blob.put(storage_key, format!("\"etag-{name}\""), stored_type, bytes);
         }
 
         let response = call(
@@ -712,6 +722,9 @@ async fn complete_rejects_missing_length_and_type_mismatches_without_pinning_or_
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(jobs, 0, "case {name}: mismatch cannot enqueue normalization");
+        assert_eq!(
+            jobs, 0,
+            "case {name}: mismatch cannot enqueue normalization"
+        );
     }
 }

@@ -63,7 +63,15 @@ async fn native_refresh_logout_and_provider_failure() {
     assert_ne!(token, token2);
 
     // Old bearer revoked.
-    let old = call(&app, Method::GET, "/v1/me", None, &bearer_headers(&token), None).await;
+    let old = call(
+        &app,
+        Method::GET,
+        "/v1/me",
+        None,
+        &bearer_headers(&token),
+        None,
+    )
+    .await;
     assert_eq!(old.status, StatusCode::UNAUTHORIZED);
 
     let logout = call(
@@ -76,7 +84,15 @@ async fn native_refresh_logout_and_provider_failure() {
     )
     .await;
     assert_eq!(logout.status, StatusCode::NO_CONTENT);
-    let me = call(&app, Method::GET, "/v1/me", None, &bearer_headers(&token2), None).await;
+    let me = call(
+        &app,
+        Method::GET,
+        "/v1/me",
+        None,
+        &bearer_headers(&token2),
+        None,
+    )
+    .await;
     assert_eq!(me.status, StatusCode::UNAUTHORIZED);
 
     // Provider failure while verifying a code.
@@ -109,7 +125,15 @@ async fn onboarding_revision_conflict_and_platform_catalog() {
     login_web(&app, &mock, &mut jar, &unique_workos_id("onboard")).await;
     let csrf = fetch_csrf(&app, &mut jar).await;
 
-    let empty = call(&app, Method::GET, "/v1/me/onboarding", Some(&mut jar), &[], None).await;
+    let empty = call(
+        &app,
+        Method::GET,
+        "/v1/me/onboarding",
+        Some(&mut jar),
+        &[],
+        None,
+    )
+    .await;
     assert_eq!(empty.status, StatusCode::OK);
     let e = empty.json();
     assert_eq!(e["status"], "not_started");
@@ -185,7 +209,12 @@ async fn onboarding_revision_conflict_and_platform_catalog() {
         })),
     )
     .await;
-    assert_eq!(disabled.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", disabled.text());
+    assert_eq!(
+        disabled.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        disabled.text()
+    );
 
     macro_rules! put_onboarding {
         ($body:expr) => {
@@ -217,8 +246,16 @@ async fn onboarding_revision_conflict_and_platform_catalog() {
             "answers": answers(json!(["college_apps"]), json!([obsolete])),
         }))
         .await;
-        assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY, "{obsolete}: {}", res.text());
-        assert_eq!(res.problem_code().as_deref(), Some("ONBOARDING_INVALID_ENUM"));
+        assert_eq!(
+            res.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{obsolete}: {}",
+            res.text()
+        );
+        assert_eq!(
+            res.problem_code().as_deref(),
+            Some("ONBOARDING_INVALID_ENUM")
+        );
     }
     let step4 = put_onboarding!(json!({
         "status": "completed",
@@ -227,7 +264,12 @@ async fn onboarding_revision_conflict_and_platform_catalog() {
         "answers": answers(json!(["college_apps"]), json!(["public_image"])),
     }))
     .await;
-    assert_eq!(step4.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", step4.text());
+    assert_eq!(
+        step4.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        step4.text()
+    );
     assert_eq!(step4.problem_code().as_deref(), Some("ONBOARDING_STEP"));
     let early_complete = put_onboarding!(json!({
         "status": "completed",
@@ -236,17 +278,38 @@ async fn onboarding_revision_conflict_and_platform_catalog() {
         "answers": answers(json!(["college_apps"]), json!(["public_image"])),
     }))
     .await;
-    assert_eq!(early_complete.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", early_complete.text());
-    assert_eq!(early_complete.problem_code().as_deref(), Some("ONBOARDING_INCOMPLETE"));
+    assert_eq!(
+        early_complete.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        early_complete.text()
+    );
+    assert_eq!(
+        early_complete.problem_code().as_deref(),
+        Some("ONBOARDING_INCOMPLETE")
+    );
 
     // Every new canonical choice is accepted and completes at step 3.
     let all_coming_up = json!([
-        "rush", "college_apps", "job_interviews", "friends_family", "just_concerned",
-        "something_else", "internships", "career_change", "background_check"
+        "rush",
+        "college_apps",
+        "job_interviews",
+        "friends_family",
+        "just_concerned",
+        "something_else",
+        "internships",
+        "career_change",
+        "background_check"
     ]);
     let all_concerns = json!([
-        "inappropriate_language", "underage_drinking", "drug_use", "hate",
-        "political_takes", "controversial_topics", "negativity", "public_image"
+        "inappropriate_language",
+        "underage_drinking",
+        "drug_use",
+        "hate",
+        "political_takes",
+        "controversial_topics",
+        "negativity",
+        "public_image"
     ]);
     let full = put_onboarding!(json!({
         "status": "completed",
@@ -270,8 +333,18 @@ async fn onboarding_revision_conflict_and_platform_catalog() {
         .map(|p| p["id"].as_str().unwrap())
         .collect();
     assert_eq!(ids, vec!["facebook", "reddit", "instagram", "tiktok", "x"]);
-    let reddit = cat["platforms"].as_array().unwrap().iter().find(|p| p["id"] == "reddit").unwrap();
-    let facebook = cat["platforms"].as_array().unwrap().iter().find(|p| p["id"] == "facebook").unwrap();
+    let reddit = cat["platforms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "reddit")
+        .unwrap();
+    let facebook = cat["platforms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "facebook")
+        .unwrap();
     assert_eq!(reddit["archiveEnabled"], true);
     assert_eq!(facebook["archiveEnabled"], false);
 
@@ -286,15 +359,28 @@ async fn onboarding_revision_conflict_and_platform_catalog() {
     assert_eq!(
         option_ids("comingUpOptions"),
         [
-            "rush", "college_apps", "job_interviews", "friends_family", "just_concerned",
-            "something_else", "internships", "career_change", "background_check"
+            "rush",
+            "college_apps",
+            "job_interviews",
+            "friends_family",
+            "just_concerned",
+            "something_else",
+            "internships",
+            "career_change",
+            "background_check"
         ]
     );
     assert_eq!(
         option_ids("concernOptions"),
         [
-            "inappropriate_language", "underage_drinking", "drug_use", "hate",
-            "political_takes", "controversial_topics", "negativity", "public_image"
+            "inappropriate_language",
+            "underage_drinking",
+            "drug_use",
+            "hate",
+            "political_takes",
+            "controversial_topics",
+            "negativity",
+            "public_image"
         ]
     );
 }
@@ -379,13 +465,12 @@ async fn webhook_signature_idempotency_and_account_deletion() {
     let me_after = call(&app, Method::GET, "/v1/me", Some(&mut jar), &[], None).await;
     assert_eq!(me_after.status, StatusCode::UNAUTHORIZED);
 
-    let deleted_at: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
-        "SELECT deleted_at FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let deleted_at: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT deleted_at FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(deleted_at.is_some());
 
     let purge_count: i64 = sqlx::query_scalar(
@@ -499,7 +584,11 @@ async fn concurrent_workos_user_provisions_single_tenant() {
     }
     user_ids.sort();
     user_ids.dedup();
-    assert_eq!(user_ids.len(), 1, "must resolve to one user id: {user_ids:?}");
+    assert_eq!(
+        user_ids.len(),
+        1,
+        "must resolve to one user id: {user_ids:?}"
+    );
 
     let tenants: i64 = sqlx::query_scalar(
         r#"
@@ -658,7 +747,15 @@ async fn magic_native_flow_returns_bearer_session() {
     assert!(body["session"]["token"].as_str().is_some());
 
     let token = body["session"]["token"].as_str().unwrap().to_string();
-    let me = call(&app, Method::GET, "/v1/me", None, &bearer_headers(&token), None).await;
+    let me = call(
+        &app,
+        Method::GET,
+        "/v1/me",
+        None,
+        &bearer_headers(&token),
+        None,
+    )
+    .await;
     assert_eq!(me.status, StatusCode::OK, "{}", me.text());
     assert_eq!(me.json()["user"]["email"], serde_json::json!(email));
 
@@ -687,16 +784,31 @@ async fn magic_verify_rejects_email_and_proof_mixups() {
     // Different email against the same flow.
     let other_email = format!("{}@example.test", Uuid::new_v4());
     let wrong_email = verify_code_web(&app, &mut jar, &state, &other_email, "111222").await;
-    assert_eq!(wrong_email.status, StatusCode::FORBIDDEN, "{}", wrong_email.text());
+    assert_eq!(
+        wrong_email.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        wrong_email.text()
+    );
 
     // Missing cookie proof.
     let mut empty_jar = CookieJar::new();
     let no_proof = verify_code_web(&app, &mut empty_jar, &state, &email, "111222").await;
-    assert_eq!(no_proof.status, StatusCode::FORBIDDEN, "{}", no_proof.text());
+    assert_eq!(
+        no_proof.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        no_proof.text()
+    );
 
     // Native client on a web flow.
     let native_on_web = verify_code_native(&app, &state, &email, "111222", "whatever").await;
-    assert_eq!(native_on_web.status, StatusCode::FORBIDDEN, "{}", native_on_web.text());
+    assert_eq!(
+        native_on_web.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        native_on_web.text()
+    );
 
     // Web body must not carry exchangeSecret.
     let body_secret = call(
@@ -714,7 +826,12 @@ async fn magic_verify_rejects_email_and_proof_mixups() {
         })),
     )
     .await;
-    assert_eq!(body_secret.status, StatusCode::FORBIDDEN, "{}", body_secret.text());
+    assert_eq!(
+        body_secret.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        body_secret.text()
+    );
 
     // After all rejections the flow is still usable: correct call succeeds.
     let ok = verify_code_web(&app, &mut jar, &state, &email, "111222").await;
@@ -757,7 +874,14 @@ async fn magic_send_and_verify_input_guards() {
         "223344",
         provider_session(&user, &email, "Norm", &format!("refresh_{user}")),
     );
-    let ok = verify_code_web(&app, &mut jar, &state, &format!("  {} ", email.to_uppercase()), "223344").await;
+    let ok = verify_code_web(
+        &app,
+        &mut jar,
+        &state,
+        &format!("  {} ", email.to_uppercase()),
+        "223344",
+    )
+    .await;
     assert_eq!(ok.status, StatusCode::NO_CONTENT, "{}", ok.text());
 
     // Non-6-digit codes are rejected without a provider round trip.
@@ -788,8 +912,16 @@ async fn magic_send_provider_failures_are_sanitized() {
         Some(json!({ "client": "web", "email": "x@example.test" })),
     )
     .await;
-    assert_eq!(res.status, StatusCode::INTERNAL_SERVER_ERROR, "{}", res.text());
-    assert!(!res.text().contains("sk_live"), "provider detail must not leak");
+    assert_eq!(
+        res.status,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "{}",
+        res.text()
+    );
+    assert!(
+        !res.text().contains("sk_live"),
+        "provider detail must not leak"
+    );
     assert_eq!(
         mock.inner.lock().unwrap().send_calls,
         1,
@@ -807,9 +939,11 @@ async fn magic_send_provider_failures_are_sanitized() {
         Some(json!({ "client": "web", "email": "x@example.test" })),
     )
     .await;
-    assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS, "{}", limited.text());
     assert_eq!(
-        limited.problem_code().as_deref(),
-        Some("AUTH_RATE_LIMITED")
+        limited.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "{}",
+        limited.text()
     );
+    assert_eq!(limited.problem_code().as_deref(), Some("AUTH_RATE_LIMITED"));
 }

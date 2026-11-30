@@ -28,19 +28,39 @@ type NavProps = {
   showCount?: boolean;
 };
 
-export function NavHeader({ title, count, onBack, showCount = true }: NavProps) {
+export function NavHeader({
+  title,
+  count,
+  onBack,
+  showCount = true,
+}: NavProps) {
   return (
     <View style={styles.nav}>
       <BackButton onPress={onBack} />
-      <AppText variant="bodyLg" color={colors.fg} weight="700" align="center" style={styles.title}>
+      <AppText
+        variant="bodyLg"
+        color={colors.fg}
+        weight="700"
+        align="center"
+        style={styles.title}>
         {title}
       </AppText>
-      {showCount && count != null ? <CountBadge count={count} /> : <View style={styles.back} />}
+      {showCount && count != null ? (
+        <CountBadge count={count} />
+      ) : (
+        <View style={styles.back} />
+      )}
     </View>
   );
 }
 
-export function StepProgress({ current, total = 4 }: { current: number; total?: number }) {
+export function StepProgress({
+  current,
+  total = 4,
+}: {
+  current: number;
+  total?: number;
+}) {
   return (
     <View style={styles.step}>
       <AppText variant="captionBold" color={colors.accent}>
@@ -53,15 +73,19 @@ export function StepProgress({ current, total = 4 }: { current: number; total?: 
   );
 }
 
-export function CarouselDots({ count, index }: { count: number; index: number }) {
+export function CarouselDots({
+  count,
+  index,
+}: {
+  count: number;
+  index: number;
+}) {
   return (
     <View style={styles.dots}>
       {Array.from({ length: count }).map((_, i) => (
         <View
           key={i}
-          style={[
-            i === index ? styles.dotActive : styles.dotInactive,
-          ]}
+          style={[i === index ? styles.dotActive : styles.dotInactive]}
         />
       ))}
     </View>

@@ -74,9 +74,7 @@ fn parse_bool(key: &str, default: bool) -> AppResult<bool> {
         Ok(raw) => match raw.trim().to_ascii_lowercase().as_str() {
             "1" | "true" | "yes" | "on" => Ok(true),
             "0" | "false" | "no" | "off" => Ok(false),
-            other => Err(AppError::Config(format!(
-                "{key} must be bool, got {other}"
-            ))),
+            other => Err(AppError::Config(format!("{key} must be bool, got {other}"))),
         },
         Err(_) => Ok(default),
     }
@@ -134,9 +132,8 @@ impl Config {
             ));
         }
         let migration_lock_timeout_secs = parse_u64("MIGRATION_LOCK_TIMEOUT_SECS", 60)?;
-        let log_format = LogFormat::parse(
-            &env::var("LOG_FORMAT").unwrap_or_else(|_| "pretty".into()),
-        )?;
+        let log_format =
+            LogFormat::parse(&env::var("LOG_FORMAT").unwrap_or_else(|_| "pretty".into()))?;
         let is_development = cfg!(debug_assertions)
             || env::var("GHOSTPOST_ENV")
                 .map(|v| v.eq_ignore_ascii_case("development"))
@@ -165,9 +162,7 @@ impl Config {
         let mut cfg = Self::load_for_migrate()?;
         let db_max = parse_u32("DB_MAX_CONNECTIONS", 10)?;
         if db_max < 1 {
-            return Err(AppError::Config(
-                "DB_MAX_CONNECTIONS must be >= 1".into(),
-            ));
+            return Err(AppError::Config("DB_MAX_CONNECTIONS must be >= 1".into()));
         }
         cfg.db_max_connections = db_max;
 
@@ -196,7 +191,10 @@ mod tests {
         assert!(validate_pg_ident("ghostpost_app").is_ok());
         assert!(validate_pg_ident("Bad-Role").is_err());
         assert!(validate_pg_ident("';DROP TABLE").is_err());
-        assert_eq!(quote_ident("ghostpost_app").unwrap(), format!("\"{}\"", "ghostpost_app"));
+        assert_eq!(
+            quote_ident("ghostpost_app").unwrap(),
+            format!("\"{}\"", "ghostpost_app")
+        );
     }
 
     #[test]

@@ -174,7 +174,6 @@ RETURNING tenant_id, id, scan_id, batch_id, attempt, prompt_version, outcome, cr
     .await
 }
 
-
 pub async fn record_model_attempt_fenced(
     pool: &PgPool,
     tenant_id: Uuid,
@@ -246,7 +245,6 @@ RETURNING tenant_id, id, scan_id, batch_index, status, item_count, created_at, u
     .fetch_one(pool)
     .await
 }
-
 
 pub async fn get_scan(
     pool: &PgPool,

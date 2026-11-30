@@ -26,7 +26,11 @@ export default function ReviewScreen() {
       [
         { key: 'all' as const, label: 'all', count: data?.filters.all ?? 0 },
         { key: 'high' as const, label: 'high', count: data?.filters.high ?? 0 },
-        { key: 'medium' as const, label: 'medium', count: data?.filters.medium ?? 0 },
+        {
+          key: 'medium' as const,
+          label: 'medium',
+          count: data?.filters.medium ?? 0,
+        },
         { key: 'low' as const, label: 'low', count: data?.filters.low ?? 0 },
       ] as const,
     [data?.filters],
@@ -73,7 +77,10 @@ export default function ReviewScreen() {
             </AppText>
           }
           renderItem={({ item }) => (
-            <FlaggedPostCard post={item} onPress={() => router.push(`/review/${item.id}`)} />
+            <FlaggedPostCard
+              post={item}
+              onPress={() => router.push(`/review/${item.id}`)}
+            />
           )}
         />
       )}

@@ -1,6 +1,10 @@
 /// <reference types="jest" />
 
-import { deriveLifecycleGate, type LifecycleGate, type LifecycleInputs } from '@/domain/lifecycle';
+import {
+  deriveLifecycleGate,
+  type LifecycleGate,
+  type LifecycleInputs,
+} from '@/domain/lifecycle';
 import type { OnboardingState } from '@/domain/onboarding';
 import type { OnboardingAnswers, PlatformId, ScanStatus } from '@/domain/types';
 import type { ArchiveImport, Entitlement } from '@/services/api/types';
@@ -24,7 +28,11 @@ function onboarding(
   return { status, currentStep, revision: 1, answers: answers(platforms) };
 }
 
-function archive(status: ArchiveImport['status'], platform: PlatformId = 'reddit', id = `imp-${platform}`): ArchiveImport {
+function archive(
+  status: ArchiveImport['status'],
+  platform: PlatformId = 'reddit',
+  id = `imp-${platform}`,
+): ArchiveImport {
   return { id, platform, status };
 }
 
@@ -79,7 +87,10 @@ describe('deriveLifecycleGate', () => {
     },
     {
       name: 'authenticated with in_progress onboarding → onboarding',
-      input: { authenticated: true, onboarding: onboarding('in_progress', ['reddit'], 2) },
+      input: {
+        authenticated: true,
+        onboarding: onboarding('in_progress', ['reddit'], 2),
+      },
       expected: 'onboarding',
     },
     {
