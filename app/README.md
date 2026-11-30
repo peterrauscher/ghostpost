@@ -113,9 +113,11 @@ results, a per-scenario `journey.json`, completion screenshots, and videos.
 Failures also retain screenshots and Playwright traces. Treat artifacts as
 sensitive test-account session data; do not commit or publish them.
 
-`.github/workflows/app-e2e.yml` runs manually, daily, and on matching successful
-production `deployment_status` events. It verifies the deployed release, not
-unshipped PR code. Configure repository secret `WORKOS_E2E_API_KEY` and optional
+`.github/workflows/app-e2e.yml` runs manually, daily, and when a web app release
+succeeds: `npm run deploy:web` records itself in the `app` GitHub deployment
+environment, and a `success` status there with the app URL as its environment
+URL starts the workflow. It verifies the deployed release, not unshipped PR
+code. Configure repository secret `WORKOS_E2E_API_KEY` and optional
 variable `APP_E2E_BASE_URL` (defaults to production). The dedicated WorkOS key
 `ghostpost-e2e` is stored in that encrypted GitHub secret. WorkOS API keys have
 broad environment access; keep this workflow restricted to trusted code and

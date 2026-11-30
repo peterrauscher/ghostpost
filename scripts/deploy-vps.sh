@@ -31,6 +31,9 @@
 #   GHOSTPOST_API_URL   URL the smoke tests hit (default https://api.getghostpost.com).
 #                       Override only for deliberate isolated verification; the
 #                       override is recorded in the deploy log.
+#   GHOSTPOST_DEPLOY_RECORD  set to 0 to skip recording the release in the
+#                       repository's GitHub Deployments section (the `api`
+#                       environment, as the operator's gh login).
 #
 # Only `git archive <sha>` is shipped (never the working tree; there is no
 # --worktree mode). Secrets are the allowlisted keys of .env.production.example
@@ -79,10 +82,21 @@ grep -qE '^  caddy:' <<<"$compose_src" || die "$short docker-compose.prod.yml ha
 
 env_tmp=""
 run=""
+# GitHub Deployments bookkeeping (advisory; see scripts/github-deployment.sh).
+dep_id=""
+dep_live="Release $short live"
+dep_failed="deploy of $short failed"
+if [[ "$mode" == rollback ]]; then
+  dep_live="Rolled back to $short"
+  dep_failed="rollback of $short failed"
+fi
 cleanup() {
   local rc=$?
   [[ -z "$env_tmp" ]] || rm -f "$env_tmp"
   if [[ -n "$run" ]]; then rsh "rm -rf $APP/incoming/$run" >/dev/null 2>&1 || true; fi
+  if ((rc != 0)) && [[ -n "$dep_id" ]]; then
+    "$ROOT/scripts/github-deployment.sh" status "$dep_id" failure --description "$dep_failed" || true
+  fi
   exit "$rc"
 }
 trap cleanup EXIT
@@ -118,6 +132,12 @@ if [[ "$mode" != prepare && "$API_URL" == "https://api.getghostpost.com" ]]; the
   target_ips="$(rsh "ip -o address show scope global" | awk '$3 == "inet" || $3 == "inet6" { sub(/\/.*/, "", $4); print tolower($4) }')" \
     || die "could not read global addresses of $HOST over ssh"
   [[ -n "$target_ips" ]] || die "$HOST reports no global IP addresses; cannot verify $API_URL reaches it"
+fi
+
+if [[ "$mode" != prepare ]]; then
+  # A prepare leaves production untouched, so it is not a release. Recording
+  # never blocks the deploy: the helper only warns when GitHub is unreachable.
+  dep_id="$("$ROOT/scripts/github-deployment.sh" start api "$sha" --description "Release $short")"
 fi
 
 if [[ "$mode" != rollback ]]; then
@@ -334,6 +354,10 @@ if ((is_prod)); then
 fi
 
 remote finalize "$mode" "$short" "$sha" - "$API_URL"
+# `current` now points at this release, so the deployment is live.
+if [[ -n "$dep_id" ]]; then
+  "$ROOT/scripts/github-deployment.sh" status "$dep_id" success --url "$API_URL" --description "$dep_live"
+fi
 if ((is_prod)); then
   echo "deploy: $short live at $API_URL"
 else

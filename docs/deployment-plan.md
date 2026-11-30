@@ -250,6 +250,16 @@ prepared assets with Wrangler after the backend is healthy. The combined command
 `npm --prefix app run deploy:web` performs export, preparation and deployment
 when prebuilding separately is unnecessary.
 
+Every release is recorded in the repository's GitHub Deployments section, one
+environment per surface: `landing` (the landing workflow), `app`
+(`npm --prefix app run deploy:web`) and `api` (`deploy-vps.sh`, deploy and
+rollback). The app and API scripts record themselves through
+`scripts/github-deployment.sh`, which posts a `success` status with the live URL
+only once the release is actually serving, a `failure` status when the deploy
+aborts, and nothing for `--prepare`. Recording is advisory: it needs an
+authenticated `gh` as the operator, and a missing or signed-out `gh` warns
+without failing the deploy. `GHOSTPOST_DEPLOY_RECORD=0` skips it.
+
 The three-step onboarding migration (17) changes saved answers and the step
 constraint. Deployment stops the API and worker after image builds and before
 migrations, preventing old-code writes during the schema change. This creates a
@@ -344,9 +354,12 @@ with `E2E_BASE_URL` and `E2E_WORKOS_API_KEY` loaded from your secret store.
 The HTML report, journey evidence, screenshots, and videos are retained in
 `app/e2e/artifacts/`; failed runs also retain traces.
 
-The `app-auth-e2e` GitHub workflow runs daily and manually. It also runs when a
-successful GitHub production deployment event names `APP_E2E_BASE_URL` as its
-environment URL; a direct Wrangler/SSH deployment does not emit that event.
+The `app-auth-e2e` GitHub workflow runs daily, manually, and on every web app
+release. `npm --prefix app run deploy:web` records the release in the `app`
+deployment environment, and the workflow starts when that deployment succeeds
+with `APP_E2E_BASE_URL` (default `https://app.getghostpost.com`) as its
+environment URL. It verifies the release that was just published, not
+unshipped PR code; a VPS/API deploy does not start it.
 Repository secret `WORKOS_E2E_API_KEY` contains the dedicated `ghostpost-e2e`
 WorkOS key. This is deployed-release verification, not a pre-deployment gate.
 It does not replace the archive/scan/review/storage smoke above or physical

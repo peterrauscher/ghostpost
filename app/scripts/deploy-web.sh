@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Build and publish the Expo web export to Cloudflare, and record it in the
+# repository's GitHub Deployments section (`app` environment) so releases of
+# app.getghostpost.com are visible there and trigger .github/workflows/app-e2e.yml
+# (which listens for a successful `app` deployment).
+#
+#   npm run deploy:web        # from app/, or npm --prefix app run deploy:web
+#
+# Run from an up-to-date checkout: the deployed assets are the working tree,
+# and the recorded ref is HEAD. A dirty tree is recorded as such rather than
+# refused, because hotfixing an artifact does not need a commit to publish.
+set -euo pipefail
+
+cd -- "$(dirname -- "$0")/.." # app/
+ROOT="$(git rev-parse --show-toplevel)"
+APP_URL=https://app.getghostpost.com
+export EXPO_PUBLIC_API_URL=https://api.getghostpost.com
+PATH="$PWD/node_modules/.bin:$PATH"
+export PATH
+
+record() { bash "$ROOT/scripts/github-deployment.sh" "$@"; }
+
+sha="$(git rev-parse HEAD)"
+desc="Release ${sha:0:7}"
+start=(start app "$sha")
+if [[ -n "$(git status --porcelain)" ]]; then
+  desc="$desc (uncommitted changes)"
+  start+=(--dirty)
+fi
+start+=(--description "$desc")
+
+dep_id=""
+finish() {
+  local rc=$?
+  if [[ -n "$dep_id" ]]; then
+    if ((rc == 0)); then
+      record status "$dep_id" success --url "$APP_URL" --description "$desc live" || true
+    else
+      record status "$dep_id" failure --description "$desc failed" || true
+    fi
+  fi
+  exit "$rc"
+}
+trap finish EXIT
+
+dep_id="$(record "${start[@]}")"
+
+rm -rf dist
+expo export --platform web
+node scripts/prepare-web-dist.mjs
+wrangler deploy

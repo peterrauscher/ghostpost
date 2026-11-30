@@ -128,6 +128,7 @@ All scripts run from a laptop checkout. Inputs:
 |---|---|
 | `GHOSTPOST_HOST` | required: SSH target, `user@host` |
 | `GHOSTPOST_ENV_FILE` | `~/.config/ghostpost/production.env` (must already exist, mode 600) |
+| `GHOSTPOST_DEPLOY_RECORD` | `0` skips recording the release in GitHub Deployments; default records it in the `api` environment with the operator's authenticated `gh` |
 | Remote root | `/opt/ghostpost` |
 
 Only keys listed in `.env.production.example` are shipped; all must be
@@ -227,6 +228,13 @@ already started stay running and nothing is rolled back automatically; fix the
 cause and re-run (each step is idempotent), or run `--rollback` to a known
 release.
 
+The attempt appears in the repository's GitHub Deployments section (`api`
+environment): it is created before the release ships, marked `success` with
+`https://api.getghostpost.com` (or the `GHOSTPOST_API_URL` override) once
+`current` switches, and marked `failure` if the deploy aborts. Recording is
+advisory — a missing or signed-out `gh` only prints a warning — and
+`--prepare` records nothing because nothing goes live.
+
 A brand-new database with no restore (no users yet) is a separate decision from
 a migration of existing data; do not create `.database-restored` by hand to get
 around the refusal.
@@ -243,7 +251,8 @@ applied. Beyond that, the script does **not** prove an older binary works on
 the current schema: migrations are not guaranteed to be expand-only, and
 compatibility of the older release with the newer schema and data is the
 operator's responsibility. After the restart it goes through the same public
-smoke and only then marks the release current.
+smoke and only then marks the release current; the rollback is recorded the same
+way as a deploy in the `api` deployment environment.
 
 A stale source database is never a rollback target once the VPS has accepted
 writes (see [Rollback after new writes](#rollback-after-new-writes)).

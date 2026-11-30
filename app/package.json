@@ -61,7 +61,7 @@
     "test:e2e": "playwright test",
     "test:e2e:install": "playwright install chromium webkit",
     "export:web": "expo export --platform web",
-    "deploy:web": "rm -rf dist && EXPO_PUBLIC_API_URL=https://api.getghostpost.com expo export --platform web && node scripts/prepare-web-dist.mjs && wrangler deploy"
+    "deploy:web": "bash scripts/deploy-web.sh"
   },
   "private": true
 }
