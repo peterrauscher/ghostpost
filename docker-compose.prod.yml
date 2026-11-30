@@ -1,4 +1,4 @@
-# Production stack on the ghostpost VPS (see docs/deployment-plan.md).
+# Production stack on the ghostpost VPS (see docs/operations.md).
 # Deployed by scripts/deploy-vps.sh into /opt/ghostpost/releases/<sha> with
 # secrets in /opt/ghostpost/.env.production (keys: .env.production.example).
 # Only Caddy publishes host ports (TCP 80/443, TLS for api.getghostpost.com);
