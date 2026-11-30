@@ -1,6 +1,5 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useQuery } from '@tanstack/react-query';
-import { createContext, type ReactNode, useContext, useEffect } from 'react';
+import { createContext, type ReactNode, useContext } from 'react';
 import { deriveLifecycleGate, type LifecycleGate } from '@/domain/lifecycle';
 import { identityKeys } from '@/features/query-keys';
 import { useAuth } from '@/providers/auth-provider';
@@ -15,8 +14,6 @@ export function LifecycleProvider({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const enabled = auth.status === 'authenticated' && !!auth.user;
   const g = auth.sessionGeneration; const u = auth.user?.id ?? 'anonymous';
-
-  useEffect(() => { if (enabled) void AsyncStorage.multiRemove([['ghostpost', 'app', 'state'].join('-'), ['ghostpost', 'query', 'cache'].join('-')]); }, [enabled]);
 
   const onboarding = useQuery({ queryKey: identityKeys.onboarding(g, u), queryFn: () => api.getOnboarding(), enabled });
   const imports = useQuery({ queryKey: identityKeys.imports(g, u), queryFn: () => api.listArchiveImports(), enabled, refetchInterval: (query) => query.state.data?.items.some((item) => !['ready','failed','deleted','cancelled'].includes(item.status)) ? 1500 : false });

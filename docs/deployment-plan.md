@@ -153,9 +153,7 @@ device upload.
    description are in [the VPS runbook](vps.md#debian-bootstrap).
    Never share a password in chat or commit it.
 4. **Postgres**: PostgreSQL's init script creates the migrator and
-   `ghostpost_app` logins when `--prepare` first starts an empty database. Run
-   `scripts/smoke-postgres-gate.sh` against a migrated test database as
-   before; it is not a production gate.
+   `ghostpost_app` logins when `--prepare` first starts an empty database.
 5. **WorkOS production environment** (unchanged)
    - Authentication → Methods: enable **Magic Auth** for six-digit email-code
      sign-in. Enterprise SSO alone cannot authenticate personal email accounts.

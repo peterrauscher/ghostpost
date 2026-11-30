@@ -55,8 +55,6 @@ pub struct ArchiveImport {
     pub item_count: Option<i32>,
     pub error_code: Option<String>,
     pub cancel_requested_at: Option<DateTime<Utc>>,
-    pub lease_owner: Option<String>,
-    pub lease_expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub finished_at: Option<DateTime<Utc>>,
@@ -87,7 +85,7 @@ pub async fn create_import(
 INSERT INTO archive_imports (tenant_id, user_id, platform)
 VALUES ($1, $2, $3)
 RETURNING tenant_id, id, user_id, platform, status, item_count, error_code,
-          cancel_requested_at, lease_owner, lease_expires_at, created_at, updated_at, finished_at
+          cancel_requested_at, created_at, updated_at, finished_at
 "#,
     )
     .bind(tenant_id)
