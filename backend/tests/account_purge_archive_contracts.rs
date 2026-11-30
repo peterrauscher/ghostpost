@@ -1,8 +1,7 @@
 use async_trait::async_trait;
 use ghostpost_backend::auth::purge::handle_account_purge;
 use ghostpost_backend::auth::{
-    AuthorizeUrlRequest, ProviderAuthSession, ProviderError, VerifiedWebhookEvent,
-    WorkosIdentityProvider,
+    ProviderAuthSession, ProviderError, VerifiedWebhookEvent, WorkosIdentityProvider,
 };
 use ghostpost_backend::config::Config;
 use ghostpost_backend::blob::DeterministicBlobStore;
@@ -32,16 +31,16 @@ impl SyntheticProvider {
 
 #[async_trait]
 impl WorkosIdentityProvider for SyntheticProvider {
-    async fn authorization_url(&self, _request: AuthorizeUrlRequest) -> Result<String, ProviderError> {
-        unreachable!("account purge does not authorize")
+    async fn send_magic_code(&self, _email: &str) -> Result<(), ProviderError> {
+        unreachable!("account purge does not send codes")
     }
 
-    async fn exchange_code(
+    async fn authenticate_with_magic_code(
         &self,
+        _email: &str,
         _code: &str,
-        _code_verifier: &str,
     ) -> Result<ProviderAuthSession, ProviderError> {
-        unreachable!("account purge does not exchange")
+        unreachable!("account purge does not sign in")
     }
 
     async fn refresh_session(

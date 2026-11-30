@@ -1,4 +1,4 @@
-//! Auth domain services: authorize, exchange, refresh, logout, profile, onboarding, purge.
+//! Auth domain services: email-code sign-in, refresh, logout, profile, onboarding, purge.
 
 use crate::auth::catalog::{
     is_archive_enabled_platform, is_known_coming_up, is_known_concern, is_known_platform,
@@ -6,18 +6,15 @@ use crate::auth::catalog::{
 };
 use crate::auth::config::AuthConfig;
 use crate::auth::crypto::{
-    constant_time_eq, generate_pkce_pair, hash_token, open_online_sealed, random_token_b64,
-    seal_bytes,
+    constant_time_eq, hash_token, open_online_sealed, random_token_b64, seal_bytes,
 };
 use crate::auth::problem::AuthProblem;
-use crate::auth::provider::{
-    AuthorizeUrlRequest, ProviderAuthSession, ProviderError, WorkosIdentityProvider,
-};
+use crate::auth::provider::{ProviderAuthSession, ProviderError, WorkosIdentityProvider};
 use crate::auth::store::{self, AuthSessionRow, OnboardingRow, UserRow};
 use crate::auth::types::{
-    AppSession, AuthClient, AuthorizeResponse, CsrfResponse, DeletionScheduled, DisclosureConsent,
-    MeResponse, NativeExchangeResponse, NativeRefreshResponse, OnboardingAnswersDto,
-    OnboardingState, SendCodeResponse, SessionDto, UserDto,
+    AppSession, AuthClient, CsrfResponse, DeletionScheduled, DisclosureConsent, MeResponse,
+    NativeExchangeResponse, NativeRefreshResponse, OnboardingAnswersDto, OnboardingState,
+    SendCodeResponse, SessionDto, UserDto,
 };
 use chrono::{Duration as ChronoDuration, Utc};
 use serde::{Deserialize, Serialize};
@@ -178,117 +175,6 @@ impl AuthService {
         }
     }
 
-    pub async fn authorize(
-        &self,
-        client: AuthClient,
-    ) -> Result<(AuthorizeResponse, Option<String>), AuthProblem> {
-        let redirect_uri = match client {
-            AuthClient::Web => self.config.auth_web_redirect_uri.clone(),
-            AuthClient::Native => self.config.auth_native_redirect_uri.clone(),
-        };
-        let pkce = generate_pkce_pair();
-        let state = random_token_b64(16);
-        let exchange_secret = random_token_b64(32);
-        let verifier_hash = hash_token(pkce.code_verifier.as_bytes());
-        let verifier_enc = seal_bytes(&self.config.workos_seal_key, pkce.code_verifier.as_bytes())
-            .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
-        let exchange_hash = hash_token(exchange_secret.as_bytes());
-        let expires_at = Utc::now()
-            + ChronoDuration::seconds(self.config.auth_init_cookie_max_age_secs as i64);
-
-        store::insert_auth_flow(
-            &self.pool,
-            &state,
-            &verifier_hash,
-            &verifier_enc,
-            &exchange_hash,
-            client,
-            &redirect_uri,
-            expires_at,
-        )
-        .await
-        .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
-
-        let authorization_url = self
-            .provider
-            .authorization_url(AuthorizeUrlRequest {
-                redirect_uri,
-                state: state.clone(),
-                code_challenge: pkce.code_challenge,
-            })
-            .await
-            .map_err(AuthProblem::provider_error)?;
-
-        let body = AuthorizeResponse {
-            authorization_url,
-            state,
-            exchange_secret: match client {
-                AuthClient::Native => Some(exchange_secret.clone()),
-                AuthClient::Web => None,
-            },
-            expires_at,
-        };
-        let cookie_secret = match client {
-            AuthClient::Web => Some(exchange_secret),
-            AuthClient::Native => None,
-        };
-        Ok((body, cookie_secret))
-    }
-
-    pub async fn exchange(
-        &self,
-        req_client: AuthClient,
-        code: &str,
-        state: &str,
-        exchange_proof: Option<&str>,
-    ) -> Result<(Option<NativeExchangeResponse>, Option<(String, ChronoDuration)>), AuthProblem>
-    {
-        let flow = store::load_auth_flow_by_state(&self.pool, state)
-            .await
-            .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?
-            .ok_or_else(|| {
-                AuthProblem::gone("AUTH_FLOW_GONE", "Authorization flow missing or consumed")
-            })?;
-
-        if flow.consumed_at.is_some() || flow.expires_at <= Utc::now() {
-            return Err(AuthProblem::gone(
-                "AUTH_FLOW_GONE",
-                "Authorization flow expired or already used",
-            ));
-        }
-        let flow_client = AuthClient::parse(&flow.client).ok_or_else(|| {
-            AuthProblem::internal("stored auth flow client invalid")
-        })?;
-        if flow_client != req_client {
-            return Err(AuthProblem::forbidden("client mismatch"));
-        }
-
-        let proof = exchange_proof.ok_or_else(|| {
-            AuthProblem::forbidden("missing exchange proof")
-        })?;
-        let proof_hash = hash_token(proof.as_bytes());
-        if !constant_time_eq(&proof_hash, &flow.exchange_secret_hash) {
-            return Err(AuthProblem::forbidden("invalid exchange proof"));
-        }
-
-        let verifier = open_online_sealed(&self.config.workos_seal_key, &flow.code_verifier_enc)
-            .map_err(|_| AuthProblem::internal("failed to open PKCE verifier"))?;
-        let verifier = String::from_utf8(verifier)
-            .map_err(|_| AuthProblem::internal("invalid PKCE verifier encoding"))?;
-        if !constant_time_eq(&hash_token(verifier.as_bytes()), &flow.code_verifier_hash) {
-            return Err(AuthProblem::internal("PKCE verifier integrity check failed"));
-        }
-
-        let provider_session = self
-            .provider
-            .exchange_code(code, &verifier)
-            .await
-            .map_err(AuthProblem::provider_error)?;
-
-        self.complete_login(flow.id, flow_client, provider_session)
-            .await
-    }
-
     /// Headless Magic Auth, step 1: validate the email, create a single-use
     /// flow, and ask the provider to email the one-time code.
     pub async fn send_magic_code(
@@ -339,8 +225,8 @@ impl AuthService {
         Ok((body, cookie_secret))
     }
 
-    /// Headless Magic Auth, step 2: verify the emailed code and mint the same
-    /// session shape as the hosted exchange path.
+    /// Email-code sign-in, step 2: verify the emailed code and mint the app
+    /// session.
     pub async fn verify_magic_code(
         &self,
         req_client: AuthClient,
@@ -378,9 +264,8 @@ impl AuthService {
         let email = normalize_email(email).ok_or_else(|| {
             AuthProblem::bad_request("INVALID_EMAIL", "a valid email address is required")
         })?;
-        match flow.email.as_deref() {
-            Some(flow_email) if flow_email.eq_ignore_ascii_case(&email) => {}
-            _ => return Err(AuthProblem::forbidden("email does not match flow")),
+        if !flow.email.eq_ignore_ascii_case(&email) {
+            return Err(AuthProblem::forbidden("email does not match flow"));
         }
         let code = code.trim();
         if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {

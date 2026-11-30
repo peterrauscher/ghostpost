@@ -10,13 +10,10 @@ use uuid::Uuid;
 pub struct AuthFlowRow {
     pub id: Uuid,
     pub state: String,
-    pub code_verifier_hash: Vec<u8>,
-    pub code_verifier_enc: Vec<u8>,
     pub exchange_secret_hash: Vec<u8>,
     pub client: String,
-    pub redirect_uri: String,
-    /// Email the Magic Auth code was sent to; None for hosted OAuth flows.
-    pub email: Option<String>,
+    /// Email the one-time code was sent to.
+    pub email: String,
     pub tenant_id: Option<Uuid>,
     pub user_id: Option<Uuid>,
     pub consumed_at: Option<DateTime<Utc>>,
@@ -85,37 +82,6 @@ pub struct OnboardingRow {
     pub updated_at: DateTime<Utc>,
 }
 
-pub async fn insert_auth_flow(
-    pool: &PgPool,
-    state: &str,
-    code_verifier_hash: &[u8],
-    code_verifier_enc: &[u8],
-    exchange_secret_hash: &[u8],
-    client: AuthClient,
-    redirect_uri: &str,
-    expires_at: DateTime<Utc>,
-) -> Result<AuthFlowRow, sqlx::Error> {
-    sqlx::query_as::<_, AuthFlowRow>(
-        r#"
-INSERT INTO auth_flows (
-  state, code_verifier_hash, code_verifier_enc, exchange_secret_hash,
-  client, redirect_uri, expires_at
-)
-VALUES ($1,$2,$3,$4,$5,$6,$7)
-RETURNING *
-"#,
-    )
-    .bind(state)
-    .bind(code_verifier_hash)
-    .bind(code_verifier_enc)
-    .bind(exchange_secret_hash)
-    .bind(client.as_str())
-    .bind(redirect_uri)
-    .bind(expires_at)
-    .fetch_one(pool)
-    .await
-}
-
 pub async fn load_auth_flow_by_state(
     pool: &PgPool,
     state: &str,
@@ -128,10 +94,6 @@ pub async fn load_auth_flow_by_state(
     .await
 }
 
-/// Insert a Magic Auth flow. The PKCE verifier columns are unused for magic
-/// codes (email + code are the only provider credential), but the columns are
-/// NOT NULL, so empty values are stored; the magic verify path never reads
-/// them.
 pub async fn insert_magic_flow(
     pool: &PgPool,
     state: &str,
@@ -142,20 +104,14 @@ pub async fn insert_magic_flow(
 ) -> Result<AuthFlowRow, sqlx::Error> {
     sqlx::query_as::<_, AuthFlowRow>(
         r#"
-INSERT INTO auth_flows (
-  state, code_verifier_hash, code_verifier_enc, exchange_secret_hash,
-  client, redirect_uri, email, expires_at
-)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO auth_flows (state, exchange_secret_hash, client, email, expires_at)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING *
 "#,
     )
     .bind(state)
-    .bind(Vec::<u8>::new())
-    .bind(Vec::<u8>::new())
     .bind(exchange_secret_hash)
     .bind(client.as_str())
-    .bind("")
     .bind(email)
     .bind(expires_at)
     .fetch_one(pool)

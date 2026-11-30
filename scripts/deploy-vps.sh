@@ -345,7 +345,6 @@ if ((!ready)); then
   die "$API_URL never became ready. $short is running on $HOST but NOT verified and NOT marked current (check DNS/TLS for the hostname, then re-run; nothing was rolled back)"
 fi
 bash "$ROOT/scripts/smoke-health.sh" "$API_URL" || die "health smoke failed at $API_URL; $short NOT marked current"
-bash "$ROOT/scripts/smoke-workos-authorize.sh" "$API_URL" || die "WorkOS authorize smoke failed at $API_URL; $short NOT marked current"
 # The smoke scripts open their own connections; confirm DNS did not move meanwhile.
 if ((is_prod)); then
   if ! probe_origin || ! origin_matches; then

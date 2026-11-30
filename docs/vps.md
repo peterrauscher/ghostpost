@@ -25,8 +25,7 @@ Nothing here moves and nothing on this page edits it:
   `getghostpost.com`, and the landing D1 waitlist.
 - R2 buckets: archive uploads (`ghostpost-archives`, including the
   `deletion-ledger/v1/` prefix) and `ghostpost-backups`.
-- WorkOS redirect URIs and webhook URL. They keep pointing at
-  `https://app.getghostpost.com/auth/callback`, `ghostpost://auth/callback` and
+- The WorkOS webhook URL. It keeps pointing at
   `https://api.getghostpost.com/v1/webhooks/workos`.
 
 The only thing that changes for clients is where `api.getghostpost.com`
@@ -211,8 +210,8 @@ Normal deployment. On a fresh target it **refuses** unless
 3. starts `api`, waits for its internal `/health/ready`, then starts `caddy`
    and `backup`,
 4. smokes the actual requested public API (`https://api.getghostpost.com`):
-   it waits for `/health/ready`, then runs the health and WorkOS authorize
-   smokes. The script does not silently skip public verification. The default
+   it waits for `/health/ready`, then runs the health smoke. The script does
+   not silently skip public verification. The default
    production smoke must also verify that the public connection's peer IP is
    one of the target VPS's global IPs, so a healthy old API still answering at
    the name cannot pass for the new release. If the name does not resolve to

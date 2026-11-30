@@ -5,13 +5,6 @@ use serde_json::Value;
 use thiserror::Error;
 
 #[derive(Debug, Clone)]
-pub struct AuthorizeUrlRequest {
-    pub redirect_uri: String,
-    pub state: String,
-    pub code_challenge: String,
-}
-
-#[derive(Debug, Clone)]
 pub struct ProviderUser {
     pub workos_user_id: String,
     pub email: String,
@@ -56,20 +49,12 @@ pub enum ProviderError {
 
 #[async_trait]
 pub trait WorkosIdentityProvider: Send + Sync {
-    async fn authorization_url(&self, req: AuthorizeUrlRequest) -> Result<String, ProviderError>;
-
-    async fn exchange_code(
-        &self,
-        code: &str,
-        code_verifier: &str,
-    ) -> Result<ProviderAuthSession, ProviderError>;
-
     /// Headless Magic Auth: issue (and email) a 6-digit one-time code.
     /// The provider email-delivers the code; callers must never handle it.
     async fn send_magic_code(&self, email: &str) -> Result<(), ProviderError>;
 
     /// Verify a Magic Auth code. Signs in an existing user or signs up a new
-    /// one, mirroring the hosted AuthKit email-code path.
+    /// one.
     async fn authenticate_with_magic_code(
         &self,
         email: &str,
@@ -96,12 +81,8 @@ pub trait WorkosIdentityProvider: Send + Sync {
 pub mod sdk {
     use super::*;
     use base64::Engine;
-    use workos::helpers::{
-        AuthKitAuthorizationUrlParams, AuthKitPkceCodeExchangeParams, WebhookVerifier,
-    };
-    use workos::user_management::{
-        AuthenticateWithCodeParams, AuthenticateWithRefreshTokenParams, RevokeSessionParams,
-    };
+    use workos::helpers::WebhookVerifier;
+    use workos::user_management::{AuthenticateWithRefreshTokenParams, RevokeSessionParams};
     use workos::{Client, RevokeSession, SecretString};
 
     pub struct SdkWorkosProvider {
@@ -202,52 +183,6 @@ pub mod sdk {
 
     #[async_trait]
     impl WorkosIdentityProvider for SdkWorkosProvider {
-        async fn authorization_url(
-            &self,
-            req: AuthorizeUrlRequest,
-        ) -> Result<String, ProviderError> {
-            self.client
-                .authkit()
-                .authorization_url(AuthKitAuthorizationUrlParams {
-                    redirect_uri: req.redirect_uri,
-                    state: Some(req.state),
-                    code_challenge: Some(req.code_challenge),
-                    code_challenge_method: Some("S256".into()),
-                    provider: Some("authkit".into()),
-                    ..Default::default()
-                })
-                .map_err(|err| ProviderError::Request(err.to_string()))
-        }
-
-        async fn exchange_code(
-            &self,
-            code: &str,
-            code_verifier: &str,
-        ) -> Result<ProviderAuthSession, ProviderError> {
-            // Prefer AuthKit PKCE helper; fall back to typed user_management API.
-            let via_helper = self
-                .client
-                .authkit()
-                .pkce_code_exchange(AuthKitPkceCodeExchangeParams {
-                    code: code.to_string(),
-                    code_verifier: code_verifier.to_string(),
-                })
-                .await;
-            let resp = match via_helper {
-                Ok(r) => r,
-                Err(_) => {
-                    let mut params = AuthenticateWithCodeParams::new(code.to_string());
-                    params.code_verifier = Some(code_verifier.to_string());
-                    self.client
-                        .user_management()
-                        .authenticate_with_code(params)
-                        .await
-                        .map_err(map_workos_error)?
-                }
-            };
-            Self::map_auth_response(resp)
-        }
-
         async fn send_magic_code(&self, email: &str) -> Result<(), ProviderError> {
             // POST /user_management/magic_auth: creates the 6-digit code and
             // emails it to the user. The response body contains the raw code;

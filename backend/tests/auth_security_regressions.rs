@@ -1,12 +1,10 @@
 //! Auth security regressions.
 //!
-//! Evidence-backed defects against the live auth implementation:
-//! 1. Web mutation Fetch Metadata allows missing `Sec-Fetch-*` headers.
-//! 2. Webhook idempotency claim commits before handler success (poison on failure).
-//! 3. Exchange/refresh/logout unseal only the current `WORKOS_COOKIE_PASSWORD`.
-//! 4. Provider/DB/webhook failures echo raw internal/secret strings in problem details.
-//!
-//! These tests are expected to fail until production remediation lands.
+//! Each test guards a fixed defect:
+//! 1. Web mutation Fetch Metadata allowed missing `Sec-Fetch-*` headers.
+//! 2. Webhook idempotency claim committed before handler success (poison on failure).
+//! 3. Refresh/logout unsealed only the current `WORKOS_COOKIE_PASSWORD`.
+//! 4. Provider/DB/webhook failures echoed raw internal/secret strings in problem details.
 
 mod common;
 
@@ -315,71 +313,6 @@ async fn webhook_failure_after_claim_allows_retry_exactly_once() {
     assert_eq!(avatar_after.as_deref(), Some("https://cdn.example/retry.png"));
 }
 
-/// Defect 3a: exchange must unseal PKCE verifier encrypted under previous password.
-#[tokio::test]
-async fn cookie_password_rotation_exchange_unseals_previous() {
-    ensure_migrated().await;
-    let _env = lock_env();
-    let _clear_previous = EnvVarGuard::unset("WORKOS_COOKIE_PASSWORD_PREVIOUS");
-
-    let pool = app_pool().await;
-    let mock = Arc::new(MockWorkos::new());
-    let app_prev = build_app_with_config(
-        pool.clone(),
-        mock.clone(),
-        auth_config_with_password(PASSWORD_PREVIOUS, KEY_K1_JSON),
-    );
-    let mut jar = CookieJar::new();
-    let authz = authorize_web(&app_prev, &mut jar).await;
-    let state = authz["state"].as_str().unwrap().to_string();
-    let user = unique_workos_id("sealrot_ex");
-    let code = format!("code_{}", Uuid::new_v4());
-    let refresh_token = format!("refresh_{user}");
-    let session = provider_session(
-        &user,
-        &format!("{user}@example.test"),
-        "Seal Rot Exchange",
-        &refresh_token,
-    );
-    mock.register_code(&code, session.clone());
-    mock.register_refresh(
-        &refresh_token,
-        ProviderAuthSession {
-            access_token: format!("access2_{user}"),
-            refresh_token: format!("refresh2_{user}"),
-            ..session
-        },
-    );
-
-    let _previous = EnvVarGuard::set("WORKOS_COOKIE_PASSWORD_PREVIOUS", PASSWORD_PREVIOUS);
-    let app_rot = build_app_with_config(
-        pool.clone(),
-        mock.clone(),
-        auth_config_with_password(PASSWORD_CURRENT, KEY_K1_JSON),
-    );
-    let exchanged = exchange_web(&app_rot, &mut jar, &code, &state).await;
-    assert_eq!(
-        exchanged.status,
-        StatusCode::NO_CONTENT,
-        "exchange must unseal PKCE verifier under previous password: {}",
-        exchanged.text()
-    );
-    assert!(jar.get("gp_session").is_some());
-
-    let me = call(&app_rot, Method::GET, "/v1/me", Some(&mut jar), &[], None).await;
-    assert_eq!(me.status, StatusCode::OK, "{}", me.text());
-    let user_id = Uuid::parse_str(me.json()["user"]["id"].as_str().unwrap()).unwrap();
-    let sealed = latest_sealed_session(&pool, user_id).await;
-    assert!(
-        open_bytes(&derive_key32(PASSWORD_CURRENT), &sealed).is_ok(),
-        "new workos seal after exchange must use current password"
-    );
-    assert!(
-        open_bytes(&derive_key32(PASSWORD_PREVIOUS), &sealed).is_err(),
-        "new workos seal must not remain under previous password"
-    );
-}
-
 /// Defect 3b: refresh must unseal workos session under previous and re-seal with current.
 #[tokio::test]
 async fn cookie_password_rotation_refresh_unseals_previous() {
@@ -487,39 +420,41 @@ async fn cookie_password_rotation_logout_unseals_previous() {
     );
 }
 
-/// Defect 4a: provider exchange errors must not echo raw provider/secret strings.
+/// Defect 4a: provider code-verification errors must not echo raw provider/secret strings.
 #[tokio::test]
-async fn provider_exchange_errors_are_sanitized() {
+async fn provider_verify_errors_are_sanitized() {
     ensure_migrated().await;
     let pool = app_pool().await;
     let mock = Arc::new(MockWorkos::new());
     let app = build_app(pool, mock.clone(), KEY_K1_JSON);
 
     let provider_canary = "sk_live_LEAKED_PROVIDER_SECRET_do_not_echo";
-    mock.inner.lock().unwrap().force_exchange_err = Some(provider_canary.into());
-    let authz = authorize_native(&app).await;
-    let exchange_fail = exchange_native(
+    mock.inner.lock().unwrap().force_magic_auth_err = Some(provider_canary.into());
+    let email = format!("{}@example.test", unique_workos_id("verifyleak"));
+    let sent = send_code_native(&app, &email).await;
+    let verify_fail = verify_code_native(
         &app,
-        "nope",
-        authz["state"].as_str().unwrap(),
-        authz["exchangeSecret"].as_str().unwrap(),
+        sent["state"].as_str().unwrap(),
+        &email,
+        LOGIN_CODE,
+        sent["exchangeSecret"].as_str().unwrap(),
     )
     .await;
     assert!(
-        exchange_fail.status.is_server_error(),
-        "provider exchange failure status: {} {}",
-        exchange_fail.status,
-        exchange_fail.text()
+        verify_fail.status.is_server_error(),
+        "provider verify failure status: {} {}",
+        verify_fail.status,
+        verify_fail.text()
     );
-    exchange_fail.assert_problem_json();
-    exchange_fail.assert_no_leak(&[provider_canary, "sk_live_", "LEAKED_PROVIDER"]);
-    let exchange_code = exchange_fail.problem_code().unwrap();
+    verify_fail.assert_problem_json();
+    verify_fail.assert_no_leak(&[provider_canary, "sk_live_", "LEAKED_PROVIDER"]);
+    let code = verify_fail.problem_code().unwrap();
     assert!(
         matches!(
-            exchange_code.as_str(),
+            code.as_str(),
             "INTERNAL" | "PROVIDER_ERROR" | "PROVIDER_UNAVAILABLE" | "AUTH_PROVIDER_ERROR"
         ),
-        "exchange failure must use a stable sanitized code, got {exchange_code}"
+        "verify failure must use a stable sanitized code, got {code}"
     );
 }
 

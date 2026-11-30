@@ -2,8 +2,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{Duration, Utc};
 use ghostpost_backend::auth::{
-    AuthorizeUrlRequest, ProviderAuthSession, ProviderError, VerifiedWebhookEvent,
-    WorkosIdentityProvider,
+    ProviderAuthSession, ProviderError, VerifiedWebhookEvent, WorkosIdentityProvider,
 };
 use ghostpost_backend::blob::{
     AccountDeletionMarker, BlobError, BlobStore, DeletionLedgerReceipt, ObjectHead, PresignedPut,
@@ -97,10 +96,14 @@ struct Provider {
 }
 #[async_trait]
 impl WorkosIdentityProvider for Provider {
-    async fn authorization_url(&self, _: AuthorizeUrlRequest) -> Result<String, ProviderError> {
+    async fn send_magic_code(&self, _: &str) -> Result<(), ProviderError> {
         unreachable!()
     }
-    async fn exchange_code(&self, _: &str, _: &str) -> Result<ProviderAuthSession, ProviderError> {
+    async fn authenticate_with_magic_code(
+        &self,
+        _: &str,
+        _: &str,
+    ) -> Result<ProviderAuthSession, ProviderError> {
         unreachable!()
     }
     async fn refresh_session(&self, _: &str) -> Result<ProviderAuthSession, ProviderError> {

@@ -62,26 +62,6 @@ pub struct SessionDto {
     pub expires_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AuthorizeResponse {
-    pub authorization_url: String,
-    pub state: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub exchange_secret: Option<String>,
-    pub expires_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExchangeRequest {
-    pub client: AuthClient,
-    pub code: String,
-    pub state: String,
-    #[serde(default)]
-    pub exchange_secret: Option<String>,
-}
-
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SendCodeRequest {

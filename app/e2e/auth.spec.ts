@@ -313,7 +313,7 @@ test('sign up persists distinct onboarding choices through back, reload, and com
   expect(saved.answers.concerns.sort()).toEqual(['drug_use', 'hate', 'underage_drinking']);
   expect(saved.answers.platforms).toEqual(['x']);
   account.evidence.checks = {
-    newAccount: true, callbackSession: 200, sameIdentityAfterReload: true,
+    newAccount: true, sessionStatus: 200, sameIdentityAfterReload: true,
     distinctAnswersPersisted: true, backNavigation: true, resumeSavedStep: true,
     compactContinueVisible: true, consentRequired: true, completedStep: 3,
   };

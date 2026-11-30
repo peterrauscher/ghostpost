@@ -16,37 +16,24 @@ async fn two_cookie_jar_web_session_isolation() {
     let mut jar_a = CookieJar::new();
     let mut jar_b = CookieJar::new();
 
-    // Parallel authorize flows for A and B.
-    let authz_a = authorize_web(&app, &mut jar_a).await;
-    let authz_b = authorize_web(&app, &mut jar_b).await;
-    assert_ne!(authz_a["state"], authz_b["state"]);
+    let user_a = unique_workos_id("web_a");
+    let user_b = unique_workos_id("web_b");
+    let email_a = register_login(&mock, &user_a, "Alice Web");
+    let email_b = format!("{user_b}@example.test");
+
+    // Parallel sign-in flows for A and B.
+    let sent_a = send_code_web(&app, &mut jar_a, &email_a).await;
+    let sent_b = send_code_web(&app, &mut jar_b, &email_b).await;
+    assert_ne!(sent_a["state"], sent_b["state"]);
     assert_ne!(
         jar_a.get("gp_auth_init").unwrap(),
         jar_b.get("gp_auth_init").unwrap()
     );
 
-    // Complete exchange for A only.
-    let user_a = unique_workos_id("web_a");
-    let state_a = authz_a["state"].as_str().unwrap().to_string();
-    let code_a = format!("code_{}", uuid::Uuid::new_v4());
-    let refresh_a = format!("refresh_{user_a}");
-    let session_a = provider_session(
-        &user_a,
-        &format!("{user_a}@example.test"),
-        "Alice Web",
-        &refresh_a,
-    );
-    mock.register_code(&code_a, session_a.clone());
-    mock.register_refresh(
-        &refresh_a,
-        ProviderAuthSession {
-            access_token: format!("access2_{user_a}"),
-            refresh_token: format!("refresh2_{user_a}"),
-            ..session_a
-        },
-    );
-    let ex_a = exchange_web(&app, &mut jar_a, &code_a, &state_a).await;
-    assert_eq!(ex_a.status, StatusCode::NO_CONTENT, "{}", ex_a.text());
+    // Complete sign-in for A only.
+    let state_a = sent_a["state"].as_str().unwrap().to_string();
+    let ok_a = verify_code_web(&app, &mut jar_a, &state_a, &email_a, LOGIN_CODE).await;
+    assert_eq!(ok_a.status, StatusCode::NO_CONTENT, "{}", ok_a.text());
     assert!(jar_a.get("gp_session").is_some());
 
     // B has no session → 401.
@@ -133,7 +120,7 @@ async fn two_cookie_jar_web_session_isolation() {
     assert_eq!(me_after.status, StatusCode::UNAUTHORIZED);
 
     // Replay consumed state → 410.
-    let replay = exchange_web(&app, &mut jar_b, &code_a, &state_a).await;
+    let replay = verify_code_web(&app, &mut jar_b, &state_a, &email_a, LOGIN_CODE).await;
     assert_eq!(replay.status, StatusCode::GONE, "{}", replay.text());
     assert_eq!(replay.problem_code().as_deref(), Some("AUTH_FLOW_GONE"));
 }

@@ -101,23 +101,6 @@ pub fn random_token_b64(nbytes: usize) -> String {
     out
 }
 
-#[derive(Debug, Clone)]
-pub struct PkcePair {
-    pub code_verifier: String,
-    pub code_challenge: String,
-}
-
-/// S256 PKCE pair; verifier is 32 random bytes, base64url-encoded.
-pub fn generate_pkce_pair() -> PkcePair {
-    let code_verifier = random_token_b64(32);
-    let challenge = hash_token(code_verifier.as_bytes());
-    let code_challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(challenge);
-    PkcePair {
-        code_verifier,
-        code_challenge,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,13 +129,5 @@ mod tests {
         assert!(constant_time_eq(&a, &b));
         assert!(!constant_time_eq(&a, &c));
         assert!(!constant_time_eq(&a[..16], &a));
-    }
-
-    #[test]
-    fn pkce_challenge_is_s256() {
-        let pair = generate_pkce_pair();
-        let digest = Sha256::digest(pair.code_verifier.as_bytes());
-        let expected = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest);
-        assert_eq!(pair.code_challenge, expected);
     }
 }

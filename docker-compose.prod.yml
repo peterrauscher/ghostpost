@@ -75,8 +75,6 @@ services:
       WORKER_SWEEPER_SECS: "30"
       CORS_ALLOWED_ORIGINS: https://app.getghostpost.com
       AUTH_WEB_ORIGINS: https://app.getghostpost.com
-      AUTH_WEB_REDIRECT_URI: https://app.getghostpost.com/auth/callback
-      AUTH_NATIVE_REDIRECT_URI: ghostpost://auth/callback
       WORKOS_API_KEY: ${WORKOS_API_KEY:?}
       WORKOS_CLIENT_ID: ${WORKOS_CLIENT_ID:?}
       WORKOS_WEBHOOK_SECRET: ${WORKOS_WEBHOOK_SECRET:?}

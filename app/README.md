@@ -8,7 +8,7 @@ Production Expo SDK 57 client for the Ghostpost Axum API. There is no mock or fi
 EXPO_PUBLIC_API_URL=http://localhost:8080
 ```
 
-The app fails at API-module initialization when this variable is missing. For local web auth, keep the frontend callback and API on the same hostname (`localhost`, not a mix of `localhost` and `127.0.0.1`) so the pre-auth and session cookies remain consistent.
+The app fails at API-module initialization when this variable is missing. For local web auth, keep the frontend and API on the same hostname (`localhost`, not a mix of `localhost` and `127.0.0.1`) so the pre-auth and session cookies remain consistent.
 
 Android emulator API URL:
 
@@ -26,7 +26,7 @@ EXPO_PUBLIC_API_URL=http://localhost:8080 npm run web
 ## Authentication
 
 - Web uses the backend-managed `gp_auth_init` and `gp_session` HttpOnly cookies, plus `/v1/auth/csrf` for mutations.
-- Native receives a server-issued one-time `exchangeSecret` from `GET /v1/auth/authorize?client=native`, stores that pending flow in SecureStore, and exchanges it once at `ghostpost://auth/callback`.
+- Native receives a server-issued one-time `exchangeSecret` from `POST /v1/auth/send-code`, stores that pending flow in SecureStore, and sends it to `POST /v1/auth/verify-code`.
 - Native stores only the returned Ghostpost `session.token`; WorkOS tokens never reach the app.
 
 ## Onboarding
@@ -61,8 +61,7 @@ npx playwright show-report e2e/artifacts/report
 For the same journeys locally, start `bash scripts/local-up.sh` from the repo
 root and the app with `EXPO_PUBLIC_API_URL=http://localhost:8080 npm --prefix app run web -- --localhost`.
 Use WorkOS test credentials in the local `.env`, enable **Magic Auth** and
-**Sign-up** in that development environment, and register
-`http://localhost:8081/auth/callback`. Load its matching `E2E_WORKOS_API_KEY`
+**Sign-up** in that development environment. Load its matching `E2E_WORKOS_API_KEY`
 into the test process. Do not change the production environment. Then run from `app/`:
 
 ```bash
@@ -77,19 +76,15 @@ The local backend uses PostgreSQL and MinIO; these tests do not need the VPS or 
 `E2E_WORKOS_API_KEY` must belong to the same WorkOS environment as the API.
 Missing credentials fail the run rather than silently skipping it.
 
-Hosted AuthKit must support the suite's passwordless email-code flow.
 The suite uses `example.net`, because WorkOS's default staging Test Organization
 routes `example.com` to its demo SSO login. Both are reserved test domains whose
 mail WorkOS drops; see [WorkOS test-domain guidance](https://workos.com/blog/authkit-test-email-domains-deliverability-check).
-If passwords are also enabled, the suite clicks AuthKit's **Email sign-in code**
-option; it does not disable password login. Password-only staging settings cannot
-exercise these passwordless journeys.
 
 `e2e/auth.spec.ts` runs these journeys in desktop Chromium and iPhone-sized
 WebKit, with no intercepted API responses or fabricated app sessions:
 
 - **Sign up:** use the app's `get started` passwordless email-code flow with a
-  previously nonexistent identity; verify the callback, session persistence,
+  previously nonexistent identity; verify session persistence,
   distinct onboarding answers, back editing, saved-step resume, consent, completion,
   and a visible Continue action at a 320px viewport.
 - **Sign in:** return in a fresh browser context; verify the same account,
@@ -124,7 +119,7 @@ broad environment access; keep this workflow restricted to trusted code and
 rotate its key independently of the application's production key. CI retains
 artifacts for 14 days and fails without retrying failed journeys.
 
-Mobile WebKit exercises the browser engine and cookie/callback boundary, but is
+Mobile WebKit exercises the browser engine and cookie boundary, but is
 not proof for a physical iPhone or an installed Home Screen web app.
 
 ## Archive uploads

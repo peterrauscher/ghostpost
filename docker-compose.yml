@@ -106,8 +106,6 @@ services:
       GHOSTPOST_ENV: development
       CORS_ALLOWED_ORIGINS: http://localhost:8081,http://127.0.0.1:8081
       AUTH_WEB_ORIGINS: http://localhost:8081,http://127.0.0.1:8081
-      AUTH_WEB_REDIRECT_URI: http://localhost:8081/auth/callback
-      AUTH_NATIVE_REDIRECT_URI: ghostpost://auth/callback
       # Local HTTP smoke only; production must keep secure cookies (default true).
       AUTH_SECURE_COOKIES: ${AUTH_SECURE_COOKIES:-false}
       ARCHIVE_BUCKET: ghostpost-archives

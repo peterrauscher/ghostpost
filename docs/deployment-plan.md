@@ -22,7 +22,7 @@ Explicitly unchanged, on Cloudflare or external:
   waitlist.
 - R2 buckets `ghostpost-archives` (including the `deletion-ledger/v1/` prefix)
   and `ghostpost-backups`.
-- WorkOS: redirect URIs and webhook URL keep their current values.
+- WorkOS: the webhook URL keeps its current value.
 
 Frontends are not redeployed for this migration.
 
@@ -164,8 +164,6 @@ device upload.
    - Branding → Display name: **Ghostpost**. Without this override, authentication
      emails use the WorkOS team name. WorkOS currently sends them from
      `no-reply@workos-mail.com`.
-   - Redirect URIs: `https://app.getghostpost.com/auth/callback` and
-     `ghostpost://auth/callback`.
    - Webhook: `https://api.getghostpost.com/v1/webhooks/workos`.
 6. **Secrets**: the source of truth is `~/.config/ghostpost/production.env` on
    your laptop (mode 600). The deploy scripts ship only the allowlisted keys in
@@ -304,13 +302,12 @@ target after migration 17; fix forward rather than restoring the old binary.
 
 ## Verification after cutover
 
-A green deploy proves only the minimal public API checks (health, WorkOS
-authorization and the peer-IP check), not these journeys. Run them against the
+A green deploy proves only the minimal public API checks (health and the
+peer-IP check), not these journeys. Run them against the
 deployed backend, and prove a new encrypted backup restores into an isolated
 throwaway database before relying on the backup path.
 
-1. **Health.** `scripts/smoke-health.sh https://api.getghostpost.com` and
-   `scripts/smoke-workos-authorize.sh https://api.getghostpost.com`, plus a
+1. **Health.** `scripts/smoke-health.sh https://api.getghostpost.com`, plus a
    valid certificate from Caddy.
 2. **WorkOS journey.** Real sign-up, sign-in, logout and account deletion at
    `app.getghostpost.com` against the VPS API (the `app/e2e/auth.spec.ts`

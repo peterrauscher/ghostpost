@@ -48,7 +48,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   // so they cannot bootstrap the session-bound CSRF token.
   const requiresCsrf = Platform.OS === 'web'
     && isMutation(method)
-    && !['/v1/auth/exchange', '/v1/auth/send-code', '/v1/auth/verify-code'].includes(path);
+    && !['/v1/auth/send-code', '/v1/auth/verify-code'].includes(path);
   const execute = async (csrfRetry: boolean): Promise<Response> => {
     const headers = new Headers(options.headers);
     if (options.body != null && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');

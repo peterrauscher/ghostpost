@@ -9,7 +9,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires live WORKOS_* + DATABASE_URL; used by local smoke harness"]
     async fn local_session_fixture() {
-        // Operators: run authorize→exchange against a staging WorkOS app, then export
+        // Operators: run send-code→verify-code against a staging WorkOS app, then export
         // GP_TEST_SESSION from the resulting native bearer / web gp_session cookie.
         // Automated minting against live WorkOS is intentionally not embedded here so
         // CI never depends on network auth.

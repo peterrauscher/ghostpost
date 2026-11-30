@@ -484,8 +484,7 @@ mod tests {
 
     fn test_auth(pool: PgPool) -> Arc<AuthService> {
         use crate::auth::provider::{
-            AuthorizeUrlRequest, ProviderAuthSession, ProviderError,
-            VerifiedWebhookEvent, WorkosIdentityProvider,
+            ProviderAuthSession, ProviderError, VerifiedWebhookEvent, WorkosIdentityProvider,
         };
         use crate::auth::{AuthConfig, AuthService};
         use async_trait::async_trait;
@@ -493,16 +492,13 @@ mod tests {
         struct NoopProvider;
         #[async_trait]
         impl WorkosIdentityProvider for NoopProvider {
-            async fn authorization_url(
-                &self,
-                _req: AuthorizeUrlRequest,
-            ) -> Result<String, ProviderError> {
-                Ok("https://example.test/authorize".into())
+            async fn send_magic_code(&self, _email: &str) -> Result<(), ProviderError> {
+                Err(ProviderError::Request("noop".into()))
             }
-            async fn exchange_code(
+            async fn authenticate_with_magic_code(
                 &self,
+                _email: &str,
                 _code: &str,
-                _code_verifier: &str,
             ) -> Result<ProviderAuthSession, ProviderError> {
                 Err(ProviderError::Request("noop".into()))
             }
@@ -539,8 +535,6 @@ mod tests {
             "APP_SESSION_KEYS",
             r#"[{"id":"k1","secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]"#,
         );
-        std::env::set_var("AUTH_WEB_REDIRECT_URI", "http://localhost:8081/auth/callback");
-        std::env::set_var("AUTH_NATIVE_REDIRECT_URI", "ghostpost://auth/callback");
         std::env::set_var(
             "AUTH_WEB_ORIGINS",
             "http://localhost:8081,http://127.0.0.1:8081",

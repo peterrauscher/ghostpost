@@ -35,16 +35,16 @@ done
 echo "==> health/ready"
 curl -fsS "$API_BASE/health/ready" >/dev/null || die "API not ready at $API_BASE/health/ready"
 
-# Auth: operator-exported native bearer after a real WorkOS exchange. Never bypass auth.
+# Auth: operator-exported native bearer after a real WorkOS sign-in. Never bypass auth.
 if [[ -z "${GP_TEST_SESSION:-}" ]]; then
   cat >&2 <<'EOF'
 local-upload-smoke: GP_TEST_SESSION is not set.
 
 Obtain a native bearer:
-  1. GET /v1/auth/authorize?client=native
-  2. Complete WorkOS login in the returned authorizationUrl
-  3. POST /v1/auth/exchange with client=native, code, state, exchangeSecret
-  4. export GP_TEST_SESSION=<session.token from JSON>
+  1. POST /v1/auth/send-code with {"client":"native","email":"<you>"}
+  2. POST /v1/auth/verify-code with client=native, state, email, the emailed code,
+     and exchangeSecret from step 1
+  3. export GP_TEST_SESSION=<session.token from JSON>
 
 Also ensure root .env has WORKOS_* and APP_SESSION_KEYS for the Compose backend.
 EOF

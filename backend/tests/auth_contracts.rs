@@ -9,101 +9,31 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 #[tokio::test]
-async fn authorize_shapes_and_forbidden_routes() {
+async fn removed_and_alias_routes_are_not_registered() {
     ensure_migrated().await;
     let pool = app_pool().await;
     let mock = Arc::new(MockWorkos::new());
     let app = build_app(pool, mock, KEY_K1_JSON);
 
-    let mut jar = CookieJar::new();
-    let web = authorize_web(&app, &mut jar).await;
-    assert!(web.get("authorizationUrl").and_then(|v| v.as_str()).unwrap().contains("code_challenge"));
-    assert!(web.get("expiresAt").is_some());
-
-    let native = authorize_native(&app).await;
-    assert!(native.get("exchangeSecret").is_some());
-    assert!(native.get("expiresAt").is_some());
-
-    // Aliases that must not be registered. Axum returns 405 when a path exists
-    // for another method (GET /v1/auth/authorize) and 404 when the path is absent.
     let cases = [
-        ("POST", "/v1/auth/authorize", true), // GET-only path → 405
-        ("GET", "/v1/auth/callback", false),
-        ("POST", "/v1/auth/callback", false),
-        ("GET", "/v1/lifecycle", false),
-        ("POST", "/v1/onboarding", false),
-        ("GET", "/v1/onboarding", false),
-        ("GET", "/v1/platforms/catalog", false),
-        ("DELETE", "/v1/account", false),
+        (Method::GET, "/v1/auth/authorize"),
+        (Method::POST, "/v1/auth/exchange"),
+        (Method::GET, "/v1/auth/callback"),
+        (Method::POST, "/v1/auth/callback"),
+        (Method::GET, "/v1/lifecycle"),
+        (Method::POST, "/v1/onboarding"),
+        (Method::GET, "/v1/onboarding"),
+        (Method::GET, "/v1/platforms/catalog"),
+        (Method::DELETE, "/v1/account"),
     ];
-    for (method, path, allow_method_not_allowed) in cases {
-        let m = match method {
-            "GET" => Method::GET,
-            "POST" => Method::POST,
-            "DELETE" => Method::DELETE,
-            _ => unreachable!(),
-        };
-        let res = call(&app, m, path, None, &[], None).await;
-        let ok = res.status == StatusCode::NOT_FOUND
-            || (allow_method_not_allowed && res.status == StatusCode::METHOD_NOT_ALLOWED);
-        assert!(
-            ok,
-            "{method} {path} must not be registered as a usable route, got {}",
-            res.status
-        );
-        assert!(
-            !res.status.is_success(),
-            "{method} {path} must not succeed"
+    for (method, path) in cases {
+        let res = call(&app, method.clone(), path, None, &[], None).await;
+        assert_eq!(
+            res.status,
+            StatusCode::NOT_FOUND,
+            "{method} {path} must not be registered"
         );
     }
-}
-
-#[tokio::test]
-async fn web_exchange_rejects_body_secret_and_enforces_one_use() {
-    ensure_migrated().await;
-    let pool = app_pool().await;
-    let mock = Arc::new(MockWorkos::new());
-    let app = build_app(pool, mock.clone(), KEY_K1_JSON);
-
-    let mut jar = CookieJar::new();
-    let authz = authorize_web(&app, &mut jar).await;
-    let state = authz["state"].as_str().unwrap().to_string();
-    let init = jar.get("gp_auth_init").unwrap().to_string();
-
-    let body_secret = call(
-        &app,
-        Method::POST,
-        "/v1/auth/exchange",
-        Some(&mut jar),
-        &[],
-        Some(json!({
-            "client": "web",
-            "code": "x",
-            "state": state,
-            "exchangeSecret": init
-        })),
-    )
-    .await;
-    assert_eq!(body_secret.status, StatusCode::FORBIDDEN, "{}", body_secret.text());
-
-    // Happy path then replay.
-    let mut jar2 = CookieJar::new();
-    let user = unique_workos_id("oneuse");
-    login_web(&app, &mock, &mut jar2, &user).await;
-    // Capture a fresh flow and replay after consume via second authorize.
-    let mut jar3 = CookieJar::new();
-    let authz3 = authorize_web(&app, &mut jar3).await;
-    let state3 = authz3["state"].as_str().unwrap().to_string();
-    let code3 = format!("code_{}", Uuid::new_v4());
-    let refresh = format!("refresh_{user}_b");
-    let session = provider_session(&user, &format!("{user}b@example.test"), "Reuse", &refresh);
-    // Same workos user reuses tenant; still one-use on flow.
-    mock.register_code(&code3, session);
-    let first = exchange_web(&app, &mut jar3, &code3, &state3).await;
-    assert_eq!(first.status, StatusCode::NO_CONTENT, "{}", first.text());
-    let replay = exchange_web(&app, &mut jar3, &code3, &state3).await;
-    assert_eq!(replay.status, StatusCode::GONE);
-    assert_eq!(replay.problem_code().as_deref(), Some("AUTH_FLOW_GONE"));
 }
 
 #[tokio::test]
@@ -149,18 +79,20 @@ async fn native_refresh_logout_and_provider_failure() {
     let me = call(&app, Method::GET, "/v1/me", None, &bearer_headers(&token2), None).await;
     assert_eq!(me.status, StatusCode::UNAUTHORIZED);
 
-    // Provider exchange failure path.
-    mock.inner.lock().unwrap().force_exchange_err = Some("workos down".into());
-    let authz = authorize_native(&app).await;
-    let fail = exchange_native(
+    // Provider failure while verifying a code.
+    mock.inner.lock().unwrap().force_magic_auth_err = Some("workos down".into());
+    let email = format!("{user}@example.test");
+    let sent = send_code_native(&app, &email).await;
+    let fail = verify_code_native(
         &app,
-        "nope",
-        authz["state"].as_str().unwrap(),
-        authz["exchangeSecret"].as_str().unwrap(),
+        sent["state"].as_str().unwrap(),
+        &email,
+        LOGIN_CODE,
+        sent["exchangeSecret"].as_str().unwrap(),
     )
     .await;
     assert!(
-        fail.status.is_server_error() || fail.status == StatusCode::INTERNAL_SERVER_ERROR,
+        fail.status.is_server_error(),
         "provider failure should surface as error, got {}",
         fail.status
     );
@@ -469,20 +401,22 @@ WHERE kind = 'account.purge' AND subject_user_id = $1 AND dedupe_key = $2
     .unwrap();
     assert_eq!(purge_count, 1);
 
-    // Tombstoned user cannot exchange again.
+    // Tombstoned user cannot sign in again.
     let mut jar2 = CookieJar::new();
-    let authz = authorize_web(&app, &mut jar2).await;
-    let code = format!("code_{}", Uuid::new_v4());
+    let email = format!("{user}@example.test");
     let refresh = format!("refresh_tombstone_{user}");
-    mock.register_code(
-        &code,
-        provider_session(&user, &format!("{user}@example.test"), "Gone", &refresh),
+    mock.register_magic_code(
+        &email,
+        LOGIN_CODE,
+        provider_session(&user, &email, "Gone", &refresh),
     );
-    let blocked = exchange_web(
+    let sent = send_code_web(&app, &mut jar2, &email).await;
+    let blocked = verify_code_web(
         &app,
         &mut jar2,
-        &code,
-        authz["state"].as_str().unwrap(),
+        sent["state"].as_str().unwrap(),
+        &email,
+        LOGIN_CODE,
     )
     .await;
     assert_eq!(blocked.status, StatusCode::GONE, "{}", blocked.text());
@@ -499,7 +433,7 @@ async fn readiness_does_not_call_workos() {
     let mock = Arc::new(MockWorkos::new());
     let app = build_app(pool, mock.clone(), KEY_K1_JSON);
     // Poison provider — ready must still succeed without touching it.
-    mock.inner.lock().unwrap().force_exchange_err = Some("should not be called".into());
+    mock.inner.lock().unwrap().force_magic_auth_err = Some("should not be called".into());
     mock.inner.lock().unwrap().force_refresh_err = Some("should not be called".into());
     mock.inner.lock().unwrap().force_verify_err = Some("should not be called".into());
 
@@ -518,36 +452,36 @@ async fn concurrent_workos_user_provisions_single_tenant() {
     let app = Arc::new(build_app(pool.clone(), mock.clone(), KEY_K1_JSON));
 
     let workos_user = unique_workos_id("concurrent");
-    let authz_a = authorize_native(&app).await;
-    let authz_b = authorize_native(&app).await;
+    let email = format!("{workos_user}@example.test");
+    let sent_a = send_code_native(&app, &email).await;
+    let sent_b = send_code_native(&app, &email).await;
 
-    let code_a = format!("code_a_{}", Uuid::new_v4());
-    let code_b = format!("code_b_{}", Uuid::new_v4());
     let session_a = provider_session(
         &workos_user,
-        &format!("{workos_user}@example.test"),
+        &email,
         "Concurrent User",
         &format!("refresh_a_{workos_user}"),
     );
     let session_b = provider_session(
         &workos_user,
-        &format!("{workos_user}@example.test"),
+        &email,
         "Concurrent User",
         &format!("refresh_b_{workos_user}"),
     );
-    mock.register_code(&code_a, session_a);
-    mock.register_code(&code_b, session_b);
+    mock.register_magic_code(&email, "111111", session_a);
+    mock.register_magic_code(&email, "222222", session_b);
 
     let app_a = app.clone();
     let app_b = app.clone();
-    let state_a = authz_a["state"].as_str().unwrap().to_string();
-    let secret_a = authz_a["exchangeSecret"].as_str().unwrap().to_string();
-    let state_b = authz_b["state"].as_str().unwrap().to_string();
-    let secret_b = authz_b["exchangeSecret"].as_str().unwrap().to_string();
+    let (email_a, email_b) = (email.clone(), email.clone());
+    let state_a = sent_a["state"].as_str().unwrap().to_string();
+    let secret_a = sent_a["exchangeSecret"].as_str().unwrap().to_string();
+    let state_b = sent_b["state"].as_str().unwrap().to_string();
+    let secret_b = sent_b["exchangeSecret"].as_str().unwrap().to_string();
 
     let (ra, rb) = tokio::join!(
-        async move { exchange_native(&app_a, &code_a, &state_a, &secret_a).await },
-        async move { exchange_native(&app_b, &code_b, &state_b, &secret_b).await },
+        async move { verify_code_native(&app_a, &state_a, &email_a, "111111", &secret_a).await },
+        async move { verify_code_native(&app_b, &state_b, &email_b, "222222", &secret_b).await },
     );
 
     assert!(
