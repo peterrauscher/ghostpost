@@ -42,9 +42,12 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
+      # Matches backend/rust-toolchain.toml so CI and local see identical
+      # rustc/clippy lints.
+      - name: Install Rust 1.97.1
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy,rustfmt
+          rustup default 1.97.1
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend

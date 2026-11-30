@@ -56,6 +56,9 @@ impl WorkosIdentityProvider for SyntheticProvider {
 
     async fn delete_user(&self, _workos_user_id: &str) -> Result<(), ProviderError> {
         self.delete_calls.fetch_add(1, Ordering::SeqCst);
+        // `fetch_update` is the MSRV-1.88 spelling; newer std renames it to
+        // `try_update`, which the crate's declared MSRV cannot use yet.
+        #[allow(deprecated)]
         if self
             .delete_failures_remaining
             .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
