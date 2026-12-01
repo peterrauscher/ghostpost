@@ -569,18 +569,10 @@ impl AuthService {
         if session.client != AuthClient::Web {
             return Ok(());
         }
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
-        let row = store::lock_session_tx(&mut tx, session.tenant_id, session.session_id)
+        let row = store::find_session_by_id(&self.pool, session.tenant_id, session.session_id)
             .await
             .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?
             .ok_or_else(|| AuthProblem::unauthorized("invalid session"))?;
-        tx.commit()
-            .await
-            .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
         let Some(csrf_hash) = row.csrf_hash.as_ref() else {
             return Err(AuthProblem::forbidden("missing CSRF state"));
         };

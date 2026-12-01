@@ -322,6 +322,25 @@ WHERE token_hash = $1
     .await
 }
 
+pub async fn find_session_by_id(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    session_id: Uuid,
+) -> Result<Option<AuthSessionRow>, sqlx::Error> {
+    sqlx::query_as::<_, AuthSessionRow>(
+        r#"
+SELECT tenant_id, id, user_id, token_hash, key_id, client, csrf_hash, csrf_rotated_at,
+       workos_session_id, expires_at, revoked_at, created_at, updated_at
+FROM auth_sessions
+WHERE tenant_id = $1 AND id = $2
+"#,
+    )
+    .bind(tenant_id)
+    .bind(session_id)
+    .fetch_optional(pool)
+    .await
+}
+
 pub async fn lock_session_tx(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: Uuid,
