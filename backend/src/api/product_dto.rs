@@ -148,7 +148,7 @@ pub struct ReviewFilters {
 pub struct ReviewListResponse {
     pub posts: Vec<FlaggedPostResponse>,
     pub filters: ReviewFilters,
-    pub next_cursor: Option<Uuid>,
+    pub next_cursor: Option<String>,
     pub has_more: bool,
 }
 

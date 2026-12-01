@@ -112,13 +112,22 @@ WHERE f.tenant_id = $1 AND f.id = $2 AND f.hidden_at IS NULL
         .await
 }
 
+/// Position in the review list order: risk rank, then `created_at DESC`,
+/// then `id ASC`.
+#[derive(Debug, Clone, Copy)]
+pub struct FlagCursor {
+    pub risk_rank: i16,
+    pub created_at: DateTime<Utc>,
+    pub id: Uuid,
+}
+
 pub async fn list_flags(
     pool: &PgPool,
     tenant_id: Uuid,
     scan_id: Uuid,
     risk: Option<&str>,
     status: &str,
-    cursor: Option<Uuid>,
+    cursor: Option<FlagCursor>,
     limit: i64,
 ) -> Result<Vec<FlagListRow>, sqlx::Error> {
     let sql = format!(
@@ -129,12 +138,16 @@ WHERE f.tenant_id = $1
   AND c.purged_at IS NULL
   AND ($3::text IS NULL OR f.risk_level = $3)
   AND f.review_status = $4
-  AND ($5::uuid IS NULL OR f.id > $5)
+  AND ($5::smallint IS NULL
+       OR (CASE f.risk_level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END) > $5
+       OR ((CASE f.risk_level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END) = $5
+           AND (f.created_at < $6
+                OR (f.created_at = $6 AND f.id > $7))))
 ORDER BY
   CASE f.risk_level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
   f.created_at DESC,
   f.id ASC
-LIMIT $6
+LIMIT $8
 "
     );
     sqlx::query_as::<_, FlagListRow>(&sql)
@@ -142,7 +155,9 @@ LIMIT $6
         .bind(scan_id)
         .bind(risk)
         .bind(status)
-        .bind(cursor)
+        .bind(cursor.map(|c| c.risk_rank))
+        .bind(cursor.map(|c| c.created_at))
+        .bind(cursor.map(|c| c.id))
         .bind(limit)
         .fetch_all(pool)
         .await
