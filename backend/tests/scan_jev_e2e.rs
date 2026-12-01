@@ -2,14 +2,16 @@
 //! worker and real `JevHttp` client against a local mock of TypeSafe's
 //! `POST /v1/systemone` that answers every question type the classifier asks.
 //! Each scenario writes `target/e2e-artifacts/scan_jev_<scenario>.json`.
+mod common;
+
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
+use common::fixtures;
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
 use ghostpost_backend::jobs::scan_posts;
-use ghostpost_backend::repository::{onboarding, scans, users, work_items};
 use ghostpost_backend::scan::llm::jev::{JevHttp, JevScanProvider};
 use parking_lot::Mutex;
 use scan_jev::JevLimits;
@@ -173,11 +175,11 @@ struct Outcome {
 
 async fn run_scenario(overloaded: bool) -> Outcome {
     let pool = migrated_pool().await;
-    let tenant = users::create_tenant(&pool).await.unwrap();
-    let user = users::create_user(&pool, tenant.id, None, Some("jev@example.com"), Some("J"))
+    let tenant = fixtures::create_tenant(&pool).await.unwrap();
+    let user = fixtures::create_user(&pool, tenant.id, None, Some("jev@example.com"), Some("J"))
         .await
         .unwrap();
-    onboarding::upsert(
+    fixtures::upsert(
         &pool,
         tenant.id,
         user.id,
@@ -209,8 +211,10 @@ async fn run_scenario(overloaded: bool) -> Outcome {
         sqlx::query("INSERT INTO archive_import_content_items(tenant_id,import_id,content_item_id) VALUES($1,$2,$3)")
             .bind(tenant.id).bind(import_id).bind(id).execute(&pool).await.unwrap();
     }
-    let scan = scans::create_scan(&pool, tenant.id, user.id).await.unwrap();
-    let work = work_items::enqueue(
+    let scan = fixtures::create_scan(&pool, tenant.id, user.id)
+        .await
+        .unwrap();
+    let work = fixtures::enqueue(
         &pool,
         tenant.id,
         Some(user.id),

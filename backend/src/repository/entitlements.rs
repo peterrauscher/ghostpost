@@ -51,46 +51,6 @@ fn map_grant(
     }
 }
 
-/// Storage-only free_beta grant helper for tests and later plans. No HTTP.
-pub async fn grant_free_beta(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    user_id: Uuid,
-) -> Result<EntitlementGrant, sqlx::Error> {
-    if let Some(existing) = get_active_grant(pool, tenant_id, user_id, "free_beta").await? {
-        return Ok(existing);
-    }
-    let row = sqlx::query!(
-        r#"
-INSERT INTO entitlement_grants (
-  tenant_id, user_id, product_key, grant_source, review_access, rescan_limit, platform_limit
-)
-VALUES ($1, $2, 'free_beta', 'test', true, NULL, 2)
-RETURNING tenant_id, id, user_id, product_key, grant_source, review_access, rescan_limit,
-          platform_limit, scan_scope_id, valid_from, valid_until, revoked_at, created_at
-"#,
-        tenant_id,
-        user_id,
-    )
-    .fetch_one(pool)
-    .await?;
-    Ok(map_grant(
-        row.tenant_id,
-        row.id,
-        row.user_id,
-        row.product_key,
-        row.grant_source,
-        row.review_access,
-        row.rescan_limit,
-        row.platform_limit,
-        row.scan_scope_id,
-        row.valid_from,
-        row.valid_until,
-        row.revoked_at,
-        row.created_at,
-    ))
-}
-
 /// Signup hook: promotion-sourced free_beta (idempotent).
 pub async fn grant_free_beta_promotion_tx(
     tx: &mut Transaction<'_, Postgres>,

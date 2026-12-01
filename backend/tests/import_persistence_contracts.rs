@@ -1,3 +1,6 @@
+mod common;
+
+use common::fixtures;
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
 use ghostpost_backend::r#import::commit::commit_staged;
@@ -7,7 +10,6 @@ use ghostpost_backend::r#import::{
     ArchivePlatform, Authorship, ContentState, FormatConfidence, FormatFamily,
     NormalizedArchiveRecord, RecordProvenance, RecordType, RelationConfidence, TextFormat,
 };
-use ghostpost_backend::repository::{archive_imports, users};
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -46,13 +48,13 @@ async fn migrated_pool() -> PgPool {
 }
 
 async fn tenant_user_import(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
-    let tenant = users::create_tenant(pool)
+    let tenant = fixtures::create_tenant(pool)
         .await
         .expect("create test tenant");
-    let user = users::create_user(pool, tenant.id, None, None, Some("Synthetic Archive User"))
+    let user = fixtures::create_user(pool, tenant.id, None, None, Some("Synthetic Archive User"))
         .await
         .expect("create test user");
-    let import = archive_imports::create_import(pool, tenant.id, user.id, "reddit")
+    let import = fixtures::create_import(pool, tenant.id, user.id, "reddit")
         .await
         .expect("create test import");
     (tenant.id, user.id, import.id)
@@ -166,7 +168,7 @@ async fn staging_spills_only_after_the_memory_budget_and_enforces_import_scope()
     assert_eq!(spilled.0, "spill");
     assert_eq!(spilled.1, b"bounded spill payload");
 
-    let other_tenant = users::create_tenant(&pool).await.unwrap();
+    let other_tenant = fixtures::create_tenant(&pool).await.unwrap();
     let cross_tenant_rows: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint FROM import_index_entries WHERE tenant_id=$1 AND import_id=$2",
     )
@@ -418,7 +420,7 @@ async fn archive_metadata_has_no_durable_raw_digest_or_etag_column() {
 async fn archive_fingerprint_dedupes_within_tenant_platform_but_not_across_tenants() {
     let pool = migrated_pool().await;
     let (tenant_a, user_a, import_a) = tenant_user_import(&pool).await;
-    let second_a = archive_imports::create_import(&pool, tenant_a, user_a, "reddit")
+    let second_a = fixtures::create_import(&pool, tenant_a, user_a, "reddit")
         .await
         .unwrap();
     let (tenant_b, _user_b, import_b) = tenant_user_import(&pool).await;

@@ -1,13 +1,13 @@
 mod common;
 
 use common::blob::{BlobCall, InMemoryBlobStore};
+use common::fixtures;
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
 use ghostpost_backend::import::ImportErrorCode;
 use ghostpost_backend::jobs::archive_import::{
     normalize, purge_one, reject_if_deterministic, sweep_due,
 };
-use ghostpost_backend::repository::{archive_imports, users, work_items};
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -104,8 +104,8 @@ async fn pinned_import(
     etag: &str,
     status: &str,
 ) -> (Uuid, Uuid, Uuid) {
-    let tenant = users::create_tenant(pool).await.expect("tenant");
-    let user = users::create_user(
+    let tenant = fixtures::create_tenant(pool).await.expect("tenant");
+    let user = fixtures::create_user(
         pool,
         tenant.id,
         None,
@@ -114,7 +114,7 @@ async fn pinned_import(
     )
     .await
     .expect("user");
-    let import = archive_imports::create_import(pool, tenant.id, user.id, platform)
+    let import = fixtures::create_import(pool, tenant.id, user.id, platform)
         .await
         .expect("archive import");
     sqlx::query(
@@ -151,7 +151,7 @@ async fn running_normalize_item(
     .fetch_one(pool)
     .await
     .expect("running normalization item");
-    work_items::get(pool, tenant_id, id)
+    fixtures::get(pool, tenant_id, id)
         .await
         .expect("load work item")
         .expect("work item exists")

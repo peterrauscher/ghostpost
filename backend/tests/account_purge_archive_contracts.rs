@@ -1,12 +1,14 @@
+mod common;
+
 use async_trait::async_trait;
+use common::blob::DeterministicBlobStore;
+use common::fixtures;
 use ghostpost_backend::auth::purge::handle_account_purge;
 use ghostpost_backend::auth::{
     ProviderAuthSession, ProviderError, VerifiedWebhookEvent, WorkosIdentityProvider,
 };
-use ghostpost_backend::blob::DeterministicBlobStore;
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
-use ghostpost_backend::repository::{archive_imports, users};
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -118,10 +120,10 @@ async fn migrated_pool() -> PgPool {
 #[ignore = "requires migrated local Postgres"]
 async fn account_purge_removes_every_archive_row_and_personal_field() {
     let pool = migrated_pool().await;
-    let tenant = users::create_tenant(&pool).await.expect("tenant");
+    let tenant = fixtures::create_tenant(&pool).await.expect("tenant");
     let workos_id = format!("workos_synthetic_archive_purge_{}", Uuid::new_v4());
     let email = format!("{workos_id}@example.invalid");
-    let user = users::create_user(
+    let user = fixtures::create_user(
         &pool,
         tenant.id,
         Some(&workos_id),
@@ -130,7 +132,7 @@ async fn account_purge_removes_every_archive_row_and_personal_field() {
     )
     .await
     .expect("user");
-    let import = archive_imports::create_import(&pool, tenant.id, user.id, "reddit")
+    let import = fixtures::create_import(&pool, tenant.id, user.id, "reddit")
         .await
         .expect("import");
     sqlx::query(
@@ -159,7 +161,7 @@ async fn account_purge_removes_every_archive_row_and_personal_field() {
     .execute(&pool)
     .await
     .expect("scan/archive link");
-    let peer = users::create_user(&pool, tenant.id, None, None, Some("Peer archive owner"))
+    let peer = fixtures::create_user(&pool, tenant.id, None, None, Some("Peer archive owner"))
         .await
         .expect("peer");
     let peer_scan_id: Uuid =
@@ -169,7 +171,7 @@ async fn account_purge_removes_every_archive_row_and_personal_field() {
             .fetch_one(&pool)
             .await
             .expect("peer scan");
-    let item = archive_imports::insert_content_item(
+    let item = fixtures::insert_content_item(
         &pool,
         tenant.id,
         user.id,
@@ -304,9 +306,9 @@ async fn account_purge_removes_every_archive_row_and_personal_field() {
 async fn account_purge_checkpoints_local_deletion_before_provider_failure_and_resumes_without_recreating_personal_data(
 ) {
     let pool = migrated_pool().await;
-    let tenant = users::create_tenant(&pool).await.expect("tenant");
+    let tenant = fixtures::create_tenant(&pool).await.expect("tenant");
     let workos_id = format!("workos_synthetic_archive_retry_{}", Uuid::new_v4());
-    let user = users::create_user(
+    let user = fixtures::create_user(
         &pool,
         tenant.id,
         Some(&workos_id),
@@ -315,7 +317,7 @@ async fn account_purge_checkpoints_local_deletion_before_provider_failure_and_re
     )
     .await
     .expect("user");
-    let import = archive_imports::create_import(&pool, tenant.id, user.id, "x")
+    let import = fixtures::create_import(&pool, tenant.id, user.id, "x")
         .await
         .expect("import");
     sqlx::query(
@@ -327,7 +329,7 @@ async fn account_purge_checkpoints_local_deletion_before_provider_failure_and_re
     .execute(&pool)
     .await
     .expect("pin raw archive");
-    let item = archive_imports::insert_content_item(
+    let item = fixtures::insert_content_item(
         &pool,
         tenant.id,
         user.id,

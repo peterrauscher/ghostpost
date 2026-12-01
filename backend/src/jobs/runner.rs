@@ -488,11 +488,89 @@ mod tests {
     use super::*;
     use crate::config::LogFormat;
     use crate::db::migrate;
-    use crate::repository::{users, work_items};
+    use async_trait::async_trait;
+    use bytes::Bytes;
+    use chrono::{DateTime, Utc};
     use serde_json::json;
     use sqlx::postgres::PgPoolOptions;
+    use std::ops::Range;
     use std::time::Duration;
     use tokio_util::sync::CancellationToken;
+    use uuid::Uuid;
+
+    struct UnavailableBlobStore;
+
+    #[async_trait]
+    impl crate::blob::BlobStore for UnavailableBlobStore {
+        async fn presign_put_archive(
+            &self,
+            _: &str,
+            _: u64,
+            _: &str,
+            _: Duration,
+        ) -> Result<crate::blob::PresignedPut, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::Config(
+                "archive blob store not configured".into(),
+            ))
+        }
+        async fn head_object(
+            &self,
+            _: &str,
+        ) -> Result<crate::blob::ObjectHead, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::NotFound)
+        }
+        async fn head_object_if_match(
+            &self,
+            _: &str,
+            _: &str,
+        ) -> Result<crate::blob::ObjectHead, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::NotFound)
+        }
+        async fn get_range(
+            &self,
+            _: &str,
+            _: &str,
+            _: Range<u64>,
+        ) -> Result<Bytes, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::NotFound)
+        }
+        async fn delete_object(&self, _: &str) -> Result<(), crate::blob::BlobError> {
+            Err(crate::blob::BlobError::NotFound)
+        }
+        async fn record_deletion_marker(
+            &self,
+            _: &crate::blob::AccountDeletionMarker,
+        ) -> Result<crate::blob::DeletionLedgerReceipt, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::Config(
+                "deletion ledger unavailable".into(),
+            ))
+        }
+        async fn record_provider_complete(
+            &self,
+            _: &crate::blob::AccountDeletionMarker,
+            _: &crate::blob::ProviderDeletionReceipt,
+        ) -> Result<(), crate::blob::BlobError> {
+            Err(crate::blob::BlobError::Config(
+                "deletion ledger unavailable".into(),
+            ))
+        }
+        async fn list_deletion_markers(
+            &self,
+            _: DateTime<Utc>,
+        ) -> Result<Vec<crate::blob::AccountDeletionMarker>, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::Config(
+                "deletion ledger unavailable".into(),
+            ))
+        }
+        async fn provider_complete(
+            &self,
+            _: &crate::blob::AccountDeletionMarker,
+        ) -> Result<bool, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::Config(
+                "deletion ledger unavailable".into(),
+            ))
+        }
+    }
 
     fn test_env() {
         let _ = dotenvy::from_filename(".env");
@@ -615,6 +693,84 @@ mod tests {
         }
     }
 
+    struct TenantRow {
+        id: Uuid,
+    }
+
+    struct UserRow {
+        id: Uuid,
+    }
+
+    async fn create_tenant(pool: &PgPool) -> Result<TenantRow, sqlx::Error> {
+        let row = sqlx::query!(
+            r#"
+INSERT INTO tenants DEFAULT VALUES
+RETURNING id, created_at
+"#
+        )
+        .fetch_one(pool)
+        .await?;
+        Ok(TenantRow { id: row.id })
+    }
+
+    async fn create_user(
+        pool: &PgPool,
+        tenant_id: Uuid,
+        workos_user_id: Option<&str>,
+        email: Option<&str>,
+        display_name: Option<&str>,
+    ) -> Result<UserRow, sqlx::Error> {
+        let row = sqlx::query!(
+            r#"
+INSERT INTO users (tenant_id, workos_user_id, email, display_name)
+VALUES ($1, $2, $3, $4)
+RETURNING tenant_id, id, workos_user_id, email, display_name, created_at, updated_at
+"#,
+            tenant_id,
+            workos_user_id,
+            email,
+            display_name,
+        )
+        .fetch_one(pool)
+        .await?;
+        Ok(UserRow { id: row.id })
+    }
+
+    struct WorkItemRow {
+        id: Uuid,
+    }
+
+    async fn enqueue(
+        pool: &PgPool,
+        tenant_id: Uuid,
+        subject_user_id: Option<Uuid>,
+        kind: &str,
+        payload: serde_json::Value,
+        dedupe_key: Option<&str>,
+        priority: i32,
+        max_attempts: i32,
+    ) -> Result<WorkItemRow, sqlx::Error> {
+        let id: Uuid = sqlx::query_scalar(
+            r#"
+INSERT INTO work_items (
+  tenant_id, subject_user_id, kind, payload, dedupe_key, priority, max_attempts
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id
+"#,
+        )
+        .bind(tenant_id)
+        .bind(subject_user_id)
+        .bind(kind)
+        .bind(payload)
+        .bind(dedupe_key)
+        .bind(priority)
+        .bind(max_attempts)
+        .fetch_one(pool)
+        .await?;
+        Ok(WorkItemRow { id })
+    }
+
     /// Lost-lease on commit must not abort the claim loop or abandon heartbeat join.
     #[tokio::test]
     #[ignore]
@@ -635,8 +791,8 @@ WHERE status IN ('pending', 'running')
         .await
         .expect("drain");
 
-        let tenant = users::create_tenant(&pool).await.expect("tenant");
-        let user = users::create_user(
+        let tenant = create_tenant(&pool).await.expect("tenant");
+        let user = create_user(
             &pool,
             tenant.id,
             None,
@@ -656,13 +812,13 @@ WHERE status IN ('pending', 'running')
                 worker_pool,
                 worker_config("worker-lost-lease"),
                 auth,
-                Arc::new(crate::blob::UnavailableBlobStore),
+                Arc::new(UnavailableBlobStore),
                 worker_token,
             )
             .await
         });
 
-        let hang_item = work_items::enqueue(
+        let hang_item = enqueue(
             &pool,
             tenant.id,
             Some(user.id),
@@ -707,7 +863,7 @@ WHERE tenant_id = $1 AND id = $2
         .await
         .expect("steal");
 
-        let follow_up = work_items::enqueue(
+        let follow_up = enqueue(
             &pool,
             tenant.id,
             Some(user.id),

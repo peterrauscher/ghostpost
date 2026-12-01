@@ -1,6 +1,9 @@
+mod common;
+
 use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{Duration, Utc};
+use common::fixtures;
 use ghostpost_backend::auth::{
     ProviderAuthSession, ProviderError, VerifiedWebhookEvent, WorkosIdentityProvider,
 };
@@ -11,7 +14,6 @@ use ghostpost_backend::blob::{
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
 use ghostpost_backend::deletion::replay;
-use ghostpost_backend::repository::users;
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
 use sqlx::postgres::PgPoolOptions;
@@ -148,9 +150,9 @@ async fn guarded_replay_is_idempotent_and_removes_restored_user() {
         .connect(&std::env::var("DATABASE_URL_APP").unwrap())
         .await
         .unwrap();
-    let tenant = users::create_tenant(&app).await.unwrap();
+    let tenant = fixtures::create_tenant(&app).await.unwrap();
     let workos_id = format!("workos_restore_{}", uuid::Uuid::new_v4());
-    let user = users::create_user(&app, tenant.id, Some(&workos_id), None, None)
+    let user = fixtures::create_user(&app, tenant.id, Some(&workos_id), None, None)
         .await
         .unwrap();
     let token = "restore-contract-token";

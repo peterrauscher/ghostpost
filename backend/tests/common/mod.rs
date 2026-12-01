@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod blob;
+pub mod fixtures;
 
 use async_trait::async_trait;
 use axum::body::Body;
@@ -312,11 +313,14 @@ pub fn build_app_with_config(
     config: AuthConfig,
 ) -> Router {
     let auth = Arc::new(AuthService::new(pool.clone(), config, provider));
-    router::build(AppState {
-        pool,
-        restore_replay_pending: false,
-        auth,
-    })
+    router::build_with_blob_store(
+        AppState {
+            pool,
+            restore_replay_pending: false,
+            auth,
+        },
+        Arc::new(blob::DeterministicBlobStore),
+    )
 }
 
 #[derive(Clone, Default)]

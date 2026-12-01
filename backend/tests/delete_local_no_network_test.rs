@@ -2,6 +2,7 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
+use common::fixtures;
 use common::*;
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -121,7 +122,7 @@ WHERE tenant_id=$1 AND kind='purge_content' AND dedupe_key=$2::text
     assert_eq!(work, 1);
 
     // Run purge worker — still no network.
-    let item = ghostpost_backend::repository::work_items::get(
+    let item = fixtures::get(
         &pool,
         tenant_id,
         sqlx::query_scalar(

@@ -19,45 +19,6 @@ pub struct Scan {
     pub finished_at: Option<DateTime<Utc>>,
 }
 
-pub async fn create_scan(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    user_id: Uuid,
-) -> Result<Scan, sqlx::Error> {
-    sqlx::query_as::<_, Scan>(
-        r#"
-INSERT INTO scans (tenant_id, user_id)
-VALUES ($1, $2)
-RETURNING tenant_id, id, user_id, status, phase, progress, cancel_requested_at,
-          lease_owner, lease_expires_at, error_code, created_at, updated_at, finished_at
-"#,
-    )
-    .bind(tenant_id)
-    .bind(user_id)
-    .fetch_one(pool)
-    .await
-}
-
-pub async fn request_cancel(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    scan_id: Uuid,
-) -> Result<u64, sqlx::Error> {
-    let result = sqlx::query(
-        r#"
-UPDATE scans
-SET cancel_requested_at = COALESCE(cancel_requested_at, now()),
-    updated_at = now()
-WHERE tenant_id = $1 AND id = $2
-"#,
-    )
-    .bind(tenant_id)
-    .bind(scan_id)
-    .execute(pool)
-    .await?;
-    Ok(result.rows_affected())
-}
-
 pub async fn record_model_attempt_fenced(
     pool: &PgPool,
     tenant_id: Uuid,

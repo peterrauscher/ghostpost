@@ -1,8 +1,10 @@
 //! Scan worker e2e with stub provider (requires DATABASE_URL).
+mod common;
+
+use common::fixtures;
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
 use ghostpost_backend::jobs::scan_posts;
-use ghostpost_backend::repository::{onboarding, scans, users, work_items};
 use ghostpost_backend::scan::llm::stub::StubDeterministicProvider;
 use ghostpost_backend::scan::llm::ScanLlmProvider;
 use serde_json::json;
@@ -62,12 +64,12 @@ async fn scan_worker_stub_e2e() {
     ensure_migrated().await;
     let pool = app_pool().await;
 
-    let tenant = users::create_tenant(&pool).await.expect("tenant");
-    let user = users::create_user(&pool, tenant.id, None, Some("scan@example.com"), Some("S"))
+    let tenant = fixtures::create_tenant(&pool).await.expect("tenant");
+    let user = fixtures::create_user(&pool, tenant.id, None, Some("scan@example.com"), Some("S"))
         .await
         .expect("user");
 
-    onboarding::upsert(
+    fixtures::upsert(
         &pool,
         tenant.id,
         user.id,
@@ -120,11 +122,11 @@ RETURNING id
     .await
     .expect("link");
 
-    let scan = scans::create_scan(&pool, tenant.id, user.id)
+    let scan = fixtures::create_scan(&pool, tenant.id, user.id)
         .await
         .expect("scan");
 
-    let work = work_items::enqueue(
+    let work = fixtures::enqueue(
         &pool,
         tenant.id,
         Some(user.id),

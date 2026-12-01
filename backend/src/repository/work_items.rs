@@ -1,6 +1,5 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value as JsonValue;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -24,101 +23,4 @@ pub struct WorkItem {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub finished_at: Option<DateTime<Utc>>,
-}
-
-macro_rules! map_work_item {
-    ($row:expr) => {{
-        let row = $row;
-        WorkItem {
-            tenant_id: row.tenant_id,
-            subject_user_id: row.subject_user_id,
-            id: row.id,
-            kind: row.kind,
-            payload: row.payload,
-            dedupe_key: row.dedupe_key,
-            status: row.status,
-            priority: row.priority,
-            run_after: row.run_after,
-            attempt_count: row.attempt_count,
-            max_attempts: row.max_attempts,
-            lease_owner: row.lease_owner,
-            lease_expires_at: row.lease_expires_at,
-            heartbeat_at: row.heartbeat_at,
-            cancel_requested_at: row.cancel_requested_at,
-            last_error: row.last_error,
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-            finished_at: row.finished_at,
-        }
-    }};
-}
-
-pub async fn enqueue(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    subject_user_id: Option<Uuid>,
-    kind: &str,
-    payload: JsonValue,
-    dedupe_key: Option<&str>,
-    priority: i32,
-    max_attempts: i32,
-) -> Result<WorkItem, sqlx::Error> {
-    let row = sqlx::query!(
-        r#"
-INSERT INTO work_items (
-  tenant_id, subject_user_id, kind, payload, dedupe_key, priority, max_attempts
-)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING tenant_id, subject_user_id, id, kind, payload, dedupe_key, status, priority,
-          run_after, attempt_count, max_attempts, lease_owner, lease_expires_at, heartbeat_at,
-          cancel_requested_at, last_error, created_at, updated_at, finished_at
-"#,
-        tenant_id,
-        subject_user_id,
-        kind,
-        payload,
-        dedupe_key,
-        priority,
-        max_attempts,
-    )
-    .fetch_one(pool)
-    .await?;
-    Ok(map_work_item!(row))
-}
-
-pub async fn get(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    id: Uuid,
-) -> Result<Option<WorkItem>, sqlx::Error> {
-    let row = sqlx::query!(
-        r#"
-SELECT tenant_id, subject_user_id, id, kind, payload, dedupe_key, status, priority,
-       run_after, attempt_count, max_attempts, lease_owner, lease_expires_at, heartbeat_at,
-       cancel_requested_at, last_error, created_at, updated_at, finished_at
-FROM work_items
-WHERE tenant_id = $1 AND id = $2
-"#,
-        tenant_id,
-        id,
-    )
-    .fetch_optional(pool)
-    .await?;
-    Ok(row.map(|row| map_work_item!(row)))
-}
-
-pub async fn request_cancel(pool: &PgPool, tenant_id: Uuid, id: Uuid) -> Result<u64, sqlx::Error> {
-    let result = sqlx::query!(
-        r#"
-UPDATE work_items
-SET cancel_requested_at = COALESCE(cancel_requested_at, now()),
-    updated_at = now()
-WHERE tenant_id = $1 AND id = $2
-"#,
-        tenant_id,
-        id,
-    )
-    .execute(pool)
-    .await?;
-    Ok(result.rows_affected())
 }

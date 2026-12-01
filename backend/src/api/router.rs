@@ -1,7 +1,7 @@
 use crate::api::{archive_imports, flags, health, profile, scans};
 use crate::auth::routes as auth_routes;
 use crate::auth::AuthService;
-use crate::blob::{BlobStore, DeterministicBlobStore};
+use crate::blob::BlobStore;
 use axum::http::{HeaderName, HeaderValue, Method};
 use axum::routing::{get, post};
 use axum::Router;
@@ -15,10 +15,6 @@ pub struct AppState {
     pub pool: PgPool,
     pub restore_replay_pending: bool,
     pub auth: Arc<AuthService>,
-}
-
-pub fn build(state: AppState) -> Router {
-    build_with_blob_store(state, Arc::new(DeterministicBlobStore))
 }
 
 pub fn build_with_blob_store(state: AppState, blob_store: Arc<dyn BlobStore>) -> Router {

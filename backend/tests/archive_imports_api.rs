@@ -2,6 +2,7 @@ mod common;
 
 use axum::http::{Method, StatusCode};
 use common::blob::{reserved_key, BlobCall, InMemoryBlobStore};
+use common::fixtures;
 use common::*;
 use ghostpost_backend::r#import::limits::MAX_ARCHIVE_BYTES;
 use serde_json::{json, Value};
@@ -313,15 +314,10 @@ async fn list_get_and_delete_are_tenant_scoped_sanitized_and_preserve_shared_con
         .fetch_one(&pool)
         .await
         .unwrap();
-    let second_import = ghostpost_backend::repository::archive_imports::create_import(
-        &pool,
-        tenant_id,
-        owner_user_id,
-        "x",
-    )
-    .await
-    .expect("second import sharing canonical content");
-    let shared_item = ghostpost_backend::repository::archive_imports::insert_content_item(
+    let second_import = fixtures::create_import(&pool, tenant_id, owner_user_id, "x")
+        .await
+        .expect("second import sharing canonical content");
+    let shared_item = fixtures::insert_content_item(
         &pool,
         tenant_id,
         owner_user_id,

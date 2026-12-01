@@ -10,6 +10,7 @@ mod common;
 use async_trait::async_trait;
 use bytes::Bytes;
 use common::blob::InMemoryBlobStore;
+use common::fixtures;
 use ghostpost_backend::blob::{BlobError, BlobStore, ObjectHead, PresignedPut};
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
@@ -18,7 +19,6 @@ use ghostpost_backend::jobs::archive_import::{
 };
 use ghostpost_backend::jobs::queue;
 use ghostpost_backend::repository::work_items::WorkItem;
-use ghostpost_backend::repository::{archive_imports, users, work_items};
 use hmac::{Hmac, Mac};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -82,8 +82,8 @@ fn reddit_zip(rows: &[(&str, &str)]) -> Vec<u8> {
 }
 
 async fn new_user(pool: &PgPool) -> (Uuid, Uuid) {
-    let tenant = users::create_tenant(pool).await.expect("tenant");
-    let user = users::create_user(pool, tenant.id, None, None, Some("Synthetic Pipeline User"))
+    let tenant = fixtures::create_tenant(pool).await.expect("tenant");
+    let user = fixtures::create_user(pool, tenant.id, None, None, Some("Synthetic Pipeline User"))
         .await
         .expect("user");
     (tenant.id, user.id)
@@ -99,7 +99,7 @@ async fn queued_import(
     etag: &str,
     lease_owner: &str,
 ) -> (Uuid, String, WorkItem) {
-    let import = archive_imports::create_import(pool, tenant_id, user_id, platform)
+    let import = fixtures::create_import(pool, tenant_id, user_id, platform)
         .await
         .expect("import");
     let key = format!("archive-imports/{}/source.zip", import.id);
@@ -109,7 +109,7 @@ async fn queued_import(
     let id: Uuid = sqlx::query_scalar("INSERT INTO work_items(tenant_id,subject_user_id,kind,payload,status,attempt_count,lease_owner,lease_expires_at,heartbeat_at) VALUES($1,$2,'import.normalize',$3,'running',1,$4,now()+interval '30 minutes',now()) RETURNING id")
         .bind(tenant_id).bind(user_id).bind(json!({"import_id": import.id, "key": key, "etag": etag})).bind(lease_owner)
         .fetch_one(pool).await.expect("running job");
-    let item = work_items::get(pool, tenant_id, id).await.unwrap().unwrap();
+    let item = fixtures::get(pool, tenant_id, id).await.unwrap().unwrap();
     (import.id, key, item)
 }
 
