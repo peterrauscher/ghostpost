@@ -54,25 +54,6 @@ export function NavHeader({
   );
 }
 
-export function StepProgress({
-  current,
-  total = 4,
-}: {
-  current: number;
-  total?: number;
-}) {
-  return (
-    <View style={styles.step}>
-      <AppText variant="captionBold" color={colors.accent}>
-        {current}
-      </AppText>
-      <AppText variant="caption" color={colors.accent} weight="400">
-        /{total}
-      </AppText>
-    </View>
-  );
-}
-
 export function CarouselDots({
   count,
   index,
@@ -109,10 +90,6 @@ const styles = StyleSheet.create({
   },
   title: {
     flex: 1,
-  },
-  step: {
-    flexDirection: 'row',
-    alignItems: 'center',
   },
   dots: {
     flexDirection: 'row',

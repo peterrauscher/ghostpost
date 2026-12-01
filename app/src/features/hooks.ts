@@ -49,16 +49,6 @@ export function usePostQuery(id: string) {
   });
 }
 
-export function useProfileQuery() {
-  const i = useIdentity();
-
-  return useQuery({
-    queryKey: identityKeys.profile(i.generation, i.userId),
-    queryFn: () => api.getProfile(),
-    enabled: i.enabled,
-  });
-}
-
 export function useOnboardingQuery() {
   const i = useIdentity();
 

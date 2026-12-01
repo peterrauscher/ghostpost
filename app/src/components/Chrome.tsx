@@ -1,10 +1,7 @@
 import {
   Archive,
   Check,
-  CircleCheck,
-  Flag,
   House,
-  Search,
   SquarePlus,
   Trash2,
   UserRound,
@@ -115,47 +112,6 @@ export function ActionRow({
   );
 }
 
-type HelpProps = {
-  title: string;
-  description: string;
-  icon: 'search' | 'flag' | 'trash' | 'check';
-};
-
-const helpIcons = {
-  search: Search,
-  flag: Flag,
-  trash: Trash2,
-  check: CircleCheck,
-} as const;
-
-export function HelpStepRow({ title, description, icon }: HelpProps) {
-  const Icon = helpIcons[icon];
-
-  return (
-    <SurfaceCard elevated={false} style={styles.help}>
-      <View style={styles.helpIcon}>
-        <Icon size={22} color={colors.accent} />
-      </View>
-      <View style={styles.helpCopy}>
-        <AppText
-          variant="bodyRegular"
-          color={colors.fg}
-          weight="700"
-          style={{ fontSize: 14 }}>
-          {title}
-        </AppText>
-        <AppText
-          variant="caption"
-          color={colors.muted}
-          weight="400"
-          style={{ lineHeight: 17 }}>
-          {description}
-        </AppText>
-      </View>
-    </SurfaceCard>
-  );
-}
-
 const styles = StyleSheet.create({
   tabBar: {
     height: 64,
@@ -193,24 +149,5 @@ const styles = StyleSheet.create({
   actionCopy: {
     gap: 2,
     flex: 1,
-  },
-  help: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    minHeight: 64,
-  },
-  helpIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: colors.accentSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  helpCopy: {
-    flex: 1,
-    gap: 2,
   },
 });

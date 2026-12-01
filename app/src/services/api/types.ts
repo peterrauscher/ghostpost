@@ -127,7 +127,6 @@ export interface GhostpostApi {
     id: string,
     idempotencyKey: string,
   ): Promise<ArchiveImport>;
-  getArchiveImport(id: string): Promise<ArchiveImport>;
   createScan(
     archiveImportIds: string[],
     idempotencyKey: string,

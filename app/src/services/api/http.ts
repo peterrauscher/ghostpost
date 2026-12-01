@@ -79,8 +79,6 @@ export const httpApi: GhostpostApi = {
       `/v1/archive-imports/${encodeURIComponent(id)}/complete`,
       { method: 'POST', idempotencyKey },
     ),
-  getArchiveImport: (id) =>
-    apiRequest<ArchiveImport>(`/v1/archive-imports/${encodeURIComponent(id)}`),
   createScan: (archiveImportIds, idempotencyKey) =>
     apiRequest<ScanStatus>('/v1/scans', {
       method: 'POST',
