@@ -69,17 +69,11 @@ impl ScanLlmProvider for StubDeterministicProvider {
                     .filter_map(|c| c.as_str())
                     .find(|c| *c != "other")
                     .unwrap_or("negativity");
-                let (code, category) = match cat {
-                    "inappropriate_language" => ("targeted_insult", "inappropriate_language"),
-                    "hate" => ("hateful_or_dehumanizing_content", "hate"),
-                    "underage_drinking" => ("underage_drinking_evidence", "underage_drinking"),
-                    "drug_use" => ("risky_drug_use", "drug_use"),
-                    "drinking_drugs" => ("risky_alcohol_or_drug_content", "drinking_drugs"),
-                    "political_takes" => ("political_advocacy", "political_takes"),
-                    "controversial_topics" => ("polarizing_advocacy", "controversial_topics"),
-                    "public_image" => ("admitted_misconduct", "public_image"),
-                    _ => ("sustained_hostility", "negativity"),
-                };
+                let policy = scan_policy::category(cat).unwrap_or_else(|| {
+                    scan_policy::category("negativity").expect("negativity is a category")
+                });
+                let code = policy.reasons[0].code;
+                let category = policy.id;
                 // Only flag if category is selected
                 let selected = concerns.iter().any(|c| c.as_str() == Some(category));
                 if selected && text.contains(&ev) {

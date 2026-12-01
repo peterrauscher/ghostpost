@@ -2,6 +2,8 @@
 pub mod dto;
 pub mod llm;
 pub mod persist;
+#[cfg(test)]
+mod policy_contract;
 pub mod validate;
 
 use sha2::{Digest, Sha256};

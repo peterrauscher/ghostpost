@@ -14,10 +14,7 @@ pub enum VerifyError {
     Other(#[from] anyhow::Error),
 }
 
-const SCHEMA_FILES: [&str; 2] = [
-    "scan_input_v1.schema.json",
-    "scan_output_v1.schema.json",
-];
+const SCHEMA_FILES: [&str; 2] = ["scan_input_v1.schema.json", "scan_output_v1.schema.json"];
 
 const GOLD_FILES: [&str; 2] = ["scan-v1.core.jsonl", "scan-v1.edge.jsonl"];
 
@@ -40,9 +37,7 @@ pub fn verify_manifests(root: &Path) -> Result<(), VerifyError> {
             )));
         }
         if local != backend {
-            return Err(VerifyError::Hash(format!(
-                "schema mirror mismatch: {name}"
-            )));
+            return Err(VerifyError::Hash(format!("schema mirror mismatch: {name}")));
         }
     }
 

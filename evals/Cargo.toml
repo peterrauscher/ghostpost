@@ -27,6 +27,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util
 
 scan-text = { path = "../backend/crates/scan-text" }
 scan-jev = { path = "../backend/crates/scan-jev" }
+scan-policy = { path = "../backend/crates/scan-policy" }
 
 [dev-dependencies]
 tempfile = "3"

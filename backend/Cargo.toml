@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/scan-text", "crates/scan-jev"]
+members = [".", "crates/scan-text", "crates/scan-jev", "crates/scan-policy"]
 resolver = "2"
 
 # Threshold lints that flag the current dense SQL-helper signatures, the large
@@ -81,6 +81,7 @@ zip = "8.6.0"
 unicode-normalization = "0.1.25"
 scan-text = { path = "crates/scan-text" }
 scan-jev = { path = "crates/scan-jev" }
+scan-policy = { path = "crates/scan-policy" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 hex = "0.4"
 tempfile = { version = "3", default-features = false }

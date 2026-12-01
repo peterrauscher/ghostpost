@@ -254,6 +254,7 @@ dependencies = [
  "clap",
  "hex",
  "scan-jev",
+ "scan-policy",
  "scan-text",
  "serde",
  "serde_json",
@@ -392,11 +393,16 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "hex",
+ "scan-policy",
  "scan-text",
  "serde",
  "serde_json",
  "sha2",
 ]
+
+[[package]]
+name = "scan-policy"
+version = "0.1.0"
 
 [[package]]
 name = "scan-text"

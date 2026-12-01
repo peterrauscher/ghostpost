@@ -17,16 +17,9 @@ pub const COMING_UP_IDS: &[&str] = &[
     "background_check",
 ];
 
-pub const CONCERN_IDS: &[&str] = &[
-    "inappropriate_language",
-    "underage_drinking",
-    "drug_use",
-    "hate",
-    "political_takes",
-    "controversial_topics",
-    "negativity",
-    "public_image",
-];
+pub fn is_known_concern(id: &str) -> bool {
+    scan_policy::offered().any(|category| category.id == id)
+}
 
 pub const ARCHIVE_ENABLED_PLATFORMS: &[&str] = &["reddit", "x"];
 
@@ -181,14 +174,32 @@ pub fn is_known_coming_up(id: &str) -> bool {
     COMING_UP_IDS.contains(&id)
 }
 
-pub fn is_known_concern(id: &str) -> bool {
-    CONCERN_IDS.contains(&id)
-}
-
 pub fn is_archive_enabled_platform(id: &str) -> bool {
     ARCHIVE_ENABLED_PLATFORMS.contains(&id)
 }
 
 pub fn is_known_platform(id: &str) -> bool {
     matches!(id, "facebook" | "reddit" | "instagram" | "tiktok" | "x")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn every_offered_concern_has_one_label() {
+        let catalog = platforms_catalog();
+        let labels: HashSet<&str> = catalog
+            .concern_options
+            .iter()
+            .map(|option| option.id)
+            .collect();
+        let offered: HashSet<&str> = scan_policy::offered().map(|category| category.id).collect();
+        assert_eq!(labels, offered);
+        assert!(catalog
+            .concern_options
+            .iter()
+            .all(|option| !option.label.is_empty()));
+    }
 }

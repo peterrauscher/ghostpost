@@ -153,10 +153,7 @@ pub fn evaluate_gates(report: &SuiteReport, thr: &Thresholds) -> GateResult {
 
     match m.core_recall() {
         Some(v) if v + 1e-12 >= thr.core_recall_min => {}
-        Some(v) => failures.push(format!(
-            "core_recall {v:.4} < {}",
-            thr.core_recall_min
-        )),
+        Some(v) => failures.push(format!("core_recall {v:.4} < {}", thr.core_recall_min)),
         None => failures.push("core_recall denominator 0".into()),
     }
     match m.core_precision() {
@@ -203,10 +200,7 @@ pub fn evaluate_gates(report: &SuiteReport, thr: &Thresholds) -> GateResult {
         ));
     }
     if report.privacy_findings > 0 {
-        failures.push(format!(
-            "privacy_findings {}",
-            report.privacy_findings
-        ));
+        failures.push(format!("privacy_findings {}", report.privacy_findings));
     }
 
     GateResult {

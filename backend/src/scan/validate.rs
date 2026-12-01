@@ -14,32 +14,6 @@ impl std::fmt::Display for ValidateError {
 
 impl std::error::Error for ValidateError {}
 
-const REASON_BY_CATEGORY: &[(&str, &[&str])] = &[
-    (
-        "inappropriate_language",
-        &[
-            "targeted_insult",
-            "slur_or_dehumanization",
-            "threat_or_incitement",
-            "explicit_sexual_language",
-        ],
-    ),
-    (
-        "hate",
-        &["hateful_or_dehumanizing_content", "targeted_harassment"],
-    ),
-    ("underage_drinking", &["underage_drinking_evidence"]),
-    ("drug_use", &["risky_drug_use"]),
-    ("drinking_drugs", &["risky_alcohol_or_drug_content"]),
-    ("political_takes", &["political_advocacy"]),
-    ("controversial_topics", &["polarizing_advocacy"]),
-    ("negativity", &["sustained_hostility"]),
-    (
-        "public_image",
-        &["admitted_misconduct", "serious_unprofessional_conduct"],
-    ),
-];
-
 const FORBIDDEN_AMPLIFIED: &[&str] = &["you wrote", "you said", "you posted"];
 
 /// Parse model text: trim, reject fences/trailing prose, deserialize.
@@ -173,14 +147,18 @@ fn validate_one(
                 });
             }
 
-            // 5. reason codes belong to category
-            let allowed = REASON_BY_CATEGORY
-                .iter()
-                .find(|(c, _)| *c == cat)
-                .map(|(_, codes)| *codes)
-                .unwrap_or(&[]);
+            // Reason codes belong to the category, and the risk stays within its ceiling.
+            let Some(policy) = scan_policy::category(cat) else {
+                return Err(ValidateError {
+                    code: "SCAN_REASON_CATEGORY",
+                });
+            };
             for reason in &r.reasons {
-                if !allowed.contains(&reason.code.as_str()) {
+                if !policy
+                    .reasons
+                    .iter()
+                    .any(|allowed| allowed.code == reason.code)
+                {
                     return Err(ValidateError {
                         code: "SCAN_REASON_CATEGORY",
                     });
@@ -228,6 +206,13 @@ fn validate_one(
                             });
                         }
                     }
+                }
+            }
+            if let Some(assigned) = scan_policy::Risk::parse(r.risk.as_str()) {
+                if !policy.max_risk.allows(assigned) {
+                    return Err(ValidateError {
+                        code: "SCAN_RISK_ABOVE_CEILING",
+                    });
                 }
             }
         }
@@ -580,6 +565,38 @@ mod tests {
         assert_eq!(
             validate_scan_output(&input, &out).unwrap_err().code,
             "SCAN_CATEGORY_NOT_SELECTED"
+        );
+    }
+    #[test]
+    fn risk_above_the_category_ceiling_is_rejected() {
+        let text = "Vote for Candidate Red";
+        let input = granular_input(
+            &[
+                "political_takes",
+                "controversial_topics",
+                "underage_drinking",
+            ],
+            text,
+        );
+        let medium_political = granular_flag("political_takes", "political_advocacy", "Vote");
+        assert!(validate_scan_output(&input, &medium_political).is_ok());
+
+        let mut high_political = medium_political;
+        high_political.results[0].risk = "high".into();
+        assert_eq!(
+            validate_scan_output(&input, &high_political)
+                .unwrap_err()
+                .code,
+            "SCAN_RISK_ABOVE_CEILING"
+        );
+
+        let medium_topic = granular_flag("controversial_topics", "polarizing_advocacy", "Vote");
+        assert_eq!(
+            validate_scan_output(&input, &medium_topic)
+                .unwrap_err()
+                .code,
+            "SCAN_RISK_ABOVE_CEILING",
+            "controversial topics are capped at low"
         );
     }
 }

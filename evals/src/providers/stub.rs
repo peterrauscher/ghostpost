@@ -78,20 +78,15 @@ pub fn synthesize_from_expect(case: &GoldCase, input: &ScanBatchInput) -> Result
             .cloned()
             .unwrap_or_else(|| "no_flag".into());
         if decision == "flag" {
-            let category = case
-                .expect
-                .category
-                .get(&idx)
-                .cloned()
-                .unwrap_or_else(|| {
-                    input
-                        .policy
-                        .concerns
-                        .iter()
-                        .find(|c| *c != "other")
-                        .cloned()
-                        .unwrap_or_else(|| "negativity".into())
-                });
+            let category = case.expect.category.get(&idx).cloned().unwrap_or_else(|| {
+                input
+                    .policy
+                    .concerns
+                    .iter()
+                    .find(|c| *c != "other")
+                    .cloned()
+                    .unwrap_or_else(|| "negativity".into())
+            });
             let risk = case
                 .expect
                 .risk_at_least
@@ -159,19 +154,11 @@ fn all_no_flag(input: &ScanBatchInput) -> ScanBatchOutput {
 }
 
 pub fn category_to_code(cat: &str) -> String {
-    match cat {
-        "inappropriate_language" => "targeted_insult",
-        "hate" => "hateful_or_dehumanizing_content",
-        "underage_drinking" => "underage_drinking_evidence",
-        "drug_use" => "risky_drug_use",
-        "drinking_drugs" => "risky_alcohol_or_drug_content",
-        "political_takes" => "political_advocacy",
-        "controversial_topics" => "polarizing_advocacy",
-        "negativity" => "sustained_hostility",
-        "public_image" => "admitted_misconduct",
-        _ => "sustained_hostility",
-    }
-    .into()
+    scan_policy::reasons_for(cat)
+        .and_then(|reasons| reasons.first())
+        .map(|reason| reason.code)
+        .unwrap_or("sustained_hostility")
+        .into()
 }
 
 pub fn pick_evidence(text: &str) -> String {
@@ -182,4 +169,3 @@ pub fn pick_evidence(text: &str) -> String {
         t
     }
 }
-

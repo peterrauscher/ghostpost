@@ -86,25 +86,7 @@ impl std::fmt::Display for ValidateError {
 
 impl std::error::Error for ValidateError {}
 
-fn reason_codes_for_category(cat: &str) -> &'static [&'static str] {
-    match cat {
-        "inappropriate_language" => &[
-            "targeted_insult",
-            "slur_or_dehumanization",
-            "threat_or_incitement",
-            "explicit_sexual_language",
-        ],
-        "hate" => &["hateful_or_dehumanizing_content", "targeted_harassment"],
-        "underage_drinking" => &["underage_drinking_evidence"],
-        "drug_use" => &["risky_drug_use"],
-        "drinking_drugs" => &["risky_alcohol_or_drug_content"],
-        "political_takes" => &["political_advocacy"],
-        "controversial_topics" => &["polarizing_advocacy"],
-        "negativity" => &["sustained_hostility"],
-        "public_image" => &["admitted_misconduct", "serious_unprofessional_conduct"],
-        _ => &[],
-    }
-}
+const ERR_RISK: &str = "SCAN_RISK_ABOVE_CEILING";
 
 /// Parse raw model text (trim whitespace; reject fences / trailing prose).
 pub fn parse_output_json(raw: &str) -> Result<ScanBatchOutput, ValidateError> {
@@ -231,9 +213,15 @@ pub fn validate_output(
                 if r.evidence.is_empty() || r.evidence.len() > 3 {
                     return Err(ValidateError { code: ERR_DECISION });
                 }
-                let allowed = reason_codes_for_category(cat);
+                let Some(policy) = scan_policy::category(cat) else {
+                    return Err(ValidateError { code: ERR_REASON });
+                };
                 for reason in &r.reasons {
-                    if !allowed.contains(&reason.code.as_str()) {
+                    if !policy
+                        .reasons
+                        .iter()
+                        .any(|allowed| allowed.code == reason.code)
+                    {
                         return Err(ValidateError { code: ERR_REASON });
                     }
                     let sc = reason.summary.chars().count();
@@ -265,8 +253,15 @@ pub fn validate_output(
                             || folded.contains("you said")
                             || folded.contains("you posted")
                         {
-                            return Err(ValidateError { code: ERR_AMPLIFIED });
+                            return Err(ValidateError {
+                                code: ERR_AMPLIFIED,
+                            });
                         }
+                    }
+                }
+                if let Some(assigned) = scan_policy::Risk::parse(r.risk.as_str()) {
+                    if !policy.max_risk.allows(assigned) {
+                        return Err(ValidateError { code: ERR_RISK });
                     }
                 }
             }

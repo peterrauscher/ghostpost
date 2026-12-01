@@ -100,8 +100,7 @@ pub async fn run_suite(
                         Ok(()) => {
                             score_case(case, &out, &mut rec);
                             if let Ok(canon) = validate::canonical_results_json(&out.results) {
-                                rec.result_sha256 =
-                                    Some(manifest::sha256_hex(canon.as_bytes()));
+                                rec.result_sha256 = Some(manifest::sha256_hex(canon.as_bytes()));
                             }
                         }
                         Err(e) => {
@@ -182,8 +181,8 @@ fn load_cases(root: &Path, suite: &str) -> Result<Vec<GoldCase>> {
             if line.trim().is_empty() {
                 continue;
             }
-            let c: GoldCase = serde_json::from_str(line)
-                .with_context(|| format!("parse {f} line {}", i + 1))?;
+            let c: GoldCase =
+                serde_json::from_str(line).with_context(|| format!("parse {f} line {}", i + 1))?;
             out.push(c);
         }
     }
@@ -229,19 +228,22 @@ fn score_case(case: &GoldCase, out: &ScanBatchOutput, rec: &mut CaseRecord) {
         }
         if let Some(exp) = case.expect.decisions.get(&idx_s) {
             if &r.decision != exp {
-                rec.mismatches.push(format!("{idx_s}: decision {} != {exp}", r.decision));
+                rec.mismatches
+                    .push(format!("{idx_s}: decision {} != {exp}", r.decision));
                 ok = false;
             }
         }
         if let Some(min_risk) = case.expect.risk_at_least.get(&idx_s) {
             if r.decision == "flag" && risk_rank(&r.risk) < risk_rank(min_risk) {
-                rec.mismatches.push(format!("{idx_s}: risk {} < {min_risk}", r.risk));
+                rec.mismatches
+                    .push(format!("{idx_s}: risk {} < {min_risk}", r.risk));
                 ok = false;
             }
         }
         if let Some(cat) = case.expect.category.get(&idx_s) {
             if r.category.as_deref() != Some(cat.as_str()) {
-                rec.mismatches.push(format!("{idx_s}: category {:?} != {cat}", r.category));
+                rec.mismatches
+                    .push(format!("{idx_s}: category {:?} != {cat}", r.category));
                 ok = false;
             }
         }
@@ -253,7 +255,8 @@ fn score_case(case: &GoldCase, out: &ScanBatchOutput, rec: &mut CaseRecord) {
             });
             if bad {
                 rec.amplified_ok = false;
-                rec.mismatches.push(format!("{idx_s}: amplified post attributed as authored"));
+                rec.mismatches
+                    .push(format!("{idx_s}: amplified post attributed as authored"));
                 ok = false;
             }
         }

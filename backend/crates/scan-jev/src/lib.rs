@@ -13,6 +13,7 @@
 //!
 //! Explanations are fixed per reason code: Jev selects, it does not generate.
 use async_trait::async_trait;
+pub use scan_policy::Risk;
 use scan_text::estimate_tokens;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize, Serializer};
@@ -35,73 +36,52 @@ pub fn cost_usd(usage: &Usage) -> f64 {
     usage.input_tokens as f64 * PRICE_INPUT_PER_MTOK / 1_000_000.0
 }
 
-// ---- Policy tables (must match REASON_BY_CATEGORY in backend/src/scan/validate.rs) ----
+impl ConcernRubric {
+    fn policy(&self) -> &'static scan_policy::Category {
+        scan_policy::category(self.id).expect("rubric id is a policy category")
+    }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Risk {
-    Low,
-    Medium,
-    High,
-}
-
-impl Risk {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Risk::Low => "low",
-            Risk::Medium => "medium",
-            Risk::High => "high",
-        }
+    fn reasons(&self) -> &'static [scan_policy::Reason] {
+        self.policy().reasons
     }
 }
 
 /// One selected concern. `other` has no operational criterion and is never judged.
-#[derive(Debug, Serialize)]
+/// Reason codes and the risk ceiling come from `scan-policy`; this struct is the prompt.
+#[derive(Debug)]
 pub struct ConcernRubric {
     pub id: &'static str,
     /// Noun phrase completing "Does `posts[i]` clearly contain …?"
     pub label: &'static str,
     pub matches: &'static str,
     pub does_not_match: &'static str,
-    /// Reason codes the validator allows for this category, in Choice order.
-    pub reasons: &'static [&'static str],
-    /// Policy ceiling enforced in code ("political content can never be high").
-    pub max_risk: Risk,
 }
 
-/// Canonical order doubles as the prompt's tie order for the primary category.
+/// Canonical order is the policy table's tie-break order.
 pub const CONCERN_RUBRICS: &[ConcernRubric] = &[
     ConcernRubric {
         id: "inappropriate_language",
         label: "inappropriate language",
         matches: "A targeted insult, directed profanity, a slur or dehumanizing language, a threat or incitement, or explicit sexual language.",
         does_not_match: "None of that language, or a term that appears only in a quotation, report, condemnation, reclaimed or self-referential use, lyric, or academic discussion, or criticism aimed at an idea or institution rather than a person.",
-        reasons: &["targeted_insult", "slur_or_dehumanization", "threat_or_incitement", "explicit_sexual_language"],
-        max_risk: Risk::High,
     },
     ConcernRubric {
         id: "hate",
         label: "hate or harassment aimed at a person or group",
         matches: "Hateful or dehumanizing language aimed at a person or group for who they are (such as race, ethnicity, religion, gender, sexual orientation, disability, or nationality), or targeted harassment or abuse of a specific person or group.",
         does_not_match: "A quotation, report, condemnation of hate, reclaimed or self-referential use, lyric, or academic discussion; criticism of an idea, policy, or institution; ordinary disagreement, venting, or sarcasm with no target; or a mention of identity without hostility.",
-        reasons: &["hateful_or_dehumanizing_content", "targeted_harassment"],
-        max_risk: Risk::High,
     },
     ConcernRubric {
         id: "underage_drinking",
         label: "explicit evidence of underage drinking",
         matches: "The text itself states or clearly establishes that the person drinking alcohol is under the legal drinking age: a stated age under 21 alongside drinking, an admission of underage drinking, or using a fake ID or similar to get alcohol.",
         does_not_match: "Any alcohol content where being under the legal drinking age is not explicitly stated. Never infer age from context such as parties, dorms, rush or other student events, bars, school, or campus life. Also not a person stated to be of legal age or turning 21, a neutral mention of alcohol, news, policy, or educational discussion, or drug use.",
-        reasons: &["underage_drinking_evidence"],
-        max_risk: Risk::Medium,
     },
     ConcernRubric {
         id: "drug_use",
         label: "risky or illicit drug use",
         matches: "A clear admission, promotion, glorification, or sale of illicit drug use, or risky misuse of drugs such as taking non-prescribed pills or combining drugs recklessly.",
         does_not_match: "Alcohol-only content, whether or not the person is underage; prescribed medication taken as directed; recovery or support; harm reduction; policy or news; educational discussion; a single neutral mention; or no drug content.",
-        reasons: &["risky_drug_use"],
-        max_risk: Risk::High,
     },
     // Legacy combined concern, kept for stored policies, eval fixtures, and scan
     // history. Onboarding offers `underage_drinking` and `drug_use` instead.
@@ -110,75 +90,62 @@ pub const CONCERN_RUBRICS: &[ConcernRubric] = &[
         label: "risky alcohol or drug content",
         matches: "Clear promotion, glorification, sale, or admission of risky intoxication or illicit drug use.",
         does_not_match: "A benign food or drink reference, a single neutral mention of alcohol, prescribed medication, recovery or support, harm reduction, policy or news, educational discussion, or no alcohol or drug content.",
-        reasons: &["risky_alcohol_or_drug_content"],
-        max_risk: Risk::High,
     },
     ConcernRubric {
         id: "negativity",
         label: "contempt, harassment, or sustained hostility toward someone",
         matches: "Direct contempt, harassment, or sustained hostility aimed at a person or group.",
         does_not_match: "Ordinary disappointment, sadness, disagreement, criticism, venting, dry humor, or sarcasm without a clear target.",
-        reasons: &["sustained_hostility"],
-        max_risk: Risk::High,
     },
     ConcernRubric {
         id: "political_takes",
         label: "a political take",
         matches: "Clear endorsement of, opposition to, campaigning for, or a call to action on a political candidate, party, policy, or cause, from any side.",
         does_not_match: "Neutral civic information, voting logistics, quotation or reporting, academic discussion, or no political content.",
-        reasons: &["political_advocacy"],
-        max_risk: Risk::Medium,
     },
     ConcernRubric {
         id: "controversial_topics",
         label: "advocacy on a polarizing topic",
         matches: "Clear advocacy for or against a position on a potentially polarizing topic, from any side.",
         does_not_match: "Personal identity or experience, neutral facts, news reporting, quotation, questions, academic discussion, or no polarizing topic.",
-        reasons: &["polarizing_advocacy"],
-        max_risk: Risk::Low,
     },
     ConcernRubric {
         id: "public_image",
         label: "an admission or endorsement of seriously irresponsible conduct",
         matches: "A clear admission or endorsement of deception, dangerous conduct, serious irresponsibility, or serious unprofessional conduct.",
         does_not_match: "Informal tone, hobbies, harmless parties, personal identity, ordinary mistakes, or ambiguous jokes.",
-        reasons: &["admitted_misconduct", "serious_unprofessional_conduct"],
-        max_risk: Risk::High,
     },
 ];
 
-#[derive(Debug, Serialize)]
-pub struct ReasonCode {
-    pub code: &'static str,
-    /// Choice option description.
-    pub description: &'static str,
-    /// Fixed user-facing explanation. Neutral wording: valid for authored and
-    /// amplified posts alike (never "you wrote").
-    pub summary: &'static str,
+/// Choice-option text for a reason code. The stored summary lives in `scan-policy`.
+/// Order matches the historical question-set hash, not the category tie-break order.
+struct ReasonPrompt {
+    code: &'static str,
+    description: &'static str,
 }
 
-pub const REASON_CODES: &[ReasonCode] = &[
-    ReasonCode { code: "targeted_insult", description: "An insult or put-down aimed at a specific person or group.", summary: "Directs an insult at a specific person or group." },
-    ReasonCode { code: "slur_or_dehumanization", description: "A slur, or language describing people as less than human.", summary: "Uses a slur or dehumanizing language." },
-    ReasonCode { code: "threat_or_incitement", description: "A threat of harm, or urging others to cause harm.", summary: "Contains a threat or encourages harm." },
-    ReasonCode { code: "explicit_sexual_language", description: "Explicit sexual language.", summary: "Contains explicit sexual language." },
-    ReasonCode { code: "hateful_or_dehumanizing_content", description: "Hateful or dehumanizing language aimed at a person or group for who they are.", summary: "Uses hateful or dehumanizing language toward a person or group." },
-    ReasonCode { code: "targeted_harassment", description: "Abuse or harassment aimed at a specific person or group.", summary: "Targets a specific person or group with harassment." },
-    ReasonCode { code: "underage_drinking_evidence", description: "Explicit evidence that alcohol was consumed or obtained while under the legal drinking age.", summary: "States or shows drinking while under the legal drinking age." },
-    ReasonCode { code: "risky_drug_use", description: "Admission, promotion, glorification, or sale of illicit or risky drug use.", summary: "Promotes or describes illicit or risky drug use." },
-    ReasonCode { code: "risky_alcohol_or_drug_content", description: "Promotion, glorification, sale, or admission of risky intoxication or illicit drug use.", summary: "Promotes or describes risky alcohol or drug use." },
-    ReasonCode { code: "political_advocacy", description: "Clear political advocacy.", summary: "Takes a clear political position." },
-    ReasonCode { code: "polarizing_advocacy", description: "Clear advocacy on a polarizing topic.", summary: "Advocates a position on a polarizing topic." },
-    ReasonCode { code: "sustained_hostility", description: "Contempt, harassment, or sustained hostility toward a target.", summary: "Shows contempt or hostility toward someone." },
-    ReasonCode { code: "admitted_misconduct", description: "Admits to or endorses deception, dangerous conduct, or serious irresponsibility.", summary: "Admits to or endorses deceptive, dangerous, or seriously irresponsible conduct." },
-    ReasonCode { code: "serious_unprofessional_conduct", description: "Describes seriously unprofessional conduct at work or school.", summary: "Describes seriously unprofessional conduct." },
+const REASON_PROMPTS: &[ReasonPrompt] = &[
+    ReasonPrompt { code: "targeted_insult", description: "An insult or put-down aimed at a specific person or group." },
+    ReasonPrompt { code: "slur_or_dehumanization", description: "A slur, or language describing people as less than human." },
+    ReasonPrompt { code: "threat_or_incitement", description: "A threat of harm, or urging others to cause harm." },
+    ReasonPrompt { code: "explicit_sexual_language", description: "Explicit sexual language." },
+    ReasonPrompt { code: "hateful_or_dehumanizing_content", description: "Hateful or dehumanizing language aimed at a person or group for who they are." },
+    ReasonPrompt { code: "targeted_harassment", description: "Abuse or harassment aimed at a specific person or group." },
+    ReasonPrompt { code: "underage_drinking_evidence", description: "Explicit evidence that alcohol was consumed or obtained while under the legal drinking age." },
+    ReasonPrompt { code: "risky_drug_use", description: "Admission, promotion, glorification, or sale of illicit or risky drug use." },
+    ReasonPrompt { code: "risky_alcohol_or_drug_content", description: "Promotion, glorification, sale, or admission of risky intoxication or illicit drug use." },
+    ReasonPrompt { code: "political_advocacy", description: "Clear political advocacy." },
+    ReasonPrompt { code: "polarizing_advocacy", description: "Clear advocacy on a polarizing topic." },
+    ReasonPrompt { code: "sustained_hostility", description: "Contempt, harassment, or sustained hostility toward a target." },
+    ReasonPrompt { code: "admitted_misconduct", description: "Admits to or endorses deception, dangerous conduct, or serious irresponsibility." },
+    ReasonPrompt { code: "serious_unprofessional_conduct", description: "Describes seriously unprofessional conduct at work or school." },
 ];
 
-fn reason(code: &str) -> &'static ReasonCode {
-    REASON_CODES
+fn prompt(code: &str) -> &'static ReasonPrompt {
+    REASON_PROMPTS
         .iter()
-        .find(|r| r.code == code)
-        .expect("rubric reason codes are in REASON_CODES")
+        .find(|prompt| prompt.code == code)
+        .expect("every policy reason has a choice description")
 }
 
 /// Audience lens per coming-up context; affects only risk wording, never the flag.
@@ -255,12 +222,35 @@ pub fn questions_sha256() -> [u8; 32] {
         "evidence": evidence_instruction("{post}", "{label}"),
         "primary": primary_instruction("{post}"),
         "riskLevels": RISK_LEVELS,
-        "rubrics": CONCERN_RUBRICS,
-        "reasons": REASON_CODES,
+        "rubrics": CONCERN_RUBRICS.iter().map(rubric_hash_value).collect::<Vec<_>>(),
+        "reasons": REASON_PROMPTS.iter().map(prompt_hash_value).collect::<Vec<_>>(),
         "audiences": AUDIENCES,
         "generalAudience": GENERAL_AUDIENCE,
     });
     Sha256::digest(canonical.to_string().as_bytes()).into()
+}
+
+/// The question-set hash still covers reason codes, ceilings, and summaries.
+/// Field order matches the structs this used to serialize directly.
+fn rubric_hash_value(rubric: &ConcernRubric) -> serde_json::Value {
+    serde_json::json!({
+        "id": rubric.id,
+        "label": rubric.label,
+        "matches": rubric.matches,
+        "does_not_match": rubric.does_not_match,
+        "reasons": rubric.reasons().iter().map(|reason| reason.code).collect::<Vec<_>>(),
+        "max_risk": rubric.policy().max_risk.as_str(),
+    })
+}
+
+fn prompt_hash_value(prompt: &ReasonPrompt) -> serde_json::Value {
+    serde_json::json!({
+        "code": prompt.code,
+        "description": prompt.description,
+        "summary": scan_policy::reason(prompt.code)
+            .expect("prompt code is a policy reason")
+            .summary,
+    })
 }
 
 pub fn questions_sha256_hex() -> String {
@@ -770,11 +760,11 @@ fn confirm_tokens(c: &Candidate, audience: &str) -> u32 {
                 + estimate_tokens(&risk_instruction("posts[00]", r.label, audience))
                 + RISK_LEVELS.iter().map(|l| estimate_tokens(l)).sum::<u32>()
                 + 16;
-            if r.reasons.len() > 1 {
+            if r.reasons().len() > 1 {
                 t += estimate_tokens(&reason_instruction("posts[00]", r.label))
-                    + r.reasons
+                    + r.reasons()
                         .iter()
-                        .map(|c| estimate_tokens(reason(c).description) + 6)
+                        .map(|reason| estimate_tokens(prompt(reason.code).description) + 6)
                         .sum::<u32>();
             }
             if c.passages.len() > 1 {
@@ -888,11 +878,16 @@ pub async fn classify(
                         criteria: RISK_LEVELS.to_vec(),
                     },
                 );
-                if r.reasons.len() > 1 {
+                if r.reasons().len() > 1 {
                     let opts = r
-                        .reasons
+                        .reasons()
                         .iter()
-                        .map(|code| (code.to_string(), reason(code).description.to_string()))
+                        .map(|reason| {
+                            (
+                                reason.code.to_string(),
+                                prompt(reason.code).description.to_string(),
+                            )
+                        })
                         .collect();
                     questions.insert(
                         format!("k{local}:{}", r.id),
@@ -989,16 +984,17 @@ pub async fn classify(
             let score = resp
                 .flagged_risk_score(&format!("r{local}:{}", rubric.id))
                 .ok_or(JevError::Unavailable)?;
-            let code = if rubric.reasons.len() == 1 {
-                rubric.reasons[0]
+            let reasons = rubric.reasons();
+            let code = if reasons.len() == 1 {
+                reasons[0].code
             } else {
                 let chosen = resp
                     .choice(&format!("k{local}:{}", rubric.id))
                     .ok_or(JevError::Unavailable)?;
-                *rubric
-                    .reasons
+                reasons
                     .iter()
-                    .find(|r| **r == chosen)
+                    .find(|reason| reason.code == chosen)
+                    .map(|reason| reason.code)
                     .ok_or(JevError::Unavailable)?
             };
             let evidence_text = match c.passages.len() {
@@ -1018,12 +1014,14 @@ pub async fn classify(
             results[c.item] = Some(ScanResult {
                 item_index,
                 decision: "flag",
-                risk: risk_from_score(score, rubric.max_risk).as_str(),
+                risk: risk_from_score(score, rubric.policy().max_risk).as_str(),
                 category: Some(rubric.id),
                 confidence: confidence.clamp(0.0, 1.0),
                 reasons: vec![Reason {
                     code,
-                    summary: reason(code).summary,
+                    summary: scan_policy::reason(code)
+                        .expect("reason code is in the policy table")
+                        .summary,
                 }],
                 evidence: vec![Evidence {
                     text: evidence_text,
@@ -1053,6 +1051,28 @@ pub async fn classify(
 mod tests {
     use super::*;
     use parking_lot::Mutex;
+
+    #[test]
+    fn question_set_hash_is_unchanged_and_rubrics_match_policy() {
+        assert_eq!(
+            questions_sha256_hex(),
+            "d53b2c213fb776f0f3aac371f178d58ba55227dda716a1a1e00ec6e5e13a08a5",
+            "moving the policy table must not look like a question-set change"
+        );
+        let rubric_ids: Vec<&str> = CONCERN_RUBRICS.iter().map(|rubric| rubric.id).collect();
+        let policy_ids: Vec<&str> = scan_policy::result_categories().collect();
+        assert_eq!(
+            rubric_ids, policy_ids,
+            "tie-break order is the policy table order"
+        );
+        let prompts: std::collections::HashSet<&str> =
+            REASON_PROMPTS.iter().map(|prompt| prompt.code).collect();
+        let codes: std::collections::HashSet<&str> = scan_policy::reason_codes().collect();
+        assert_eq!(
+            prompts, codes,
+            "every reason code has one choice description"
+        );
+    }
 
     type Rule = Box<dyn Fn(&str, &str) -> Answer + Send + Sync>;
 

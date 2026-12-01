@@ -31,19 +31,6 @@ pub const CONCERNS_ORDER: &[&str] = &[
     "other",
 ];
 
-/// Categories a scan result may carry, including legacy `drinking_drugs`.
-pub const CATEGORY_ORDER: &[&str] = &[
-    "inappropriate_language",
-    "underage_drinking",
-    "drug_use",
-    "hate",
-    "drinking_drugs",
-    "political_takes",
-    "controversial_topics",
-    "negativity",
-    "public_image",
-];
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ScanBatchInput {
@@ -125,5 +112,36 @@ impl ScanBatchInput {
     pub fn canonical_json(&self) -> Result<String, serde_json::Error> {
         // serde_json preserves field order from struct definition with default serializer
         serde_json::to_string(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn concern_sort_order_stays_pinned() {
+        // Not the policy table's tie-break order. Changing this reshuffles
+        // stored profiles.
+        assert_eq!(
+            CONCERNS_ORDER,
+            [
+                "inappropriate_language",
+                "underage_drinking",
+                "drug_use",
+                "hate",
+                "drinking_drugs",
+                "political_takes",
+                "controversial_topics",
+                "negativity",
+                "public_image",
+                "other",
+            ]
+        );
+        let mut expected: HashSet<&str> = scan_policy::result_categories().collect();
+        expected.insert(scan_policy::OTHER);
+        let actual: HashSet<&str> = CONCERNS_ORDER.iter().copied().collect();
+        assert_eq!(actual, expected);
     }
 }
