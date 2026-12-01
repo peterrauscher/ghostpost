@@ -4,7 +4,10 @@
 # (backend clippy + tests, app jest) that stay out of commit time.
 set -euo pipefail
 
-root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+# Resolve the root from this file, not from git: inside a linked worktree git
+# exports GIT_DIR to hooks, which makes `git rev-parse` answer with the wrong
+# directory.
+root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
 case "${1:-}" in
