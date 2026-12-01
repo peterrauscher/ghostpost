@@ -3,7 +3,7 @@ use crate::auth::AuthService;
 use crate::blob::BlobStore;
 use crate::config::Config;
 use crate::error::{AppError, AppResult};
-use crate::jobs::{archive_import, cancel, queue, sweeper};
+use crate::jobs::{archive_import, cancel, purge_retention, queue, sweeper};
 use crate::repository::work_items::WorkItem;
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -131,6 +131,9 @@ pub async fn run(
                     }
                     if let Err(err) = archive_import::sweep_due(&sweeper_pool, sweeper_blob.clone()).await {
                         warn!(error = %err, "archive raw sweeper error");
+                    }
+                    if let Err(err) = purge_retention::sweep_once(&sweeper_pool).await {
+                        warn!(error = %err, "retention sweeper error");
                     }
                 }
             }
