@@ -26,7 +26,6 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SealedWorkosPayload {
-    pub access_token: String,
     pub refresh_token: String,
     #[serde(default)]
     pub workos_session_id: Option<String>,
@@ -437,7 +436,6 @@ impl AuthService {
         }
 
         let sealed_payload = SealedWorkosPayload {
-            access_token: provider_session.access_token,
             refresh_token: provider_session.refresh_token,
             workos_session_id: provider_session.workos_session_id.clone(),
         };
@@ -645,7 +643,6 @@ impl AuthService {
             .map_err(AuthProblem::provider_unauthorized)?;
 
         let new_payload = SealedWorkosPayload {
-            access_token: refreshed.access_token,
             refresh_token: refreshed.refresh_token,
             workos_session_id: refreshed.workos_session_id.or(sealed.workos_session_id),
         };

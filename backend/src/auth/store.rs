@@ -137,23 +137,6 @@ WHERE id = $1 AND consumed_at IS NULL AND expires_at > now()
     Ok(res.rows_affected() == 1)
 }
 
-pub async fn find_user_by_workos_id(
-    pool: &PgPool,
-    workos_user_id: &str,
-) -> Result<Option<UserRow>, sqlx::Error> {
-    sqlx::query_as::<_, UserRow>(
-        r#"
-SELECT tenant_id, id, workos_user_id, email::text AS email, display_name, greeting_name,
-       avatar_url, deleted_at, created_at, updated_at
-FROM users
-WHERE workos_user_id = $1
-"#,
-    )
-    .bind(workos_user_id)
-    .fetch_optional(pool)
-    .await
-}
-
 pub async fn find_user_by_workos_id_tx(
     tx: &mut Transaction<'_, Postgres>,
     workos_user_id: &str,
@@ -408,20 +391,6 @@ WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
     Ok(())
 }
 
-pub async fn get_workos_session(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    id: Uuid,
-) -> Result<Option<WorkosSessionRow>, sqlx::Error> {
-    sqlx::query_as::<_, WorkosSessionRow>(
-        r#"SELECT * FROM workos_sessions WHERE tenant_id = $1 AND id = $2"#,
-    )
-    .bind(tenant_id)
-    .bind(id)
-    .fetch_optional(pool)
-    .await
-}
-
 pub async fn get_workos_session_tx(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: Uuid,
@@ -584,18 +553,6 @@ ON CONFLICT (provider, event_id) DO NOTHING
     Ok(res.rows_affected() == 1)
 }
 
-pub async fn insert_webhook_event(
-    pool: &PgPool,
-    event_id: &str,
-    event_type: &str,
-    payload_hash: &[u8],
-) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let inserted = insert_webhook_event_tx(&mut tx, event_id, event_type, payload_hash).await?;
-    tx.commit().await?;
-    Ok(inserted)
-}
-
 pub async fn tombstone_user_tx(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: Uuid,
@@ -685,18 +642,6 @@ WHERE workos_user_id = $1 AND deleted_at IS NULL
     Ok(res.rows_affected())
 }
 
-pub async fn sync_user_from_webhook(
-    pool: &PgPool,
-    workos_user_id: &str,
-    display_name: Option<&str>,
-    avatar_url: Option<&str>,
-) -> Result<u64, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let n = sync_user_from_webhook_tx(&mut tx, workos_user_id, display_name, avatar_url).await?;
-    tx.commit().await?;
-    Ok(n)
-}
-
 pub async fn find_workos_session_by_provider_id_tx(
     tx: &mut Transaction<'_, Postgres>,
     workos_session_id: &str,
@@ -706,18 +651,6 @@ pub async fn find_workos_session_by_provider_id_tx(
     )
     .bind(workos_session_id)
     .fetch_optional(&mut **tx)
-    .await
-}
-
-pub async fn find_workos_session_by_provider_id(
-    pool: &PgPool,
-    workos_session_id: &str,
-) -> Result<Option<WorkosSessionRow>, sqlx::Error> {
-    sqlx::query_as::<_, WorkosSessionRow>(
-        r#"SELECT * FROM workos_sessions WHERE workos_session_id = $1"#,
-    )
-    .bind(workos_session_id)
-    .fetch_optional(pool)
     .await
 }
 
@@ -748,17 +681,6 @@ WHERE tenant_id = $1 AND workos_session_id = $2 AND revoked_at IS NULL
     .bind(id)
     .execute(&mut **tx)
     .await?;
-    Ok(())
-}
-
-pub async fn revoke_workos_session_row(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    id: Uuid,
-) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    revoke_workos_session_row_tx(&mut tx, tenant_id, id).await?;
-    tx.commit().await?;
     Ok(())
 }
 
