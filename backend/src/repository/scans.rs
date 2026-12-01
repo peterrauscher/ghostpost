@@ -1,49 +1,6 @@
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ScanStatus {
-    Queued,
-    Running,
-    Succeeded,
-    Failed,
-    Cancelled,
-}
-
-impl ScanStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Queued => "queued",
-            Self::Running => "running",
-            Self::Succeeded => "succeeded",
-            Self::Failed => "failed",
-            Self::Cancelled => "cancelled",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ScanPhase {
-    Connecting,
-    Scanning,
-    Flagging,
-    Complete,
-}
-
-impl ScanPhase {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Connecting => "connecting",
-            Self::Scanning => "scanning",
-            Self::Flagging => "flagging",
-            Self::Complete => "complete",
-        }
-    }
-}
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Scan {
@@ -101,79 +58,6 @@ WHERE tenant_id = $1 AND id = $2
     Ok(result.rows_affected())
 }
 
-#[derive(Debug, Clone, sqlx::FromRow)]
-pub struct ScanBatch {
-    pub tenant_id: Uuid,
-    pub id: Uuid,
-    pub scan_id: Uuid,
-    pub batch_index: i32,
-    pub status: String,
-    pub item_count: i32,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub finished_at: Option<DateTime<Utc>>,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow)]
-pub struct ModelAttempt {
-    pub tenant_id: Uuid,
-    pub id: Uuid,
-    pub scan_id: Uuid,
-    pub batch_id: Uuid,
-    pub attempt: i32,
-    pub prompt_version: String,
-    pub outcome: Option<String>,
-    pub created_at: DateTime<Utc>,
-}
-
-pub async fn create_batch(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    scan_id: Uuid,
-    batch_index: i32,
-    item_count: i32,
-) -> Result<ScanBatch, sqlx::Error> {
-    sqlx::query_as::<_, ScanBatch>(
-        r#"
-INSERT INTO scan_batches (tenant_id, scan_id, batch_index, item_count)
-VALUES ($1, $2, $3, $4)
-RETURNING tenant_id, id, scan_id, batch_index, status, item_count, created_at, updated_at, finished_at
-"#,
-    )
-    .bind(tenant_id)
-    .bind(scan_id)
-    .bind(batch_index)
-    .bind(item_count)
-    .fetch_one(pool)
-    .await
-}
-
-pub async fn record_model_attempt(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    scan_id: Uuid,
-    batch_id: Uuid,
-    attempt: i32,
-    prompt_version: &str,
-    outcome: Option<&str>,
-) -> Result<ModelAttempt, sqlx::Error> {
-    sqlx::query_as::<_, ModelAttempt>(
-        r#"
-INSERT INTO model_attempts (tenant_id, scan_id, batch_id, attempt, prompt_version, outcome)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING tenant_id, id, scan_id, batch_id, attempt, prompt_version, outcome, created_at
-"#,
-    )
-    .bind(tenant_id)
-    .bind(scan_id)
-    .bind(batch_id)
-    .bind(attempt)
-    .bind(prompt_version)
-    .bind(outcome)
-    .fetch_one(pool)
-    .await
-}
-
 pub async fn record_model_attempt_fenced(
     pool: &PgPool,
     tenant_id: Uuid,
@@ -218,32 +102,6 @@ RETURNING id
     .fetch_one(pool)
     .await?;
     Ok(id)
-}
-
-pub async fn create_batch_with_key(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    scan_id: Uuid,
-    batch_index: i32,
-    item_count: i32,
-    batch_key_id: Option<&str>,
-    external_batch_id: Option<&str>,
-) -> Result<ScanBatch, sqlx::Error> {
-    sqlx::query_as::<_, ScanBatch>(
-        r#"
-INSERT INTO scan_batches (tenant_id, scan_id, batch_index, item_count, batch_key_id, external_batch_id)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING tenant_id, id, scan_id, batch_index, status, item_count, created_at, updated_at, finished_at
-"#,
-    )
-    .bind(tenant_id)
-    .bind(scan_id)
-    .bind(batch_index)
-    .bind(item_count)
-    .bind(batch_key_id)
-    .bind(external_batch_id)
-    .fetch_one(pool)
-    .await
 }
 
 pub async fn get_scan(

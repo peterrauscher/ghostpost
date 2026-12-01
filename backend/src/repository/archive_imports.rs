@@ -1,49 +1,6 @@
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
-use std::fmt;
 use uuid::Uuid;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
-pub enum ImportStatus {
-    AwaitingUpload,
-    Uploaded,
-    Queued,
-    Parsing,
-    Normalizing,
-    Ready,
-    Failed,
-    Rejected,
-    Cancelled,
-    Deleting,
-    Deleted,
-}
-
-impl ImportStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::AwaitingUpload => "awaiting_upload",
-            Self::Uploaded => "uploaded",
-            Self::Queued => "queued",
-            Self::Parsing => "parsing",
-            Self::Normalizing => "normalizing",
-            Self::Ready => "ready",
-            Self::Failed => "failed",
-            Self::Rejected => "rejected",
-            Self::Cancelled => "cancelled",
-            Self::Deleting => "deleting",
-            Self::Deleted => "deleted",
-        }
-    }
-}
-
-impl fmt::Display for ImportStatus {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ArchiveImport {

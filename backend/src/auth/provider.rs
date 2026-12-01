@@ -41,8 +41,6 @@ pub enum ProviderError {
     /// Provider rate limit hit while issuing one-time codes.
     #[error("provider rate limited")]
     RateLimited,
-    #[error("provider not found")]
-    NotFound,
     #[error("webhook verification failed: {0}")]
     Webhook(String),
 }

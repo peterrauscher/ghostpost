@@ -10,7 +10,7 @@ use crate::auth::crypto::{
 };
 use crate::auth::problem::AuthProblem;
 use crate::auth::provider::{ProviderAuthSession, ProviderError, WorkosIdentityProvider};
-use crate::auth::store::{self, AuthSessionRow, OnboardingRow, UserRow};
+use crate::auth::store::{self, OnboardingRow, UserRow};
 use crate::auth::types::{
     AppSession, AuthClient, CsrfResponse, DeletionScheduled, DisclosureConsent, MeResponse,
     NativeExchangeResponse, NativeRefreshResponse, OnboardingAnswersDto, OnboardingState,
@@ -1146,9 +1146,4 @@ fn is_unique_violation(err: &sqlx::Error) -> bool {
         sqlx::Error::Database(db) => db.code().as_deref() == Some("23505"),
         _ => false,
     }
-}
-
-#[allow(dead_code)]
-pub fn session_row_client(row: &AuthSessionRow) -> Option<AuthClient> {
-    row.client.as_deref().and_then(AuthClient::parse)
 }

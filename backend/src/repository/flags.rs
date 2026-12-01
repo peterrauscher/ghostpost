@@ -41,31 +41,6 @@ pub struct FlagListRow {
     pub content_created_at: DateTime<Utc>,
 }
 
-pub async fn insert_flag(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    scan_id: Uuid,
-    content_item_id: Uuid,
-    user_id: Uuid,
-    risk_level: &str,
-) -> Result<FlaggedPost, sqlx::Error> {
-    sqlx::query_as::<_, FlaggedPost>(
-        r#"
-INSERT INTO flagged_posts (tenant_id, scan_id, content_item_id, user_id, risk_level)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING tenant_id, id, scan_id, content_item_id, user_id, risk_level, category,
-          reason_summary, evidence, review_status, closed_at, created_at, updated_at, hidden_at
-"#,
-    )
-    .bind(tenant_id)
-    .bind(scan_id)
-    .bind(content_item_id)
-    .bind(user_id)
-    .bind(risk_level)
-    .fetch_one(pool)
-    .await
-}
-
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ReviewAction {
     pub tenant_id: Uuid,
@@ -74,28 +49,6 @@ pub struct ReviewAction {
     pub user_id: Uuid,
     pub action: String,
     pub created_at: DateTime<Utc>,
-}
-
-pub async fn insert_review_action(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    flagged_post_id: Uuid,
-    user_id: Uuid,
-    action: &str,
-) -> Result<ReviewAction, sqlx::Error> {
-    sqlx::query_as::<_, ReviewAction>(
-        r#"
-INSERT INTO review_actions (tenant_id, flagged_post_id, user_id, action)
-VALUES ($1, $2, $3, $4)
-RETURNING tenant_id, id, flagged_post_id, user_id, action, created_at
-"#,
-    )
-    .bind(tenant_id)
-    .bind(flagged_post_id)
-    .bind(user_id)
-    .bind(action)
-    .fetch_one(pool)
-    .await
 }
 
 pub async fn insert_flag_full(

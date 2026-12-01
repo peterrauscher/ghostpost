@@ -1,5 +1,5 @@
 use crate::config::LogFormat;
-use crate::error::{AppError, AppResult};
+use crate::error::AppResult;
 use std::env;
 use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
@@ -33,8 +33,4 @@ pub fn init(format: LogFormat) -> AppResult<()> {
         tracing::debug!(error = %err, "telemetry already initialized");
     }
     Ok(())
-}
-
-pub fn init_or_config_err(format: LogFormat) -> AppResult<()> {
-    init(format).map_err(|err| AppError::Config(err.to_string()))
 }

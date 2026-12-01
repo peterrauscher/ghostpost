@@ -1,12 +1,10 @@
 use crate::api::router::AppState;
 use crate::auth::cookies::{parse_cookie, SESSION_COOKIE};
 use crate::auth::problem::AuthProblem;
-use crate::auth::service::AuthService;
 use crate::auth::types::{AppSession, AuthClient, TenantContext};
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{header, Method};
-use std::sync::Arc;
 
 pub struct AuthSession(pub AppSession);
 pub struct Tenant(pub TenantContext);
@@ -105,9 +103,4 @@ pub async fn enforce_web_mutation_guards(
         .and_then(|v| v.to_str().ok())
         .ok_or_else(|| AuthProblem::forbidden("missing CSRF token"))?;
     state.auth.validate_csrf(session, csrf).await
-}
-
-#[allow(dead_code)]
-pub fn auth_service(state: &AppState) -> Arc<AuthService> {
-    state.auth.clone()
 }
