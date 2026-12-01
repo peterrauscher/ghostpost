@@ -625,7 +625,8 @@ the first write, and only if the old database was untouched.
 ## Appendix: legacy HTPC source recovery
 
 Retained for recovery of the previous production VM, not for production
-bootstrap. `scripts/htpc/` must not be used to create a new host. On 2026-11-13,
+bootstrap. Its provisioning scripts were removed from the tree; recover them
+with `git log -- scripts/htpc`. On 2026-11-13,
 a libvirt disk snapshot `pre-ovh-recovery-20261113T170417324Z` was taken before a
 user-approved reset. SSH and the old API recovered, allowing a fresh final dump.
 After cutover only its PostgreSQL container remains running; the former writers
@@ -639,11 +640,9 @@ hypervisor level (ebtables nwfilter).
 - Network: `ghostpost` (192.168.150.0/24 NAT, bridge `virbr-ghost`)
 - Static IP: `192.168.150.10` (MAC `52:54:00:67:70:01`)
 - Laptop SSH alias: `ghostpost-vm` (ProxyJump through `htpc`)
-- Provisioning files, kept for recovery only: `scripts/htpc/create-vm.sh`
-  (idempotent; downloads and checks the Ubuntu 24.04 cloud image, defines the
-  `ghostpost-no-lan` and `ghostpost-egress` nwfilters, the `ghostpost` network
-  and pool, then `virt-install` with cloud-init), `network.xml`,
-  `nwfilter-*.xml`, `user-data.yaml`.
+- Provisioning (`create-vm.sh`, the libvirt network and nwfilter XML, and the
+  cloud-init `user-data.yaml`) is no longer in the tree; see
+  `git log -- scripts/htpc`.
 
 Egress isolation: the VM interface used `filterref.filter=ghostpost-egress`,
 which evaluated `ghostpost-no-lan` first. It accepted DNS (UDP/TCP 53) to

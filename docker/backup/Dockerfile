@@ -1,4 +1,4 @@
-# Nightly encrypted Postgres backup to R2. Same Postgres major as the server.
+# Daily encrypted Postgres backup to R2. Same Postgres major as the server.
 FROM postgres:17-bookworm@sha256:4f736ae292687621d4dbe0d499ffd024a36bd2ee7d8ca6f2ccd4c800f047b394
 RUN apt-get update \
     && apt-get install -y --no-install-recommends age curl ca-certificates \
