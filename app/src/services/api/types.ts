@@ -51,18 +51,27 @@ export interface SignedPut {
   headers: Record<string, string>;
 }
 
+/** Mirrors the archive_imports.status CHECK in the backend migrations. */
+export const ARCHIVE_IMPORT_STATUSES = [
+  'awaiting_upload',
+  'uploaded',
+  'queued',
+  'parsing',
+  'normalizing',
+  'ready',
+  'failed',
+  'rejected',
+  'cancelled',
+  'deleting',
+  'deleted',
+] as const;
+
+export type ArchiveImportStatus = (typeof ARCHIVE_IMPORT_STATUSES)[number];
+
 export interface ArchiveImport {
   id: string;
   platform: PlatformId;
-  status:
-    | 'reserved'
-    | 'uploaded'
-    | 'queued'
-    | 'normalizing'
-    | 'ready'
-    | 'failed'
-    | 'deleted'
-    | 'cancelled';
+  status: ArchiveImportStatus;
   errorCode?: string | null;
   upload?: SignedPut;
   expiresAt?: string;
