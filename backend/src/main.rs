@@ -144,7 +144,6 @@ async fn run_serve(config: Config, role: ServeRole) -> anyhow::Result<()> {
         let app_state = ghostpost_backend::api::router::AppState {
             pool: pool.clone(),
             restore_replay_pending: config.restore_replay_pending,
-            worker_ready: matches!(role, ServeRole::All),
             auth: auth.clone(),
         };
         let blob_store = build_blob_store().await?;

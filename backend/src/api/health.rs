@@ -27,9 +27,6 @@ pub async fn ready(State(state): State<AppState>) -> Response {
             .into_response();
     }
 
-    // For --role all the worker is initialized in-process; api-only only needs DB.
-    let _ = state.worker_ready;
-
     match sqlx::query_scalar!("SELECT 1").fetch_one(&state.pool).await {
         Ok(_) => (StatusCode::OK, Json(ReadyBody { status: "ready" })).into_response(),
         Err(err) => {

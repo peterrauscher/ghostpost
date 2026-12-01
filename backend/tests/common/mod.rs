@@ -300,7 +300,6 @@ pub fn build_app_with_blob_store(
         AppState {
             pool,
             restore_replay_pending: false,
-            worker_ready: true,
             auth,
         },
         blob_store,
@@ -316,7 +315,6 @@ pub fn build_app_with_config(
     router::build(AppState {
         pool,
         restore_replay_pending: false,
-        worker_ready: true,
         auth,
     })
 }

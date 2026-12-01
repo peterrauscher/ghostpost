@@ -14,8 +14,6 @@ use tower_http::trace::TraceLayer;
 pub struct AppState {
     pub pool: PgPool,
     pub restore_replay_pending: bool,
-    /// True when process also runs the worker (`--role all`).
-    pub worker_ready: bool,
     pub auth: Arc<AuthService>,
 }
 
