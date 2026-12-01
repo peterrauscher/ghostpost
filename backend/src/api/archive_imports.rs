@@ -157,8 +157,47 @@ pub async fn reserve(
             Some("INVALID_ARCHIVE_RESERVATION"),
         ));
     }
-    if let Some(payload)=sqlx::query_scalar::<_,serde_json::Value>("SELECT upload_reservation FROM archive_imports WHERE tenant_id=$1 AND user_id=$2 AND reserve_idempotency_key=$3").bind(session.tenant_id).bind(session.user_id).bind(&idem).fetch_optional(&state.pool).await.map_err(db_problem)? {
-        return Ok((StatusCode::CREATED,Json(payload)));
+    if let Some(row)=sqlx::query("SELECT id,status,raw_storage_key,byte_size,content_type FROM archive_imports WHERE tenant_id=$1 AND user_id=$2 AND reserve_idempotency_key=$3").bind(session.tenant_id).bind(session.user_id).bind(&idem).fetch_optional(&state.pool).await.map_err(db_problem)? {
+        let status: String = row.get("status");
+        if status != "awaiting_upload" {
+            return Err(problem(
+                StatusCode::CONFLICT,
+                "Upload reservation is no longer open",
+                Some("UPLOAD_RESERVATION_CLOSED"),
+            ));
+        }
+        let id: Uuid = row.get("id");
+        let storage_key: String = row.get("raw_storage_key");
+        let byte_size: i64 = row.get("byte_size");
+        let content_type: String = row.get("content_type");
+        let content_length = u64::try_from(byte_size).map_err(|_| {
+            problem(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Archive import operation failed",
+                None,
+            )
+        })?;
+        let put = blob
+            .presign_put_archive(&storage_key, content_length, &content_type, UPLOAD_TTL)
+            .await
+            .map_err(blob_problem)?;
+        let expires_at = put.expires_at;
+        let payload = serde_json::to_value(reserve_body(id, put)).map_err(|_| {
+            problem(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Archive import operation failed",
+                None,
+            )
+        })?;
+        let updated = sqlx::query("UPDATE archive_imports SET upload_reservation=$4,upload_expires_at=$5,updated_at=now() WHERE tenant_id=$1 AND user_id=$2 AND id=$3 AND status='awaiting_upload'").bind(session.tenant_id).bind(session.user_id).bind(id).bind(&payload).bind(expires_at).execute(&state.pool).await.map_err(db_problem)?;
+        if updated.rows_affected() == 0 {
+            return Err(problem(
+                StatusCode::CONFLICT,
+                "Upload reservation is no longer open",
+                Some("UPLOAD_RESERVATION_CLOSED"),
+            ));
+        }
+        return Ok((StatusCode::CREATED, Json(payload)));
     }
     let id = Uuid::new_v4();
     let storage_key = format!("archive-imports/{id}/source.zip");

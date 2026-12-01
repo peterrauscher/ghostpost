@@ -1,6 +1,7 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use common::blob::{reserved_key, BlobCall, InMemoryBlobStore};
 use common::fixtures;
 use common::*;
@@ -216,10 +217,31 @@ async fn reserve_validates_platform_length_type_and_replays_one_server_minted_ke
     )
     .await;
     assert_eq!(replay.status, StatusCode::CREATED, "{}", replay.text());
+    let replay_body = replay.json();
     assert_eq!(
-        replay.json(),
-        first_body,
-        "idempotent replay returns the same reservation and policy"
+        replay_body["id"], first_body["id"],
+        "idempotent replay keeps one import and its upload policy"
+    );
+    assert_eq!(
+        replay_body["upload"]["method"],
+        first_body["upload"]["method"]
+    );
+    assert_eq!(
+        replay_body["upload"]["headers"],
+        first_body["upload"]["headers"]
+    );
+    let replay_url =
+        url::Url::parse(replay_body["upload"]["url"].as_str().expect("upload URL")).unwrap();
+    assert_eq!(
+        replay_url.path(),
+        url.path(),
+        "replay re-signs the same storage key"
+    );
+    let first_expiry: DateTime<Utc> = first_body["expiresAt"].as_str().unwrap().parse().unwrap();
+    let replay_expiry: DateTime<Utc> = replay_body["expiresAt"].as_str().unwrap().parse().unwrap();
+    assert!(
+        replay_expiry >= first_expiry,
+        "replay returns a freshly signed expiry so the upload stays usable"
     );
 
     let user_id = Uuid::parse_str(session["user"]["id"].as_str().unwrap()).unwrap();
@@ -278,6 +300,162 @@ async fn reserve_validates_platform_length_type_and_replays_one_server_minted_ke
             );
         }
     }
+}
+
+#[tokio::test]
+async fn reserve_re_signs_an_expired_upload_reservation_and_refuses_a_closed_one() {
+    ensure_migrated().await;
+    let pool = app_pool().await;
+    let workos = Arc::new(MockWorkos::new());
+    let blob = Arc::new(InMemoryBlobStore::default());
+    let app = build_app_with_blob_store(pool.clone(), workos.clone(), KEY_K1_JSON, blob.clone());
+    let (session, token) = login_native(&app, &workos, &unique_workos_id("archive-presign")).await;
+    let headers = with_idempotency(bearer_headers(&token), "archive-presign-replay");
+    let body = json!({
+        "platform": "reddit",
+        "contentLength": 12,
+        "contentType": "application/zip"
+    });
+
+    let first = call(
+        &app,
+        Method::POST,
+        "/v1/archive-imports",
+        None,
+        &headers,
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.text());
+    let first_body = first.json();
+    let import_id = first_body["id"].as_str().expect("archive id").to_string();
+    let import_uuid = Uuid::parse_str(&import_id).unwrap();
+    let storage_key = reserved_key(&first_body).to_string();
+    assert_eq!(
+        blob.calls().len(),
+        1,
+        "the initial reservation presigns once"
+    );
+
+    let user_id = Uuid::parse_str(session["user"]["id"].as_str().unwrap()).unwrap();
+    let tenant_id: Uuid = sqlx::query_scalar("SELECT tenant_id FROM users WHERE id=$1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    // Simulate the upload window elapsing: both the authoritative column and the
+    // stored reservation body now advertise an expiry in the past.
+    let stale_at = Utc::now() - ChronoDuration::minutes(5);
+    let updated = sqlx::query(
+        "UPDATE archive_imports SET upload_expires_at=$3, upload_reservation=jsonb_set(upload_reservation,'{expiresAt}',to_jsonb($4::text)), updated_at=now() WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(import_uuid)
+    .bind(stale_at)
+    .bind(stale_at.to_rfc3339())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(updated.rows_affected(), 1);
+
+    let replay = call(
+        &app,
+        Method::POST,
+        "/v1/archive-imports",
+        None,
+        &headers,
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(replay.status, StatusCode::CREATED, "{}", replay.text());
+    let replay_body = replay.json();
+    assert_eq!(
+        replay_body["id"], import_id,
+        "replay keeps the same import id"
+    );
+    let expires_at: DateTime<Utc> = replay_body["expiresAt"]
+        .as_str()
+        .expect("expiresAt")
+        .parse()
+        .expect("RFC3339 expiresAt");
+    assert!(
+        expires_at > Utc::now(),
+        "an expired reservation replay must return a usable expiry, got {expires_at}"
+    );
+    let presigns = blob
+        .calls()
+        .iter()
+        .filter(|call| matches!(call, BlobCall::Presign { key, .. } if key == &storage_key))
+        .count();
+    assert_eq!(
+        presigns, 2,
+        "an expired replay re-signs the stored key instead of returning the stale body"
+    );
+    let stored_expiry: DateTime<Utc> = sqlx::query_scalar(
+        "SELECT upload_expires_at FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(import_uuid)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        (stored_expiry.timestamp_micros() - expires_at.timestamp_micros()).abs() <= 1,
+        "the authoritative expiry must match the re-signed body: {stored_expiry} vs {expires_at}"
+    );
+
+    // The replayed reservation must get past complete's expiry check. A missing
+    // object could still fail later, but UPLOAD_EXPIRED must not appear.
+    blob.put(
+        &storage_key,
+        "\"etag-replayed\"",
+        "application/zip",
+        &b"PK synthetic"[..],
+    );
+    let complete = call(
+        &app,
+        Method::POST,
+        &format!("/v1/archive-imports/{import_id}/complete"),
+        None,
+        &with_idempotency(bearer_headers(&token), "archive-presign-complete"),
+        None,
+    )
+    .await;
+    assert_eq!(complete.status, StatusCode::ACCEPTED, "{}", complete.text());
+    assert_eq!(complete.json()["status"], "queued");
+
+    // Completion moved the row off awaiting_upload: a reserve replay must not
+    // mint another upload URL for it.
+    blob.clear_calls();
+    let closed = call(
+        &app,
+        Method::POST,
+        "/v1/archive-imports",
+        None,
+        &headers,
+        Some(body),
+    )
+    .await;
+    assert_eq!(closed.status, StatusCode::CONFLICT, "{}", closed.text());
+    closed.assert_problem_json();
+    assert_eq!(
+        closed.problem_code().as_deref(),
+        Some("UPLOAD_RESERVATION_CLOSED")
+    );
+    assert!(
+        blob.calls().is_empty(),
+        "a closed reservation is rejected before presigning"
+    );
+    let imports: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM archive_imports WHERE tenant_id=$1 AND user_id=$2",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(imports, 1, "replays never create a second import row");
 }
 
 #[tokio::test]
