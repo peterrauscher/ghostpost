@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { api } from '@/services/api';
 import { ApiError } from '@/services/api/problem';
+import { shouldClearSession } from '@/providers/auth-session-policy';
 import {
   clearLocalSession,
   getBearerToken,
@@ -58,9 +59,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const profile = await api.getProfile();
       setUser(profile);
       setStatus('authenticated');
-    } catch {
-      setUser(null);
-      setStatus('unauthenticated');
+      setError(null);
+    } catch (cause) {
+      if (shouldClearSession(cause)) {
+        setUser(null);
+        setStatus('unauthenticated');
+        setError(null);
+
+        return;
+      }
+
+      setError(
+        cause instanceof Error && cause.message
+          ? cause.message
+          : 'Could not load your profile.',
+      );
     }
   }, []);
 
