@@ -50,6 +50,8 @@ fn platform(value: &str) -> Result<ArchivePlatform, ImportError> {
     match value {
         "reddit" => Ok(ArchivePlatform::Reddit),
         "x" => Ok(ArchivePlatform::X),
+        "instagram" => Ok(ArchivePlatform::Instagram),
+        "tiktok" => Ok(ArchivePlatform::TikTok),
         _ => Err(ImportErrorCode::PlatformMismatch.into()),
     }
 }
@@ -384,6 +386,15 @@ pub async fn normalize(
                 FormatConfidence::Compatible
             },
         ),
+        ArchivePlatform::Instagram => (FormatFamily::InstagramJson, FormatConfidence::Compatible),
+        ArchivePlatform::TikTok => (
+            if names.iter().any(|name| name.ends_with(".json")) {
+                FormatFamily::TikTokJson
+            } else {
+                FormatFamily::TikTokTxt
+            },
+            FormatConfidence::Compatible,
+        ),
     };
 
     let (tx, mut rx) = tokio::sync::mpsc::channel(import::limits::PARSE_CHANNEL_CAPACITY);
@@ -405,7 +416,9 @@ pub async fn normalize(
     let consumed: Result<(), ImportError> = async {
         while let Some(parsed) = rx.recv().await {
             match parsed {
-                ParsedItem::Reddit(record) => {
+                ParsedItem::Reddit(record)
+                | ParsedItem::Instagram(record)
+                | ParsedItem::TikTok(record) => {
                     let hmac = content_hmac(&secret, item.tenant_id, &record)?;
                     staging::stage(pool, item.tenant_id, import_id, &record, &hmac)
                         .await

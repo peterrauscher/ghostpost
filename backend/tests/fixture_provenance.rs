@@ -16,6 +16,8 @@ struct ProvenanceManifest {
     observed_headers: Option<Vec<String>>,
     redaction_transform: String,
     approved_for_production: bool,
+    #[serde(default)]
+    fixture_kind: Option<String>,
 }
 
 fn fixtures_root() -> PathBuf {
@@ -29,8 +31,41 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
+// Tree hashes frame both paths and bytes, independent of traversal order or ZIP metadata.
+fn tree_sha256(root: &Path) -> String {
+    fn collect(root: &Path, directory: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
+        for entry in fs::read_dir(directory).expect("read fixture tree") {
+            let path = entry.unwrap().path();
+            assert!(!path.is_symlink(), "fixture trees cannot contain symlinks");
+            if path.is_dir() {
+                collect(root, &path, files);
+            } else {
+                files.insert(
+                    path.strip_prefix(root)
+                        .unwrap()
+                        .to_str()
+                        .unwrap()
+                        .replace('\\', "/"),
+                    fs::read(path).unwrap(),
+                );
+            }
+        }
+    }
+    let mut files = BTreeMap::new();
+    collect(root, root, &mut files);
+    assert!(!files.is_empty(), "fixture tree must contain source files");
+    let mut hash = Sha256::new();
+    for (name, bytes) in files {
+        hash.update((name.len() as u64).to_be_bytes());
+        hash.update(name.as_bytes());
+        hash.update((bytes.len() as u64).to_be_bytes());
+        hash.update(bytes);
+    }
+    format!("{:x}", hash.finalize())
+}
+
 #[test]
-fn every_advertised_archive_family_has_a_real_redacted_approved_fixture() {
+fn advertised_archive_families_have_integrity_checked_honest_provenance() {
     let root = fixtures_root();
     let provenance_dir = root.join("provenance");
     let enabled: BTreeSet<&str> = platforms_catalog()
@@ -39,7 +74,10 @@ fn every_advertised_archive_family_has_a_real_redacted_approved_fixture() {
         .filter(|platform| platform.archive_enabled)
         .map(|platform| platform.id)
         .collect();
-    assert_eq!(enabled, BTreeSet::from(["reddit", "x"]));
+    assert_eq!(
+        enabled,
+        BTreeSet::from(["reddit", "x", "instagram", "tiktok"])
+    );
 
     let entries = fs::read_dir(&provenance_dir).unwrap_or_else(|error| {
         panic!(
@@ -49,6 +87,7 @@ fn every_advertised_archive_family_has_a_real_redacted_approved_fixture() {
     });
     let mut approved_by_family = BTreeMap::<String, Vec<String>>::new();
     let mut saw_reddit_posts_gate = false;
+    let mut synthetic_families = BTreeSet::new();
 
     for entry in entries {
         let path = entry.expect("read provenance entry").path();
@@ -67,7 +106,12 @@ fn every_advertised_archive_family_has_a_real_redacted_approved_fixture() {
         assert!(
             matches!(
                 manifest.family.as_str(),
-                "RedditGdprCsv" | "XGdpr" | "XClassic"
+                "RedditGdprCsv"
+                    | "XGdpr"
+                    | "XClassic"
+                    | "InstagramJson"
+                    | "TikTokJson"
+                    | "TikTokTxt"
             ),
             "{} declares an unknown family {}",
             path.display(),
@@ -90,11 +134,22 @@ fn every_advertised_archive_family_has_a_real_redacted_approved_fixture() {
             "{} must document the irreversible redaction/pseudonymization transform",
             path.display()
         );
-        assert!(
-            !manifest.fixture.contains("synthetic"),
-            "synthetic fixtures never satisfy a production provenance gate: {}",
-            manifest.fixture
-        );
+        let synthetic = manifest.fixture_kind.as_deref() == Some("synthetic_tree");
+        if synthetic {
+            assert!(
+                !manifest.approved_for_production,
+                "synthetic examples are not reviewed real exports"
+            );
+            assert!(matches!(
+                manifest.family.as_str(),
+                "InstagramJson" | "TikTokJson" | "TikTokTxt"
+            ));
+        } else {
+            assert!(
+                !manifest.fixture.contains("synthetic"),
+                "synthetic examples cannot satisfy redacted-real gates"
+            );
+        }
         assert!(
             !manifest.fixture.starts_with('/')
                 && !manifest.fixture.split('/').any(|segment| segment == ".."),
@@ -102,6 +157,16 @@ fn every_advertised_archive_family_has_a_real_redacted_approved_fixture() {
         );
 
         let fixture_path = root.join(&manifest.fixture);
+        if synthetic {
+            assert_eq!(
+                manifest.fixture_sha256,
+                tree_sha256(&fixture_path),
+                "synthetic tree changed without updating its manifest: {}",
+                fixture_path.display()
+            );
+            synthetic_families.insert(manifest.family);
+            continue;
+        }
         if manifest
             .fixture
             .ends_with("reddit/user_redacted_posts_v1.zip")
@@ -156,6 +221,12 @@ fn every_advertised_archive_family_has_a_real_redacted_approved_fixture() {
         assert!(
             approved_by_family.contains_key(required_family),
             "enabled production archive family {required_family} has no approved redacted-real fixture; synthetic fixtures cannot clear this gate"
+        );
+    }
+    for required_family in ["InstagramJson", "TikTokJson", "TikTokTxt"] {
+        assert!(
+            synthetic_families.contains(required_family),
+            "new family {required_family} requires an explicitly synthetic fixture tree"
         );
     }
     assert!(

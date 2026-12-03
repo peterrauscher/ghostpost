@@ -190,7 +190,7 @@ JOIN archive_import_content_items l
 JOIN archive_imports a
   ON a.tenant_id = l.tenant_id AND a.id = l.import_id
 WHERE c.tenant_id = $1 AND c.user_id = $2 AND a.status = 'ready'
-  AND c.platform IN ('reddit', 'x')
+  AND c.platform IN ('reddit', 'x', 'instagram', 'tiktok')
 ORDER BY c.source_logical_id NULLS LAST, c.id
 "#,
         )
@@ -207,7 +207,7 @@ FROM content_items c
 JOIN archive_import_content_items l
   ON l.tenant_id = c.tenant_id AND l.content_item_id = c.id
 WHERE c.tenant_id = $1 AND c.user_id = $2 AND l.import_id = ANY($3)
-  AND c.platform IN ('reddit', 'x')
+  AND c.platform IN ('reddit', 'x', 'instagram', 'tiktok')
 ORDER BY c.source_logical_id NULLS LAST, c.id
 "#,
         )
