@@ -22,8 +22,6 @@ struct RawKey {
     secret: String,
 }
 
-
-
 fn strip_wrapping_quotes(raw: &str) -> &str {
     let bytes = raw.as_bytes();
     if bytes.len() >= 2 {
@@ -48,7 +46,10 @@ impl SessionKeyring {
         }
         let mut keys = Vec::with_capacity(raw.len());
         for item in raw {
-            if !item.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+            if !item
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
                 || item.id.is_empty()
             {
                 return Err(AppError::Config(format!(
@@ -62,7 +63,10 @@ impl SessionKeyring {
                     base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(item.secret.trim())
                 })
                 .map_err(|err| {
-                    AppError::Config(format!("APP_SESSION_KEYS secret for {} invalid base64: {err}", item.id))
+                    AppError::Config(format!(
+                        "APP_SESSION_KEYS secret for {} invalid base64: {err}",
+                        item.id
+                    ))
                 })?;
             if decoded.len() != 32 {
                 return Err(AppError::Config(format!(

@@ -75,7 +75,10 @@ impl Write for Counted {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
         self.written = self.written.saturating_add(buffer.len());
         if self.written > limits::MAX_JSON_ELEMENT_BYTES {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "element too large"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "element too large",
+            ));
         }
         Ok(buffer.len())
     }
@@ -99,10 +102,12 @@ pub fn check_element(value: &Value) -> Result<(), ImportError> {
 /// Parses one raw JSON value obtained from `stream_array`, applying
 /// `check_element` after decoding.
 pub fn parse_element(bytes: &[u8]) -> Result<Value, ImportError> {
-    if bytes.len() > limits::MAX_JSON_ELEMENT_BYTES { return Err(ImportErrorCode::ResourceLimit.into()); }
+    if bytes.len() > limits::MAX_JSON_ELEMENT_BYTES {
+        return Err(ImportErrorCode::ResourceLimit.into());
+    }
     std::str::from_utf8(bytes).map_err(|_| ImportError::from(ImportErrorCode::InvalidEncoding))?;
-    let value: Value =
-        serde_json::from_slice(bytes).map_err(|_| ImportError::from(ImportErrorCode::InvalidSchema))?;
+    let value: Value = serde_json::from_slice(bytes)
+        .map_err(|_| ImportError::from(ImportErrorCode::InvalidSchema))?;
     check_element(&value)?;
     Ok(value)
 }
@@ -165,7 +170,8 @@ pub fn stream_array<R: Read>(
     let mut prefix = Vec::new();
     let (mut in_string, mut escaped) = (false, false);
     loop {
-        let byte = limited_byte(&mut reader, &mut consumed)?.ok_or_else(|| ImportError::from(ImportErrorCode::InvalidSchema))?;
+        let byte = limited_byte(&mut reader, &mut consumed)?
+            .ok_or_else(|| ImportError::from(ImportErrorCode::InvalidSchema))?;
         if in_string {
             prefix.push(byte);
             if escaped {
@@ -197,7 +203,8 @@ pub fn stream_array<R: Read>(
     let mut first = true;
     let mut count = 0usize;
     loop {
-        let byte = limited_byte(&mut reader, &mut consumed)?.ok_or_else(|| ImportError::from(ImportErrorCode::InvalidSchema))?;
+        let byte = limited_byte(&mut reader, &mut consumed)?
+            .ok_or_else(|| ImportError::from(ImportErrorCode::InvalidSchema))?;
         if in_string {
             buffer.push(byte);
             if escaped {
@@ -287,24 +294,62 @@ mod tests {
     #[test]
     fn stream_accepts_bom_and_rejects_bad_documents() {
         let mut values = Vec::new();
-        stream_array(Cursor::new(b"\xef\xbb\xbf[1,2]"), |_, raw| { values.push(parse_element(raw)?); Ok(()) }).unwrap();
+        stream_array(Cursor::new(b"\xef\xbb\xbf[1,2]"), |_, raw| {
+            values.push(parse_element(raw)?);
+            Ok(())
+        })
+        .unwrap();
         assert_eq!(values, vec![serde_json::json!(1), serde_json::json!(2)]);
-        assert_eq!(code(stream_array(Cursor::new(b"[1,2"), |_, _| Ok(()))), "invalid_schema");
+        assert_eq!(
+            code(stream_array(Cursor::new(b"[1,2"), |_, _| Ok(()))),
+            "invalid_schema"
+        );
         assert_eq!(code(parse_element(b"\"\xff\"")), "invalid_encoding");
     }
 
     #[test]
     fn stream_enforces_nesting_and_element_limits() {
-        let accepted = format!("{}0{}", "[".repeat(limits::MAX_JSON_NESTING), "]".repeat(limits::MAX_JSON_NESTING));
-        assert_eq!(stream_array(Cursor::new(accepted), |_, _| Ok(())).unwrap(), 1);
-        let nested = format!("{}0{}", "[".repeat(limits::MAX_JSON_NESTING + 1), "]".repeat(limits::MAX_JSON_NESTING + 1));
-        assert_eq!(code(stream_array(Cursor::new(nested), |_, _| Ok(()))), "resource_limit");
-        let wrapped = |levels: usize| format!("{{\"k\":{}0{}}}", "[".repeat(levels), "]".repeat(levels));
-        assert_eq!(stream_array(Cursor::new(wrapped(limits::MAX_JSON_NESTING - 1)), |_, _| Ok(())).unwrap(), 1);
-        assert_eq!(code(stream_array(Cursor::new(wrapped(limits::MAX_JSON_NESTING)), |_, _| Ok(()))), "resource_limit");
+        let accepted = format!(
+            "{}0{}",
+            "[".repeat(limits::MAX_JSON_NESTING),
+            "]".repeat(limits::MAX_JSON_NESTING)
+        );
+        assert_eq!(
+            stream_array(Cursor::new(accepted), |_, _| Ok(())).unwrap(),
+            1
+        );
+        let nested = format!(
+            "{}0{}",
+            "[".repeat(limits::MAX_JSON_NESTING + 1),
+            "]".repeat(limits::MAX_JSON_NESTING + 1)
+        );
+        assert_eq!(
+            code(stream_array(Cursor::new(nested), |_, _| Ok(()))),
+            "resource_limit"
+        );
+        let wrapped =
+            |levels: usize| format!("{{\"k\":{}0{}}}", "[".repeat(levels), "]".repeat(levels));
+        assert_eq!(
+            stream_array(
+                Cursor::new(wrapped(limits::MAX_JSON_NESTING - 1)),
+                |_, _| Ok(())
+            )
+            .unwrap(),
+            1
+        );
+        assert_eq!(
+            code(stream_array(
+                Cursor::new(wrapped(limits::MAX_JSON_NESTING)),
+                |_, _| Ok(())
+            )),
+            "resource_limit"
+        );
         let mut huge = Vec::with_capacity(limits::MAX_JSON_ELEMENT_BYTES + 64);
         huge.extend_from_slice(b"[{\"x\":\"");
-        huge.extend(std::iter::repeat_n(b'a', limits::MAX_JSON_ELEMENT_BYTES + 1));
+        huge.extend(std::iter::repeat_n(
+            b'a',
+            limits::MAX_JSON_ELEMENT_BYTES + 1,
+        ));
         huge.extend_from_slice(b"\"}]");
         let mut parsed = 0usize;
         let error = stream_array(Cursor::new(huge), |_, _| {
@@ -319,33 +364,66 @@ mod tests {
     #[test]
     fn unterminated_strings_hit_element_cap_before_end_of_input() {
         let mut input = b"[\"".to_vec();
-        input.extend(std::iter::repeat_n(b'x', limits::MAX_JSON_ELEMENT_BYTES + 1));
-        assert_eq!(code(stream_array(Cursor::new(input), |_, _| Ok(()))), "resource_limit");
+        input.extend(std::iter::repeat_n(
+            b'x',
+            limits::MAX_JSON_ELEMENT_BYTES + 1,
+        ));
+        assert_eq!(
+            code(stream_array(Cursor::new(input), |_, _| Ok(()))),
+            "resource_limit"
+        );
     }
 
     #[test]
     fn stream_array_handles_bare_and_wrapped_collections() {
         let mut seen = Vec::new();
-        stream_array(Cursor::new(br#" [ {"a":1}, {"b":[2]} ] "#.to_vec()), |wrapper, raw| {
-            seen.push((wrapper.map(str::to_owned), std::str::from_utf8(raw).unwrap().trim().to_owned()));
-            Ok(())
-        })
+        stream_array(
+            Cursor::new(br#" [ {"a":1}, {"b":[2]} ] "#.to_vec()),
+            |wrapper, raw| {
+                seen.push((
+                    wrapper.map(str::to_owned),
+                    std::str::from_utf8(raw).unwrap().trim().to_owned(),
+                ));
+                Ok(())
+            },
+        )
         .unwrap();
-        assert_eq!(seen, vec![
-            (None, "{\"a\":1}".into()),
-            (None, "{\"b\":[2]}".into()),
-        ]);
+        assert_eq!(
+            seen,
+            vec![(None, "{\"a\":1}".into()), (None, "{\"b\":[2]}".into()),]
+        );
         let mut seen = Vec::new();
-        let count = stream_array(Cursor::new(br#"{"ig_stories":[]}"#.to_vec()), |wrapper, _| {
-            seen.push(wrapper.map(str::to_owned));
-            Ok(())
-        })
+        let count = stream_array(
+            Cursor::new(br#"{"ig_stories":[]}"#.to_vec()),
+            |wrapper, _| {
+                seen.push(wrapper.map(str::to_owned));
+                Ok(())
+            },
+        )
         .unwrap();
         assert_eq!(count, 0);
         assert!(seen.is_empty());
-        assert_eq!(code(stream_array(Cursor::new(br#"{"a":[],"b":[]}"#.to_vec()), |_, _| Ok(()))), "unsupported_format_version");
-        assert_eq!(code(stream_array(Cursor::new(br#"[1] trailing"#.to_vec()), |_, _| Ok(()))), "invalid_schema");
-        assert_eq!(code(stream_array(Cursor::new(br#"[1,]"#.to_vec()), |_, _| Ok(()))), "invalid_schema");
+        assert_eq!(
+            code(stream_array(
+                Cursor::new(br#"{"a":[],"b":[]}"#.to_vec()),
+                |_, _| Ok(())
+            )),
+            "unsupported_format_version"
+        );
+        assert_eq!(
+            code(stream_array(
+                Cursor::new(br#"[1] trailing"#.to_vec()),
+                |_, _| Ok(())
+            )),
+            "invalid_schema"
+        );
+        assert_eq!(
+            code(stream_array(
+                Cursor::new(br#"[1,]"#.to_vec()),
+                |_, _| Ok(())
+            )),
+            "invalid_schema"
+        );
     }
 
     #[test]
@@ -363,11 +441,16 @@ mod tests {
             "]".repeat(limits::MAX_JSON_NESTING + 1)
         ))
         .unwrap();
-        assert_eq!(check_element(&deep).expect_err("too nested").code, "resource_limit");
+        assert_eq!(
+            check_element(&deep).expect_err("too nested").code,
+            "resource_limit"
+        );
         let large = Value::String("a".repeat(limits::MAX_JSON_ELEMENT_BYTES + 1));
-        assert_eq!(check_element(&large).expect_err("too large").code, "resource_limit");
+        assert_eq!(
+            check_element(&large).expect_err("too large").code,
+            "resource_limit"
+        );
     }
-
 
     #[test]
     fn stream_caps_raw_element_spans_not_just_reserialized_size() {
@@ -375,6 +458,11 @@ mod tests {
         // element whose reserialized form is small must still hit the raw cap.
         let escaped = "\\u0061".repeat(limits::MAX_JSON_ELEMENT_BYTES / 6 + 2);
         let document = format!("[\"{escaped}\"]");
-        assert_eq!(code(stream_array(Cursor::new(document.into_bytes()), |_, _| Ok(()))), "resource_limit");
+        assert_eq!(
+            code(stream_array(Cursor::new(document.into_bytes()), |_, _| Ok(
+                ()
+            ))),
+            "resource_limit"
+        );
     }
 }

@@ -3,20 +3,21 @@
 #![allow(dead_code)]
 
 pub mod blob;
+pub mod fixtures;
 
 use async_trait::async_trait;
 use axum::body::Body;
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode};
 use axum::Router;
 use ghostpost_backend::api::router::{self, AppState};
-use ghostpost_backend::blob::BlobStore;
 use ghostpost_backend::auth::crypto::derive_key32;
 use ghostpost_backend::auth::keys::SessionKeyring;
-use ghostpost_backend::auth::{
-    AuthConfig, AuthService, AuthorizeUrlRequest, ProviderError, ProviderUser,
-    VerifiedWebhookEvent, WorkosIdentityProvider,
-};
 pub use ghostpost_backend::auth::ProviderAuthSession;
+use ghostpost_backend::auth::{
+    AuthConfig, AuthService, ProviderError, ProviderUser, VerifiedWebhookEvent,
+    WorkosIdentityProvider,
+};
+use ghostpost_backend::blob::BlobStore;
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
 use http_body_util::BodyExt;
@@ -29,9 +30,10 @@ use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-
 pub const WEB_ORIGIN: &str = "http://localhost:8081";
 pub const DISCLOSURE_VERSION: &str = "2026-07-23";
+/// One-time code the mock accepts for `login_web` / `login_native`.
+pub const LOGIN_CODE: &str = "424242";
 
 pub const KEY_K1_JSON: &str =
     r#"[{"id":"k1","secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]"#;
@@ -42,17 +44,19 @@ pub const KEY_K2_FRONT_JSON: &str = concat!(
 
 #[derive(Default)]
 pub struct MockInner {
-    pub sessions_by_code: HashMap<String, ProviderAuthSession>,
     pub refresh_by_token: HashMap<String, ProviderAuthSession>,
-    pub force_exchange_err: Option<String>,
+    pub magic_by_email_code: HashMap<(String, String), ProviderAuthSession>,
     pub force_refresh_err: Option<String>,
     pub force_verify_err: Option<String>,
-    pub auth_url_calls: u64,
-    pub exchange_calls: u64,
+    pub force_send_err: Option<String>,
+    pub force_send_rate_limited: bool,
+    pub force_magic_auth_err: Option<String>,
     pub refresh_calls: u64,
     pub revoke_calls: u64,
     pub delete_calls: u64,
     pub verify_calls: u64,
+    pub send_calls: u64,
+    pub magic_auth_calls: u64,
 }
 
 #[derive(Clone, Default)]
@@ -65,12 +69,12 @@ impl MockWorkos {
         Self::default()
     }
 
-    pub fn register_code(&self, code: &str, session: ProviderAuthSession) {
+    pub fn register_magic_code(&self, email: &str, code: &str, session: ProviderAuthSession) {
         self.inner
             .lock()
             .unwrap()
-            .sessions_by_code
-            .insert(code.to_string(), session);
+            .magic_by_email_code
+            .insert((email.to_ascii_lowercase(), code.to_string()), session);
     }
 
     pub fn register_refresh(&self, refresh_token: &str, session: ProviderAuthSession) {
@@ -83,8 +87,8 @@ impl MockWorkos {
 
     pub fn workos_call_count(&self) -> u64 {
         let g = self.inner.lock().unwrap();
-        g.auth_url_calls
-            + g.exchange_calls
+        g.send_calls
+            + g.magic_auth_calls
             + g.refresh_calls
             + g.revoke_calls
             + g.delete_calls
@@ -94,29 +98,32 @@ impl MockWorkos {
 
 #[async_trait]
 impl WorkosIdentityProvider for MockWorkos {
-    async fn authorization_url(&self, req: AuthorizeUrlRequest) -> Result<String, ProviderError> {
+    async fn send_magic_code(&self, _email: &str) -> Result<(), ProviderError> {
         let mut g = self.inner.lock().unwrap();
-        g.auth_url_calls += 1;
-        Ok(format!(
-            "https://api.workos.test/sso/authorize?state={}&redirect_uri={}&code_challenge={}",
-            req.state, req.redirect_uri, req.code_challenge
-        ))
-    }
-
-    async fn exchange_code(
-        &self,
-        code: &str,
-        _code_verifier: &str,
-    ) -> Result<ProviderAuthSession, ProviderError> {
-        let mut g = self.inner.lock().unwrap();
-        g.exchange_calls += 1;
-        if let Some(msg) = g.force_exchange_err.clone() {
+        g.send_calls += 1;
+        if g.force_send_rate_limited {
+            return Err(ProviderError::RateLimited);
+        }
+        if let Some(msg) = g.force_send_err.clone() {
             return Err(ProviderError::Request(msg));
         }
-        g.sessions_by_code
-            .get(code)
+        Ok(())
+    }
+
+    async fn authenticate_with_magic_code(
+        &self,
+        email: &str,
+        code: &str,
+    ) -> Result<ProviderAuthSession, ProviderError> {
+        let mut g = self.inner.lock().unwrap();
+        g.magic_auth_calls += 1;
+        if let Some(msg) = g.force_magic_auth_err.clone() {
+            return Err(ProviderError::Request(msg));
+        }
+        g.magic_by_email_code
+            .get(&(email.to_ascii_lowercase(), code.to_string()))
             .cloned()
-            .ok_or_else(|| ProviderError::Request(format!("unknown code {code}")))
+            .ok_or(ProviderError::Auth)
     }
 
     async fn refresh_session(
@@ -157,8 +164,8 @@ impl WorkosIdentityProvider for MockWorkos {
         if signature_header != "sig_test_ok" {
             return Err(ProviderError::Webhook("bad signature".into()));
         }
-        let v: Value = serde_json::from_slice(body)
-            .map_err(|err| ProviderError::Webhook(err.to_string()))?;
+        let v: Value =
+            serde_json::from_slice(body).map_err(|err| ProviderError::Webhook(err.to_string()))?;
         Ok(VerifiedWebhookEvent {
             event_id: v
                 .get("id")
@@ -259,8 +266,6 @@ pub fn auth_config_with_password(password: &str, session_keys_json: &str) -> Aut
         workos_seal_key: derive_key32(password),
         workos_seal_key_version: "workos_v1".into(),
         session_keys: SessionKeyring::parse(session_keys_json).expect("session keys"),
-        auth_web_redirect_uri: "http://localhost:8081/auth/callback".into(),
-        auth_native_redirect_uri: "ghostpost://auth/callback".into(),
         auth_web_origins: vec![
             "http://localhost:8081".into(),
             "http://127.0.0.1:8081".into(),
@@ -296,7 +301,6 @@ pub fn build_app_with_blob_store(
         AppState {
             pool,
             restore_replay_pending: false,
-            worker_ready: true,
             auth,
         },
         blob_store,
@@ -309,12 +313,14 @@ pub fn build_app_with_config(
     config: AuthConfig,
 ) -> Router {
     let auth = Arc::new(AuthService::new(pool.clone(), config, provider));
-    router::build(AppState {
-        pool,
-        restore_replay_pending: false,
-        worker_ready: true,
-        auth,
-    })
+    router::build_with_blob_store(
+        AppState {
+            pool,
+            restore_replay_pending: false,
+            auth,
+        },
+        Arc::new(blob::DeterministicBlobStore),
+    )
 }
 
 #[derive(Clone, Default)]
@@ -496,29 +502,27 @@ pub fn bearer_headers(token: &str) -> Vec<(&str, String)> {
     vec![("authorization", format!("Bearer {token}"))]
 }
 
-pub async fn authorize_web(app: &Router, jar: &mut CookieJar) -> Value {
+pub async fn send_code_web(app: &Router, jar: &mut CookieJar, email: &str) -> Value {
     let res = call(
         app,
-        Method::GET,
-        "/v1/auth/authorize?client=web",
+        Method::POST,
+        "/v1/auth/send-code",
         Some(jar),
         &[],
-        None,
+        Some(json!({ "client": "web", "email": email })),
     )
     .await;
-    assert_eq!(res.status, StatusCode::OK, "web authorize: {}", res.text());
-    assert!(
-        !res.status.is_redirection(),
-        "authorize must never redirect: {}",
-        res.status
-    );
+    assert_eq!(res.status, StatusCode::OK, "web send-code: {}", res.text());
     assert!(
         jar.get("gp_auth_init").is_some(),
-        "web authorize must set gp_auth_init"
+        "web send-code must set gp_auth_init"
     );
     let body = res.json();
-    assert!(body.get("authorizationUrl").is_some());
-    assert!(body.get("state").is_some());
+    assert!(body.get("state").is_some(), "send-code returns state");
+    assert!(
+        body.get("expiresAt").is_some(),
+        "send-code returns expiresAt"
+    );
     assert!(
         body.get("exchangeSecret").is_none(),
         "web must not leak exchangeSecret in JSON"
@@ -526,72 +530,73 @@ pub async fn authorize_web(app: &Router, jar: &mut CookieJar) -> Value {
     body
 }
 
-pub async fn authorize_native(app: &Router) -> Value {
+pub async fn send_code_native(app: &Router, email: &str) -> Value {
     let res = call(
         app,
-        Method::GET,
-        "/v1/auth/authorize?client=native",
+        Method::POST,
+        "/v1/auth/send-code",
         None,
         &[],
-        None,
+        Some(json!({ "client": "native", "email": email })),
     )
     .await;
     assert_eq!(
         res.status,
         StatusCode::OK,
-        "native authorize: {}",
+        "native send-code: {}",
         res.text()
     );
-    assert!(!res.status.is_redirection());
     let body = res.json();
-    assert!(body.get("authorizationUrl").is_some());
-    assert!(body.get("state").is_some());
     assert!(
         body.get("exchangeSecret")
             .and_then(|v| v.as_str())
             .is_some(),
-        "native must include exchangeSecret"
+        "native send-code must include exchangeSecret"
     );
     body
 }
 
-pub async fn exchange_web(
+pub async fn verify_code_web(
     app: &Router,
     jar: &mut CookieJar,
-    code: &str,
     state: &str,
+    email: &str,
+    code: &str,
 ) -> TestResponse {
     call(
         app,
         Method::POST,
-        "/v1/auth/exchange",
+        "/v1/auth/verify-code",
         Some(jar),
         &[],
         Some(json!({
             "client": "web",
-            "code": code,
-            "state": state
+            "state": state,
+            "email": email,
+            "code": code
         })),
     )
     .await
 }
 
-pub async fn exchange_native(
+pub async fn verify_code_native(
     app: &Router,
-    code: &str,
     state: &str,
+    email: &str,
+    code: &str,
     exchange_secret: &str,
 ) -> TestResponse {
     call(
         app,
         Method::POST,
-        "/v1/auth/exchange",
+        "/v1/auth/verify-code",
         None,
         &[],
         Some(json!({
             "client": "native",
-            "code": code,
             "state": state,
+            "email": email,
+            "code": code,
             "exchangeSecret": exchange_secret
         })),
     )
@@ -608,23 +613,13 @@ pub async fn fetch_csrf(app: &Router, jar: &mut CookieJar) -> String {
         .to_string()
 }
 
-pub async fn login_web(
-    app: &Router,
-    mock: &MockWorkos,
-    jar: &mut CookieJar,
-    workos_user_id: &str,
-) {
-    let authz = authorize_web(app, jar).await;
-    let state = authz["state"].as_str().unwrap().to_string();
-    let code = format!("code_{}", Uuid::new_v4());
+/// Register a provider session for `workos_user_id` under `LOGIN_CODE`, plus
+/// the session WorkOS returns on refresh. Returns the login email.
+pub fn register_login(mock: &MockWorkos, workos_user_id: &str, display_name: &str) -> String {
+    let email = format!("{workos_user_id}@example.test");
     let refresh = format!("refresh_{workos_user_id}");
-    let session = provider_session(
-        workos_user_id,
-        &format!("{workos_user_id}@example.test"),
-        "Test User",
-        &refresh,
-    );
-    mock.register_code(&code, session.clone());
+    let session = provider_session(workos_user_id, &email, display_name, &refresh);
+    mock.register_magic_code(&email, LOGIN_CODE, session.clone());
     mock.register_refresh(
         &refresh,
         ProviderAuthSession {
@@ -633,17 +628,24 @@ pub async fn login_web(
             ..session
         },
     );
-    let res = exchange_web(app, jar, &code, &state).await;
+    email
+}
+
+pub async fn login_web(app: &Router, mock: &MockWorkos, jar: &mut CookieJar, workos_user_id: &str) {
+    let email = register_login(mock, workos_user_id, "Test User");
+    let sent = send_code_web(app, jar, &email).await;
+    let state = sent["state"].as_str().unwrap().to_string();
+    let res = verify_code_web(app, jar, &state, &email, LOGIN_CODE).await;
     assert_eq!(
         res.status,
         StatusCode::NO_CONTENT,
-        "web exchange: {}",
+        "web verify-code: {}",
         res.text()
     );
-    assert!(res.body.is_empty(), "web exchange must have empty body");
+    assert!(res.body.is_empty(), "web verify-code must have empty body");
     assert!(
         jar.get("gp_session").is_some(),
-        "web exchange must set gp_session"
+        "web verify-code must set gp_session"
     );
     assert!(
         jar.get("gp_auth_init").is_none(),
@@ -656,31 +658,15 @@ pub async fn login_native(
     mock: &MockWorkos,
     workos_user_id: &str,
 ) -> (Value, String) {
-    let authz = authorize_native(app).await;
-    let state = authz["state"].as_str().unwrap().to_string();
-    let secret = authz["exchangeSecret"].as_str().unwrap().to_string();
-    let code = format!("code_{}", Uuid::new_v4());
-    let refresh = format!("refresh_{workos_user_id}");
-    let session = provider_session(
-        workos_user_id,
-        &format!("{workos_user_id}@example.test"),
-        "Native User",
-        &refresh,
-    );
-    mock.register_code(&code, session.clone());
-    mock.register_refresh(
-        &refresh,
-        ProviderAuthSession {
-            access_token: format!("access2_{workos_user_id}"),
-            refresh_token: format!("refresh2_{workos_user_id}"),
-            ..session
-        },
-    );
-    let res = exchange_native(app, &code, &state, &secret).await;
+    let email = register_login(mock, workos_user_id, "Native User");
+    let sent = send_code_native(app, &email).await;
+    let state = sent["state"].as_str().unwrap().to_string();
+    let secret = sent["exchangeSecret"].as_str().unwrap().to_string();
+    let res = verify_code_native(app, &state, &email, LOGIN_CODE, &secret).await;
     assert_eq!(
         res.status,
         StatusCode::OK,
-        "native exchange: {}",
+        "native verify-code: {}",
         res.text()
     );
     let body = res.json();

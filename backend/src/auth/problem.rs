@@ -33,7 +33,12 @@ impl AuthProblem {
     }
 
     pub fn unauthorized(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", "Unauthorized", detail)
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "UNAUTHORIZED",
+            "Unauthorized",
+            detail,
+        )
     }
 
     pub fn forbidden(detail: impl Into<String>) -> Self {
@@ -98,7 +103,10 @@ impl AuthProblem {
 impl IntoResponse for AuthProblem {
     fn into_response(self) -> Response {
         Problem {
-            type_uri: format!("https://ghostpost.app/problems/{}", self.code.to_ascii_lowercase().replace('_', "-")),
+            type_uri: format!(
+                "https://ghostpost.app/problems/{}",
+                self.code.to_ascii_lowercase().replace('_', "-")
+            ),
             title: self.title.into(),
             status: self.status.as_u16(),
             detail: self.detail,

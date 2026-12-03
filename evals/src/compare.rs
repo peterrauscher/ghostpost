@@ -10,7 +10,7 @@ use std::path::Path;
 pub struct CompareResult {
     pub winner: String,
     pub reason: String,
-    pub prompt_sha256: Option<String>,
+    pub classifier_sha256: Option<String>,
     pub baseline_core_recall: Option<f64>,
     pub candidate_core_recall: Option<f64>,
     pub baseline_cost_usd: f64,
@@ -34,15 +34,15 @@ pub fn compare_reports(baseline: &Path, candidate: &Path) -> Result<CompareResul
             .all(|(k, v)| c.case_hashes.get(k) == Some(v));
 
     if equal_hash {
-        let (winner, sha) = if b.prompt_sha256 <= c.prompt_sha256 {
-            ("baseline", b.prompt_sha256.clone())
+        let (winner, sha) = if b.classifier_sha256 <= c.classifier_sha256 {
+            ("baseline", b.classifier_sha256.clone())
         } else {
-            ("candidate", c.prompt_sha256.clone())
+            ("candidate", c.classifier_sha256.clone())
         };
         return Ok(CompareResult {
             winner: winner.into(),
-            reason: "equal-hash-prompt-sha256".into(),
-            prompt_sha256: Some(sha),
+            reason: "equal-hash-classifier-sha256".into(),
+            classifier_sha256: Some(sha),
             baseline_core_recall: b.core_recall,
             candidate_core_recall: c.core_recall,
             baseline_cost_usd: b.cost_usd,
@@ -59,7 +59,7 @@ pub fn compare_reports(baseline: &Path, candidate: &Path) -> Result<CompareResul
         return Ok(CompareResult {
             winner: winner.into(),
             reason: "higher-core-recall".into(),
-            prompt_sha256: None,
+            classifier_sha256: None,
             baseline_core_recall: b.core_recall,
             candidate_core_recall: c.core_recall,
             baseline_cost_usd: b.cost_usd,
@@ -77,7 +77,7 @@ pub fn compare_reports(baseline: &Path, candidate: &Path) -> Result<CompareResul
         return Ok(CompareResult {
             winner: winner.into(),
             reason: "lower-cost-usd".into(),
-            prompt_sha256: None,
+            classifier_sha256: None,
             baseline_core_recall: b.core_recall,
             candidate_core_recall: c.core_recall,
             baseline_cost_usd: b.cost_usd,
@@ -86,21 +86,21 @@ pub fn compare_reports(baseline: &Path, candidate: &Path) -> Result<CompareResul
             message: format!("winner={winner} by cost"),
         });
     }
-    let (winner, sha) = if b.prompt_sha256 <= c.prompt_sha256 {
-        ("baseline", b.prompt_sha256.clone())
+    let (winner, sha) = if b.classifier_sha256 <= c.classifier_sha256 {
+        ("baseline", b.classifier_sha256.clone())
     } else {
-        ("candidate", c.prompt_sha256.clone())
+        ("candidate", c.classifier_sha256.clone())
     };
     Ok(CompareResult {
         winner: winner.into(),
-        reason: "lower-prompt-sha256".into(),
-        prompt_sha256: Some(sha),
+        reason: "lower-classifier-sha256".into(),
+        classifier_sha256: Some(sha),
         baseline_core_recall: b.core_recall,
         candidate_core_recall: c.core_recall,
         baseline_cost_usd: b.cost_usd,
         candidate_cost_usd: c.cost_usd,
         equal_hash: false,
-        message: format!("winner={winner} by prompt sha"),
+        message: format!("winner={winner} by classifier sha"),
     })
 }
 
@@ -116,9 +116,9 @@ mod tests {
         case_hashes.insert("c1".into(), hash_a.into());
         SuiteReport {
             suite: "all".into(),
-            provider: "replay-fixture".into(),
-            prompt_version: "scan-v1".into(),
-            prompt_sha256: sha.into(),
+            provider: "stub-deterministic".into(),
+            classifier_version: "stub-v1".into(),
+            classifier_sha256: sha.into(),
             passed: true,
             core_recall: Some(0.95),
             core_precision: Some(0.9),
@@ -134,7 +134,7 @@ mod tests {
     }
 
     #[test]
-    fn equal_hash_picks_lexicographically_smaller_prompt() {
+    fn equal_hash_picks_lexicographically_smaller_classifier() {
         let dir = tempfile::tempdir().unwrap();
         let bpath = dir.path().join("b.json");
         let cpath = dir.path().join("c.json");
@@ -154,7 +154,7 @@ mod tests {
         .unwrap();
         let r = compare_reports(&bpath, &cpath).unwrap();
         assert!(r.equal_hash);
-        assert_eq!(r.reason, "equal-hash-prompt-sha256");
+        assert_eq!(r.reason, "equal-hash-classifier-sha256");
         assert_eq!(r.winner, "candidate");
         assert_eq!(r.message, "TIE (equal-hash)");
     }

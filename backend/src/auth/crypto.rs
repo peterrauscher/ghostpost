@@ -2,11 +2,11 @@
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
+use base64::Engine;
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use thiserror::Error;
-use base64::Engine;
 use zeroize::Zeroize;
 
 const NONCE_LEN: usize = 12;
@@ -72,7 +72,6 @@ pub fn open_bytes(key: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>, CryptoError>
     cipher.decrypt(nonce, ct).map_err(|_| CryptoError::Open)
 }
 
-
 /// Open an online sealed value with the current seal key, then
 /// `WORKOS_COOKIE_PASSWORD_PREVIOUS` when set (password rotation window).
 /// New seals must always use the current key only.
@@ -99,23 +98,6 @@ pub fn random_token_b64(nbytes: usize) -> String {
     let out = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&buf);
     buf.zeroize();
     out
-}
-
-#[derive(Debug, Clone)]
-pub struct PkcePair {
-    pub code_verifier: String,
-    pub code_challenge: String,
-}
-
-/// S256 PKCE pair; verifier is 32 random bytes, base64url-encoded.
-pub fn generate_pkce_pair() -> PkcePair {
-    let code_verifier = random_token_b64(32);
-    let challenge = hash_token(code_verifier.as_bytes());
-    let code_challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(challenge);
-    PkcePair {
-        code_verifier,
-        code_challenge,
-    }
 }
 
 #[cfg(test)]
@@ -146,13 +128,5 @@ mod tests {
         assert!(constant_time_eq(&a, &b));
         assert!(!constant_time_eq(&a, &c));
         assert!(!constant_time_eq(&a[..16], &a));
-    }
-
-    #[test]
-    fn pkce_challenge_is_s256() {
-        let pair = generate_pkce_pair();
-        let digest = Sha256::digest(pair.code_verifier.as_bytes());
-        let expected = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest);
-        assert_eq!(pair.code_challenge, expected);
     }
 }

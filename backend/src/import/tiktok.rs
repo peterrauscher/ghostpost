@@ -34,9 +34,20 @@ const MAX_LINK_BYTES: usize = 8_192;
 /// The final text field and record caps are enforced after continuation.
 const MAX_TXT_LINE_BYTES: usize = limits::MAX_TEXT_FIELD_BYTES + 65_536;
 
-const DATE_FIELDS: &[&str] = &["date", "createdat", "createtime", "creationtime", "timestamp"];
-const COMMENT_TEXT_FIELDS: &[&str] =
-    &["commentcontent", "comment", "content", "text", "commenttext"];
+const DATE_FIELDS: &[&str] = &[
+    "date",
+    "createdat",
+    "createtime",
+    "creationtime",
+    "timestamp",
+];
+const COMMENT_TEXT_FIELDS: &[&str] = &[
+    "commentcontent",
+    "comment",
+    "content",
+    "text",
+    "commenttext",
+];
 const POST_TEXT_FIELDS: &[&str] = &["title", "caption", "description", "content", "text"];
 const LINK_FIELDS: &[&str] = &[
     "originalpostlandingpagelink",
@@ -47,8 +58,15 @@ const LINK_FIELDS: &[&str] = &[
     "url",
 ];
 const COMMENT_ID_FIELDS: &[&str] = &["commentid", "commentidstr", "cid"];
-const POST_ID_FIELDS: &[&str] =
-    &["videoid", "videoidstr", "itemid", "itemidstr", "awemeid", "awemeidstr", "postid"];
+const POST_ID_FIELDS: &[&str] = &[
+    "videoid",
+    "videoidstr",
+    "itemid",
+    "itemidstr",
+    "awemeid",
+    "awemeidstr",
+    "postid",
+];
 const PARENT_VIDEO_ID_FIELDS: &[&str] = &[
     "videoid",
     "videoidstr",
@@ -101,8 +119,14 @@ fn json_file(name: &str) -> bool {
     // The export file itself or one ordinary top-level directory prefix.
     // Anything below a private section (messages, profile, and similar) is
     // never a supported export entry.
-    let parent = name.rsplit_once('/').map(|(parent, _)| parent).unwrap_or("");
-    let segments: Vec<&str> = parent.split('/').filter(|segment| !segment.is_empty()).collect();
+    let parent = name
+        .rsplit_once('/')
+        .map(|(parent, _)| parent)
+        .unwrap_or("");
+    let segments: Vec<&str> = parent
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect();
     segments.len() <= 1 && segments.iter().all(|segment| !private_segment(segment))
 }
 
@@ -148,13 +172,20 @@ fn txt_kind(name: &str) -> Option<TxtKind> {
         "videostxt" | "videotxt" | "poststxt" | "posttxt" => TxtKind::Videos,
         _ => return None,
     };
-    let parent_path = name.rsplit_once('/').map(|(parent, _)| parent).unwrap_or("");
+    let parent_path = name
+        .rsplit_once('/')
+        .map(|(parent, _)| parent)
+        .unwrap_or("");
     let parent_segments: Vec<&str> = parent_path
         .split('/')
         .filter(|segment| !segment.is_empty())
         .collect();
     // Bare file, or one export folder above the known content folder.
-    if parent_segments.len() > 2 || parent_segments.iter().any(|segment| private_segment(segment)) {
+    if parent_segments.len() > 2
+        || parent_segments
+            .iter()
+            .any(|segment| private_segment(segment))
+    {
         return None;
     }
     let parent = normalize_key(basename(parent_path));
@@ -222,7 +253,11 @@ fn parse_date(value: &str) -> Result<DateTime<Utc>, ImportError> {
     if let Ok(date) = DateTime::parse_from_rfc3339(value) {
         return Ok(date.with_timezone(&Utc));
     }
-    for format in ["%Y-%m-%d %H:%M:%S %z", "%Y-%m-%d %H:%M:%S%z", "%Y-%m-%dT%H:%M:%S%z"] {
+    for format in [
+        "%Y-%m-%d %H:%M:%S %z",
+        "%Y-%m-%d %H:%M:%S%z",
+        "%Y-%m-%dT%H:%M:%S%z",
+    ] {
         if let Ok(date) = DateTime::parse_from_str(value, format) {
             return Ok(date.with_timezone(&Utc));
         }
@@ -245,7 +280,11 @@ fn parse_date(value: &str) -> Result<DateTime<Utc>, ImportError> {
     }
     if value.len() <= 19 && value.bytes().all(|byte| byte.is_ascii_digit()) {
         if let Ok(raw) = value.parse::<i64>() {
-            let seconds = if raw >= 100_000_000_000 { raw / 1_000 } else { raw };
+            let seconds = if raw >= 100_000_000_000 {
+                raw / 1_000
+            } else {
+                raw
+            };
             if let Some(date) = Utc.timestamp_opt(seconds, 0).single() {
                 return Ok(date);
             }
@@ -259,8 +298,14 @@ fn parse_epoch(value: &serde_json::Number) -> Result<DateTime<Utc>, ImportError>
     if raw < 0 {
         return Err(invalid_record());
     }
-    let seconds = if raw >= 100_000_000_000 { raw / 1_000 } else { raw };
-    Utc.timestamp_opt(seconds, 0).single().ok_or_else(invalid_record)
+    let seconds = if raw >= 100_000_000_000 {
+        raw / 1_000
+    } else {
+        raw
+    };
+    Utc.timestamp_opt(seconds, 0)
+        .single()
+        .ok_or_else(invalid_record)
 }
 
 fn canonical_date(date: DateTime<Utc>) -> String {
@@ -285,9 +330,9 @@ fn clean_text(value: &str) -> Result<String, ImportError> {
 fn valid_native_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
-        && value
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.'))
+        && value.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
+        })
 }
 
 fn native_id_value(value: &Value) -> Result<Option<String>, ImportError> {
@@ -335,7 +380,10 @@ fn find_field<'a>(object: &'a Map<String, Value>, names: &[&str]) -> Option<&'a 
 // Older exports omit visibility. When present, only explicit public visibility
 // qualifies; friends-only, private, and unknown audiences are not public text.
 fn public_visibility(value: &str) -> bool {
-    matches!(normalize_key(value).as_str(), "everyone" | "everybody" | "public" | "all")
+    matches!(
+        normalize_key(value).as_str(),
+        "everyone" | "everybody" | "public" | "all"
+    )
 }
 
 fn date_field(object: &Map<String, Value>) -> Result<DateTime<Utc>, ImportError> {
@@ -346,10 +394,7 @@ fn date_field(object: &Map<String, Value>) -> Result<DateTime<Utc>, ImportError>
     }
 }
 
-fn text_field(
-    object: &Map<String, Value>,
-    names: &[&str],
-) -> Result<Option<String>, ImportError> {
+fn text_field(object: &Map<String, Value>, names: &[&str]) -> Result<Option<String>, ImportError> {
     for name in names {
         for (key, value) in object {
             if normalize_key(key) != *name {
@@ -467,7 +512,11 @@ fn fallback_id(
         digest.update((part.len() as u64).to_be_bytes());
         digest.update(part.as_bytes());
     }
-    format!("tiktok:{}:{}", kind.id_prefix(), hex::encode(digest.finalize()))
+    format!(
+        "tiktok:{}:{}",
+        kind.id_prefix(),
+        hex::encode(digest.finalize())
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -570,7 +619,9 @@ fn record_from_json(
     let object = value.as_object().ok_or_else(invalid_record)?;
     if kind == RecordKind::Post {
         if let Some(visibility) = find_field(object, &["whocanview", "whoview", "visibility"]) {
-            if !visibility.as_str().is_some_and(public_visibility) { return Ok(None); }
+            if !visibility.as_str().is_some_and(public_visibility) {
+                return Ok(None);
+            }
         }
     }
     let text_names = match kind {
@@ -660,7 +711,8 @@ impl JsonState<'_> {
             self.import_id,
             self.source,
             self.family,
-        )? else {
+        )?
+        else {
             return Ok(());
         };
         self.emitted += 1;
@@ -753,7 +805,9 @@ fn parse_container<R: Read>(
     depth: usize,
     state: &mut JsonState<'_>,
 ) -> Result<(), ImportError> {
-    if depth > limits::MAX_JSON_NESTING { return Err(resource_limit()); }
+    if depth > limits::MAX_JSON_NESTING {
+        return Err(resource_limit());
+    }
     cursor.skip_whitespace()?;
     match cursor.peek_byte()? {
         Some(b'[') => parse_list(cursor, kind, depth, state),
@@ -809,9 +863,7 @@ fn parse_json<R: Read>(
             "post" | "posts" | "video" | "videos" => {
                 parse_container(&mut cursor, RecordKind::Post, 2, &mut state)?
             }
-            "activity" | "youractivity" => {
-                parse_activity(&mut cursor, 2, &mut state)?
-            }
+            "activity" | "youractivity" => parse_activity(&mut cursor, 2, &mut state)?,
             _ => cursor.skip_value(2)?,
         }
         cursor.skip_whitespace()?;
@@ -841,7 +893,9 @@ fn parse_activity<R: Read>(
     depth: usize,
     state: &mut JsonState<'_>,
 ) -> Result<(), ImportError> {
-    if depth > limits::MAX_JSON_NESTING { return Err(resource_limit()); }
+    if depth > limits::MAX_JSON_NESTING {
+        return Err(resource_limit());
+    }
     cursor.skip_whitespace()?;
     match cursor.peek_byte()? {
         Some(b'n') => return cursor.skip_value(depth),
@@ -1088,11 +1142,7 @@ impl<R: Read> JsonCursor<R> {
         self.skip_whitespace()?;
         let first = self.next_byte()?.ok_or_else(invalid_schema)?;
         let mut buffer = Vec::with_capacity(256);
-        push_limited(
-            &mut buffer,
-            first,
-            limits::MAX_JSON_ELEMENT_BYTES,
-        )?;
+        push_limited(&mut buffer, first, limits::MAX_JSON_ELEMENT_BYTES)?;
         match first {
             b'"' => {
                 let mut escaped = false;
@@ -1397,9 +1447,7 @@ fn txt_native_id(
     Ok(None)
 }
 
-fn txt_parent_video_id(
-    fields: &BTreeMap<String, String>,
-) -> Result<Option<String>, ImportError> {
+fn txt_parent_video_id(fields: &BTreeMap<String, String>) -> Result<Option<String>, ImportError> {
     for name in PARENT_VIDEO_ID_FIELDS {
         if let Some(value) = fields.get(*name) {
             let value = value.trim();
@@ -1423,8 +1471,12 @@ fn flush_txt(
     if fields.is_empty() {
         return Ok(());
     }
-    if kind == RecordKind::Post && ["whocanview", "whoview", "visibility"].iter()
-        .filter_map(|key| fields.get(*key)).any(|value| !public_visibility(value)) {
+    if kind == RecordKind::Post
+        && ["whocanview", "whoview", "visibility"]
+            .iter()
+            .filter_map(|key| fields.get(*key))
+            .any(|value| !public_visibility(value))
+    {
         return Ok(());
     }
     let text = txt_text(fields, kind)?;
@@ -1514,10 +1566,7 @@ fn parse_txt<R: Read>(
             }
         }
         if text.is_empty() {
-            if let Some(name) = last
-                .as_deref()
-                .filter(|name| is_txt_text_field(name))
-            {
+            if let Some(name) = last.as_deref().filter(|name| is_txt_text_field(name)) {
                 append_txt_continuation(&mut fields, name, "")?;
             }
             continue;
@@ -1559,13 +1608,17 @@ mod tests {
         assert!(supported_file("TikTok_Data_2026/Comments/Comments.txt"));
         assert!(!supported_file("Direct Messages.txt"));
         assert!(!supported_file("Profile/Profile Information.txt"));
-        assert!(!supported_file("your_instagram_activity/media/posts_1.json"));
+        assert!(!supported_file(
+            "your_instagram_activity/media/posts_1.json"
+        ));
         assert!(!supported_file("Comments/Other.txt"));
         assert!(!supported_file("other/user_data_tiktok.json.bak"));
         assert!(!supported_file("messages/inbox/user_data_tiktok.json"));
         assert!(!supported_file("Direct Messages/user_data.json"));
         assert!(!supported_file("inbox/Comments/Comments.txt"));
-        assert!(!supported_file("TikTok_Data_2026/messages/Comments/Comments.txt"));
+        assert!(!supported_file(
+            "TikTok_Data_2026/messages/Comments/Comments.txt"
+        ));
         assert!(!supported_file("TikTok_Data_2026/private/Video/Videos.txt"));
         assert!(!supported_file("wrapper/extra/user_data_tiktok.json"));
         assert!(!supported_file("wrapper/extra/Comments/Comments.txt"));
@@ -1610,7 +1663,10 @@ mod tests {
         assert_eq!(posts[0].body.as_deref(), Some("public caption"));
         assert_eq!(posts[0].title.as_deref(), Some("public caption"));
         assert_eq!(posts[0].created_at.unwrap().timestamp(), 1_706_843_045);
-        assert_eq!(posts[0].source_revision_id, "tiktok:video:7300000000000000001");
+        assert_eq!(
+            posts[0].source_revision_id,
+            "tiktok:video:7300000000000000001"
+        );
         assert_eq!(
             comments[0].parent_source_id.as_deref(),
             Some(posts[0].source_logical_id.as_str())
@@ -1620,7 +1676,11 @@ mod tests {
             assert_eq!(record.platform, ArchivePlatform::TikTok);
             assert_eq!(record.authorship, Authorship::OwnerAuthored);
             assert_eq!(record.provenance.format_family, FormatFamily::TikTokJson);
-            assert!(!record.body.as_deref().unwrap_or_default().contains("PRIVATE"));
+            assert!(!record
+                .body
+                .as_deref()
+                .unwrap_or_default()
+                .contains("PRIVATE"));
         }
         let again = parse(input, "user_data_tiktok.json").unwrap();
         assert_eq!(records, again);
@@ -1640,10 +1700,14 @@ mod tests {
         }"#;
         let records = parse(input, "TikTok_Data_2026/user_data_tiktok.json").unwrap();
         assert_eq!(records.len(), 2);
-        assert!(records.iter().any(|record| record.record_type == RecordType::Post
-            && record.body.as_deref() == Some("variant caption")));
-        assert!(records.iter().any(|record| record.record_type == RecordType::Comment
-            && record.body.as_deref() == Some("variant comment")));
+        assert!(records
+            .iter()
+            .any(|record| record.record_type == RecordType::Post
+                && record.body.as_deref() == Some("variant caption")));
+        assert!(records
+            .iter()
+            .any(|record| record.record_type == RecordType::Comment
+                && record.body.as_deref() == Some("variant comment")));
     }
 
     #[test]
@@ -1682,7 +1746,9 @@ mod tests {
         }
         deep.push('}');
         assert_eq!(
-            parse(deep.as_bytes(), "user_data_tiktok.json").unwrap_err().code,
+            parse(deep.as_bytes(), "user_data_tiktok.json")
+                .unwrap_err()
+                .code,
             "resource_limit"
         );
 
@@ -1691,7 +1757,9 @@ mod tests {
             "a".repeat(limits::MAX_JSON_ELEMENT_BYTES + 1)
         );
         assert_eq!(
-            parse(oversized.as_bytes(), "user_data_tiktok.json").unwrap_err().code,
+            parse(oversized.as_bytes(), "user_data_tiktok.json")
+                .unwrap_err()
+                .code,
             "resource_limit"
         );
 
@@ -1700,7 +1768,9 @@ mod tests {
             "a".repeat(limits::MAX_TEXT_FIELD_BYTES + 1)
         );
         assert_eq!(
-            parse(long_text.as_bytes(), "user_data_tiktok.json").unwrap_err().code,
+            parse(long_text.as_bytes(), "user_data_tiktok.json")
+                .unwrap_err()
+                .code,
             "resource_limit"
         );
     }
@@ -1734,7 +1804,10 @@ mod tests {
             records[1].body.as_deref(),
             Some("public post caption\nline two")
         );
-        assert_eq!(records[0].source_revision_id, "tiktok:video:7300000000000000012");
+        assert_eq!(
+            records[0].source_revision_id,
+            "tiktok:video:7300000000000000012"
+        );
     }
 
     #[test]
@@ -1746,9 +1819,12 @@ mod tests {
             "invalid_record"
         );
         assert_eq!(
-            parse(b"Date: not-a-date\nComment: text\n", "Comments/Comments.txt")
-                .unwrap_err()
-                .code,
+            parse(
+                b"Date: not-a-date\nComment: text\n",
+                "Comments/Comments.txt"
+            )
+            .unwrap_err()
+            .code,
             "invalid_record"
         );
         assert!(parse(b"unexpected preamble\n", "Comments/Comments.txt")
@@ -1795,9 +1871,11 @@ mod tests {
                 .count(),
             1
         );
-        assert!(records
-            .iter()
-            .all(|record| !record.body.as_deref().unwrap_or_default().contains("PRIVATE")));
+        assert!(records.iter().all(|record| !record
+            .body
+            .as_deref()
+            .unwrap_or_default()
+            .contains("PRIVATE")));
     }
 
     #[test]
@@ -1879,8 +1957,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(json_variant.len(), 2);
-        assert!(json_variant.iter().any(|record| record.record_type == RecordType::Comment));
-        assert!(json_variant.iter().any(|record| record.record_type == RecordType::Post));
+        assert!(json_variant
+            .iter()
+            .any(|record| record.record_type == RecordType::Comment));
+        assert!(json_variant
+            .iter()
+            .any(|record| record.record_type == RecordType::Post));
 
         let comments = parse(
             &fixture("tiktok/txt_full/Comments/Comments.txt"),
@@ -1944,13 +2026,20 @@ mod tests {
             input = format!(r#"{{"Comments":{input}}}"#);
         }
         let document = format!(r#"{{"Comment":{input}}}"#);
-        assert_eq!(parse(document.as_bytes(), "user_data.json").unwrap_err().code, "resource_limit");
+        assert_eq!(
+            parse(document.as_bytes(), "user_data.json")
+                .unwrap_err()
+                .code,
+            "resource_limit"
+        );
     }
 
     #[test]
     fn activity_video_wrappers_include_authored_captions() {
         for activity in ["Activity", "Your Activity"] {
-            let document = format!(r#"{{"{activity}":{{"Video":{{"Videos":{{"VideoList":[{{"Date":"2026-01-01 00:00:00","Description":"Public video caption"}}]}}}}}}}}"#);
+            let document = format!(
+                r#"{{"{activity}":{{"Video":{{"Videos":{{"VideoList":[{{"Date":"2026-01-01 00:00:00","Description":"Public video caption"}}]}}}}}}}}"#
+            );
             let rows = parse(document.as_bytes(), "user_data.json").unwrap();
             assert_eq!(rows[0].body.as_deref(), Some("Public video caption"));
             assert_eq!(rows[0].record_type, RecordType::Post);

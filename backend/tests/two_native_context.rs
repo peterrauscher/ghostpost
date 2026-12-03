@@ -14,40 +14,31 @@ async fn two_native_context_exchange_proof_binding() {
     let mock = Arc::new(MockWorkos::new());
     let app = build_app(pool.clone(), mock.clone(), KEY_K1_JSON);
 
-    let authz1 = authorize_native(&app).await;
-    let authz2 = authorize_native(&app).await;
-    let state1 = authz1["state"].as_str().unwrap().to_string();
-    let secret1 = authz1["exchangeSecret"].as_str().unwrap().to_string();
-    let state2 = authz2["state"].as_str().unwrap().to_string();
-    let secret2 = authz2["exchangeSecret"].as_str().unwrap().to_string();
+    let user1 = unique_workos_id("native_u1");
+    let user2 = unique_workos_id("native_u2");
+    let email1 = register_login(&mock, &user1, "Native One");
+    let email2 = register_login(&mock, &user2, "Native Two");
+
+    let sent1 = send_code_native(&app, &email1).await;
+    let sent2 = send_code_native(&app, &email2).await;
+    let state1 = sent1["state"].as_str().unwrap().to_string();
+    let secret1 = sent1["exchangeSecret"].as_str().unwrap().to_string();
+    let state2 = sent2["state"].as_str().unwrap().to_string();
+    let secret2 = sent2["exchangeSecret"].as_str().unwrap().to_string();
     assert_ne!(state1, state2);
     assert_ne!(secret1, secret2);
 
-    let user1 = unique_workos_id("native_u1");
-    let code1 = format!("code_{}", uuid::Uuid::new_v4());
-    let refresh1 = format!("refresh_{user1}");
-    let session1 = provider_session(
-        &user1,
-        &format!("{user1}@example.test"),
-        "Native One",
-        &refresh1,
-    );
-    mock.register_code(&code1, session1.clone());
-    mock.register_refresh(
-        &refresh1,
-        ProviderAuthSession {
-            access_token: format!("access2_{user1}"),
-            refresh_token: format!("refresh2_{user1}"),
-            ..session1
-        },
-    );
-
     // Wrong exchangeSecret for flow 1 → 403.
-    let mismatch = exchange_native(&app, &code1, &state1, &secret2).await;
-    assert_eq!(mismatch.status, StatusCode::FORBIDDEN, "{}", mismatch.text());
+    let mismatch = verify_code_native(&app, &state1, &email1, LOGIN_CODE, &secret2).await;
+    assert_eq!(
+        mismatch.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        mismatch.text()
+    );
 
     // Correct binding → 200 + bearer T1.
-    let ok = exchange_native(&app, &code1, &state1, &secret1).await;
+    let ok = verify_code_native(&app, &state1, &email1, LOGIN_CODE, &secret1).await;
     assert_eq!(ok.status, StatusCode::OK, "{}", ok.text());
     let body1 = ok.json();
     assert_eq!(body1["session"]["kind"], "bearer");
@@ -55,48 +46,26 @@ async fn two_native_context_exchange_proof_binding() {
     let user1_id = body1["user"]["id"].as_str().unwrap().to_string();
     assert_session_hash_only(&pool, &t1).await;
 
-    // Start flow 2 for a different user; T1 cannot consume flow 2.
-    let user2 = unique_workos_id("native_u2");
-    let authz2b = authorize_native(&app).await;
-    let state2b = authz2b["state"].as_str().unwrap().to_string();
-    let secret2b = authz2b["exchangeSecret"].as_str().unwrap().to_string();
-    let code2 = format!("code_{}", uuid::Uuid::new_v4());
-    let refresh2 = format!("refresh_{user2}");
-    let session2 = provider_session(
-        &user2,
-        &format!("{user2}@example.test"),
-        "Native Two",
-        &refresh2,
-    );
-    mock.register_code(&code2, session2.clone());
-    mock.register_refresh(
-        &refresh2,
-        ProviderAuthSession {
-            access_token: format!("access2_{user2}"),
-            refresh_token: format!("refresh2_{user2}"),
-            ..session2
-        },
-    );
-
-    // Bearer token is irrelevant to exchange proof — wrong/missing secret still 403,
-    // and T1 cannot "consume" another flow by presenting itself.
+    // Bearer token is irrelevant to the exchange proof: T1 cannot consume
+    // flow 2 by presenting itself with flow 1's secret.
     let steal = call(
         &app,
         Method::POST,
-        "/v1/auth/exchange",
+        "/v1/auth/verify-code",
         None,
         &bearer_headers(&t1),
         Some(json!({
             "client": "native",
-            "code": code2,
-            "state": state2b,
+            "state": state2,
+            "email": email2,
+            "code": LOGIN_CODE,
             "exchangeSecret": secret1
         })),
     )
     .await;
     assert_eq!(steal.status, StatusCode::FORBIDDEN, "{}", steal.text());
 
-    let ok2 = exchange_native(&app, &code2, &state2b, &secret2b).await;
+    let ok2 = verify_code_native(&app, &state2, &email2, LOGIN_CODE, &secret2).await;
     assert_eq!(ok2.status, StatusCode::OK, "{}", ok2.text());
     let body2 = ok2.json();
     let t2 = body2["session"]["token"].as_str().unwrap().to_string();

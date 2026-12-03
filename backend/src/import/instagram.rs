@@ -71,7 +71,9 @@ fn classify(name: &str) -> Option<Kind> {
         | "your_instagram_activity/comments/reels_comments.json"
         | "comments/reels_comments.json" => Some(Kind::Comments),
         _ => {
-            if numbered(name, "your_instagram_activity/media/posts_") || numbered(name, "content/posts_") {
+            if numbered(name, "your_instagram_activity/media/posts_")
+                || numbered(name, "content/posts_")
+            {
                 Some(Kind::Posts)
             } else if numbered(name, "your_instagram_activity/comments/post_comments_")
                 || numbered(name, "comments/post_comments_")
@@ -148,7 +150,10 @@ fn repair_latin1(value: &str) -> Cow<'_, str> {
     }
 }
 
-fn string_field<'a>(object: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, ImportError> {
+fn string_field<'a>(
+    object: &'a Map<String, Value>,
+    key: &str,
+) -> Result<Option<&'a str>, ImportError> {
     match object.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(value)) => Ok(Some(value)),
@@ -319,7 +324,14 @@ fn parse_post_like(
         .or(earliest_media_time)
         .ok_or_else(|| ImportError::from(ImportErrorCode::InvalidRecord))?;
     push_record(
-        build_record(import_id, source, ordinal, RecordType::Post, created_at, Some(body)),
+        build_record(
+            import_id,
+            source,
+            ordinal,
+            RecordType::Post,
+            created_at,
+            Some(body),
+        ),
         emitted,
         emit,
     )
@@ -343,13 +355,21 @@ fn parse_story(
     let Some(title) = string_field(object, "title")?
         .map(clean_text)
         .transpose()?
-        .filter(|title| !title.trim().is_empty()) else {
+        .filter(|title| !title.trim().is_empty())
+    else {
         return Ok(());
     };
     let created_at = timestamp_field(object, "creation_timestamp")?
         .ok_or_else(|| ImportError::from(ImportErrorCode::InvalidRecord))?;
     push_record(
-        build_record(import_id, source, ordinal, RecordType::Post, created_at, Some(title)),
+        build_record(
+            import_id,
+            source,
+            ordinal,
+            RecordType::Post,
+            created_at,
+            Some(title),
+        ),
         emitted,
         emit,
     )
@@ -410,8 +430,7 @@ fn parse_comment(
     if text.trim().is_empty() {
         return Ok(());
     }
-    let created_at =
-        created_at.ok_or_else(|| ImportError::from(ImportErrorCode::InvalidRecord))?;
+    let created_at = created_at.ok_or_else(|| ImportError::from(ImportErrorCode::InvalidRecord))?;
     push_record(
         build_record(
             import_id,
@@ -471,10 +490,15 @@ mod tests {
 
     fn parse(bytes: &[u8], file: &str) -> Result<Vec<NormalizedArchiveRecord>, ImportError> {
         let mut records = Vec::new();
-        let emitted = parse_file(Cursor::new(bytes.to_vec()), file, Uuid::nil(), &mut |record| {
-            records.push(record);
-            Ok(())
-        })?;
+        let emitted = parse_file(
+            Cursor::new(bytes.to_vec()),
+            file,
+            Uuid::nil(),
+            &mut |record| {
+                records.push(record);
+                Ok(())
+            },
+        )?;
         assert_eq!(emitted, records.len());
         Ok(records)
     }
@@ -497,20 +521,40 @@ mod tests {
     #[test]
     fn recognizes_root_prefixed_activity_paths_only() {
         assert!(supported_file("your_instagram_activity/media/posts_1.json"));
-        assert!(supported_file("instagram-jane-20260101-abc123/your_instagram_activity/media/posts_1.json"));
-        assert!(supported_file("wrapped/instagram-jane-20260101-abc123/content/posts_12.json"));
-        assert!(supported_file("your_instagram_activity/content/stories.json"));
+        assert!(supported_file(
+            "instagram-jane-20260101-abc123/your_instagram_activity/media/posts_1.json"
+        ));
+        assert!(supported_file(
+            "wrapped/instagram-jane-20260101-abc123/content/posts_12.json"
+        ));
+        assert!(supported_file(
+            "your_instagram_activity/content/stories.json"
+        ));
         assert!(supported_file("content/reels.json"));
         assert!(supported_file("comments/comments.json"));
         assert!(!supported_file("content/posts_0.json"));
-        assert!(!supported_file("messages/inbox/friend_1/your_instagram_activity/media/posts_1.json"));
+        assert!(!supported_file(
+            "messages/inbox/friend_1/your_instagram_activity/media/posts_1.json"
+        ));
         assert!(!supported_file("messages/inbox/friend_1/posts_1.json"));
-        assert!(!supported_file("your_instagram_activity/likes/liked_posts.json"));
-        assert!(!supported_file("your_instagram_activity/saved/saved_posts.json"));
-        assert!(!supported_file("connections/followers_and_following/followers_1.json"));
-        assert!(!supported_file("your_instagram_activity/media/profile_photos.json"));
-        assert!(!supported_file("your_instagram_activity/media/igtv_videos.json"));
-        assert!(!supported_file("your_instagram_activity/media/posts_1.html"));
+        assert!(!supported_file(
+            "your_instagram_activity/likes/liked_posts.json"
+        ));
+        assert!(!supported_file(
+            "your_instagram_activity/saved/saved_posts.json"
+        ));
+        assert!(!supported_file(
+            "connections/followers_and_following/followers_1.json"
+        ));
+        assert!(!supported_file(
+            "your_instagram_activity/media/profile_photos.json"
+        ));
+        assert!(!supported_file(
+            "your_instagram_activity/media/igtv_videos.json"
+        ));
+        assert!(!supported_file(
+            "your_instagram_activity/media/posts_1.html"
+        ));
     }
 
     #[test]
@@ -525,13 +569,12 @@ mod tests {
         let bodies: Vec<&str> = records.iter().map(body).collect();
         assert_eq!(
             bodies,
-            vec![
-                "Outer caption",
-                "Outer caption",
-                "First frame\nThird frame"
-            ]
+            vec!["Outer caption", "Outer caption", "First frame\nThird frame"]
         );
-        let ids: Vec<&str> = records.iter().map(|record| record.source_logical_id.as_str()).collect();
+        let ids: Vec<&str> = records
+            .iter()
+            .map(|record| record.source_logical_id.as_str())
+            .collect();
         assert_eq!(
             ids,
             vec![
@@ -543,8 +586,12 @@ mod tests {
         assert_eq!(records[2].created_at, DateTime::from_timestamp(30, 0));
         assert!(records.iter().all(|record| record.created_at.is_some()));
         assert!(records.iter().all(|record| record.title.is_none()));
-        assert!(records.iter().all(|record| record.record_type == RecordType::Post));
-        assert!(records.iter().all(|record| record.platform == ArchivePlatform::Instagram));
+        assert!(records
+            .iter()
+            .all(|record| record.record_type == RecordType::Post));
+        assert!(records
+            .iter()
+            .all(|record| record.platform == ArchivePlatform::Instagram));
     }
 
     #[test]
@@ -576,7 +623,9 @@ mod tests {
         assert_eq!(stories[0].body.as_deref(), Some("Story text"));
         assert!(stories.iter().all(|record| record.body.is_some()));
         assert!(stories.iter().all(|record| record.created_at.is_some()));
-        assert!(stories.iter().all(|record| record.record_type == RecordType::Post));
+        assert!(stories
+            .iter()
+            .all(|record| record.record_type == RecordType::Post));
 
         let reels = parse(
             br#"{"ig_reels_media":[{"media":[{"uri":"media/reels/a.mp4","creation_timestamp":9,"title":"Reel caption"}]},{"media":[{"uri":"media/reels/b.mp4","creation_timestamp":10}]}]}"#,
@@ -613,7 +662,10 @@ mod tests {
         assert_eq!(current.len(), 1);
         assert_eq!(body(&current[0]), "Nice light");
         assert_eq!(current[0].record_type, RecordType::Comment);
-        assert_eq!(current[0].created_at, DateTime::from_timestamp(1_767_600_000, 0));
+        assert_eq!(
+            current[0].created_at,
+            DateTime::from_timestamp(1_767_600_000, 0)
+        );
         assert_eq!(current[0].parent_source_id, None);
 
         let legacy = parse(
@@ -623,7 +675,10 @@ mod tests {
         .unwrap();
         assert_eq!(legacy.len(), 1);
         assert_eq!(body(&legacy[0]), "Legacy comment");
-        assert_eq!(legacy[0].created_at, DateTime::from_timestamp(1_577_923_200, 0));
+        assert_eq!(
+            legacy[0].created_at,
+            DateTime::from_timestamp(1_577_923_200, 0)
+        );
         assert_eq!(
             legacy[0].source_logical_id,
             "instagram:comments/comments.json:1"
@@ -665,7 +720,8 @@ mod tests {
             "invalid_record"
         );
         let huge = "a".repeat(limits::MAX_TEXT_FIELD_BYTES + 1);
-        let oversized = format!(r#"[{{"title":"{huge}","creation_timestamp":1,"media":[{{"uri":"a"}}]}}]"#);
+        let oversized =
+            format!(r#"[{{"title":"{huge}","creation_timestamp":1,"media":[{{"uri":"a"}}]}}]"#);
         assert_eq!(
             error_code(parse(oversized.as_bytes(), "content/posts_1.json")),
             "resource_limit"
@@ -689,9 +745,15 @@ mod tests {
             "resource_limit"
         );
         let malformed = br#"[{"title":"unterminated"#;
-        assert_eq!(error_code(parse(malformed, "content/posts_1.json")), "invalid_schema");
         assert_eq!(
-            error_code(parse(br#"[{"title":"No timestamp"}]"#, "content/posts_1.json")),
+            error_code(parse(malformed, "content/posts_1.json")),
+            "invalid_schema"
+        );
+        assert_eq!(
+            error_code(parse(
+                br#"[{"title":"No timestamp"}]"#,
+                "content/posts_1.json"
+            )),
             "invalid_record"
         );
     }
@@ -717,7 +779,10 @@ mod tests {
         }
         assert_eq!(current.len(), 12);
         assert_eq!(
-            current.iter().filter(|record| record.record_type == RecordType::Comment).count(),
+            current
+                .iter()
+                .filter(|record| record.record_type == RecordType::Comment)
+                .count(),
             4
         );
         let bodies: Vec<&str> = current.iter().map(body).collect();
@@ -733,11 +798,16 @@ mod tests {
             "Lovely light!",
             "Café comments work",
         ] {
-            assert!(bodies.contains(&expected), "missing {expected:?} in {bodies:?}");
+            assert!(
+                bodies.contains(&expected),
+                "missing {expected:?} in {bodies:?}"
+            );
         }
         assert!(current.iter().all(|record| record.body.is_some()));
         assert!(current.iter().all(|record| record.created_at.is_some()));
-        assert!(current.iter().all(|record| record.source_logical_id.starts_with("instagram:")));
+        assert!(current
+            .iter()
+            .all(|record| record.source_logical_id.starts_with("instagram:")));
         assert!(current
             .iter()
             .all(|record| !record.source_logical_id.contains("instagram-synthetic")));
@@ -745,7 +815,9 @@ mod tests {
             .iter()
             .all(|record| !body(record).contains("DO_NOT_IMPORT")));
         let mut ids = BTreeSet::new();
-        assert!(current.iter().all(|record| ids.insert(record.source_logical_id.clone())));
+        assert!(current
+            .iter()
+            .all(|record| ids.insert(record.source_logical_id.clone())));
 
         let legacy_root = "synthetic_legacy_v1/instagram-synthetic-legacy-20200101-000000";
         let legacy_files = [
@@ -772,7 +844,10 @@ mod tests {
             "Legacy comment text",
             "Another legacy comment",
         ] {
-            assert!(bodies.contains(&expected), "missing {expected:?} in {bodies:?}");
+            assert!(
+                bodies.contains(&expected),
+                "missing {expected:?} in {bodies:?}"
+            );
         }
         assert!(legacy.iter().all(|record| record.body.is_some()));
         assert!(legacy.iter().all(|record| record.created_at.is_some()));

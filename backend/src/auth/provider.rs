@@ -5,13 +5,6 @@ use serde_json::Value;
 use thiserror::Error;
 
 #[derive(Debug, Clone)]
-pub struct AuthorizeUrlRequest {
-    pub redirect_uri: String,
-    pub state: String,
-    pub code_challenge: String,
-}
-
-#[derive(Debug, Clone)]
 pub struct ProviderUser {
     pub workos_user_id: String,
     pub email: String,
@@ -41,20 +34,29 @@ pub enum ProviderError {
     Config(String),
     #[error("provider request failed: {0}")]
     Request(String),
-    #[error("provider not found")]
-    NotFound,
+    /// Provider rejected the credential itself (wrong/expired one-time code).
+    /// Never echo the inner message to clients; map to AUTH_CODE_INVALID.
+    #[error("provider rejected credentials")]
+    Auth,
+    /// Provider rate limit hit while issuing one-time codes.
+    #[error("provider rate limited")]
+    RateLimited,
     #[error("webhook verification failed: {0}")]
     Webhook(String),
 }
 
 #[async_trait]
 pub trait WorkosIdentityProvider: Send + Sync {
-    async fn authorization_url(&self, req: AuthorizeUrlRequest) -> Result<String, ProviderError>;
+    /// Headless Magic Auth: issue (and email) a 6-digit one-time code.
+    /// The provider email-delivers the code; callers must never handle it.
+    async fn send_magic_code(&self, email: &str) -> Result<(), ProviderError>;
 
-    async fn exchange_code(
+    /// Verify a Magic Auth code. Signs in an existing user or signs up a new
+    /// one.
+    async fn authenticate_with_magic_code(
         &self,
+        email: &str,
         code: &str,
-        code_verifier: &str,
     ) -> Result<ProviderAuthSession, ProviderError>;
 
     async fn refresh_session(
@@ -77,12 +79,8 @@ pub trait WorkosIdentityProvider: Send + Sync {
 pub mod sdk {
     use super::*;
     use base64::Engine;
-    use workos::helpers::{
-        AuthKitAuthorizationUrlParams, AuthKitPkceCodeExchangeParams, WebhookVerifier,
-    };
-    use workos::user_management::{
-        AuthenticateWithCodeParams, AuthenticateWithRefreshTokenParams, RevokeSessionParams,
-    };
+    use workos::helpers::WebhookVerifier;
+    use workos::user_management::{AuthenticateWithRefreshTokenParams, RevokeSessionParams};
     use workos::{Client, RevokeSession, SecretString};
 
     pub struct SdkWorkosProvider {
@@ -91,7 +89,11 @@ pub mod sdk {
     }
 
     impl SdkWorkosProvider {
-        pub fn new(api_key: &str, client_id: &str, webhook_secret: &str) -> Result<Self, ProviderError> {
+        pub fn new(
+            api_key: &str,
+            client_id: &str,
+            webhook_secret: &str,
+        ) -> Result<Self, ProviderError> {
             if api_key.trim().is_empty() || client_id.trim().is_empty() {
                 return Err(ProviderError::Config(
                     "WORKOS_API_KEY and WORKOS_CLIENT_ID are required".into(),
@@ -112,7 +114,10 @@ pub mod sdk {
                 return Err(ProviderError::Config("WORKOS_API_KEY is required".into()));
             }
             Ok(Self {
-                client: Client::builder().api_key(api_key).client_id("restore-replay").build(),
+                client: Client::builder()
+                    .api_key(api_key)
+                    .client_id("restore-replay")
+                    .build(),
                 webhook: WebhookVerifier::new("restore-replay-unused"),
             })
         }
@@ -136,6 +141,21 @@ pub mod sdk {
                 refresh_token: refresh,
                 workos_session_id: sid,
             })
+        }
+    }
+
+    /// Classify a WorkOS API failure. Credential rejections (wrong/expired one-time
+    /// code, unknown user for the grant) are surfaced as [`ProviderError::Auth`]
+    /// without the provider message; everything else stays a generic request error.
+    fn map_workos_error(err: workos::Error) -> ProviderError {
+        match &err {
+            workos::Error::Api(api) if api.status == 429 => ProviderError::RateLimited,
+            workos::Error::Api(api) if (400..500).contains(&api.status) => {
+                // 400/401/403/404 on authenticate grants: wrong or expired code,
+                // disabled user, unknown email. All client-retryable rejections.
+                ProviderError::Auth
+            }
+            _ => ProviderError::Request(err.to_string()),
         }
     }
 
@@ -168,49 +188,49 @@ pub mod sdk {
 
     #[async_trait]
     impl WorkosIdentityProvider for SdkWorkosProvider {
-        async fn authorization_url(
-            &self,
-            req: AuthorizeUrlRequest,
-        ) -> Result<String, ProviderError> {
+        async fn send_magic_code(&self, email: &str) -> Result<(), ProviderError> {
+            // POST /user_management/magic_auth: creates the 6-digit code and
+            // emails it to the user. The response body contains the raw code;
+            // drop it so it can never leak into logs or responses.
+            let params = workos::user_management::CreateMagicAuthParams::new(
+                workos::CreateMagicCodeAndReturn {
+                    email: email.to_string(),
+                    invitation_token: None,
+                    ip_address: None,
+                    user_agent: None,
+                    radar_auth_attempt_id: None,
+                    signals_id: None,
+                },
+            );
             self.client
-                .authkit()
-                .authorization_url(AuthKitAuthorizationUrlParams {
-                    redirect_uri: req.redirect_uri,
-                    state: Some(req.state),
-                    code_challenge: Some(req.code_challenge),
-                    code_challenge_method: Some("S256".into()),
-                    provider: Some("authkit".into()),
-                    ..Default::default()
-                })
-                .map_err(|err| ProviderError::Request(err.to_string()))
+                .user_management()
+                .create_magic_auth(params)
+                .await
+                .map(|_| ())
+                .map_err(map_workos_error)
         }
 
-        async fn exchange_code(
+        async fn authenticate_with_magic_code(
             &self,
+            email: &str,
             code: &str,
-            code_verifier: &str,
         ) -> Result<ProviderAuthSession, ProviderError> {
-            // Prefer AuthKit PKCE helper; fall back to typed user_management API.
-            let via_helper = self
+            let resp = self
                 .client
-                .authkit()
-                .pkce_code_exchange(AuthKitPkceCodeExchangeParams {
-                    code: code.to_string(),
-                    code_verifier: code_verifier.to_string(),
-                })
-                .await;
-            let resp = match via_helper {
-                Ok(r) => r,
-                Err(_) => {
-                    let mut params = AuthenticateWithCodeParams::new(code.to_string());
-                    params.code_verifier = Some(code_verifier.to_string());
-                    self.client
-                        .user_management()
-                        .authenticate_with_code(params)
-                        .await
-                        .map_err(|err| ProviderError::Request(err.to_string()))?
-                }
-            };
+                .user_management()
+                .authenticate_with_magic_auth(
+                    workos::user_management::AuthenticateWithMagicAuthParams {
+                        code: code.to_string(),
+                        email: email.to_string(),
+                        invitation_token: None,
+                        ip_address: None,
+                        device_id: None,
+                        user_agent: None,
+                        radar_auth_attempt_id: None,
+                    },
+                )
+                .await
+                .map_err(map_workos_error)?;
             Self::map_auth_response(resp)
         }
 
@@ -218,8 +238,9 @@ pub mod sdk {
             &self,
             refresh_token: &str,
         ) -> Result<ProviderAuthSession, ProviderError> {
-            let params =
-                AuthenticateWithRefreshTokenParams::new(SecretString::from(refresh_token.to_string()));
+            let params = AuthenticateWithRefreshTokenParams::new(SecretString::from(
+                refresh_token.to_string(),
+            ));
             let resp = self
                 .client
                 .user_management()
@@ -258,8 +279,8 @@ pub mod sdk {
             signature_header: &str,
             body: &[u8],
         ) -> Result<VerifiedWebhookEvent, ProviderError> {
-            let body_str = std::str::from_utf8(body)
-                .map_err(|err| ProviderError::Webhook(err.to_string()))?;
+            let body_str =
+                std::str::from_utf8(body).map_err(|err| ProviderError::Webhook(err.to_string()))?;
             let event = self
                 .webhook
                 .construct_event(signature_header, body_str)

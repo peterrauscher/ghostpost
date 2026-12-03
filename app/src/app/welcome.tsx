@@ -12,7 +12,6 @@ import {
 } from 'react-native';
 
 import { Button, CarouselDots, Screen, AppText } from '@/components';
-import { useAuth } from '@/providers/auth-provider';
 import { colors } from '@/theme';
 
 const { width: windowWidth } = Dimensions.get('window');
@@ -42,11 +41,41 @@ const styles = StyleSheet.create({
   orbitIcon: {
     position: 'absolute',
   },
-  ig: { width: 44, height: 44, left: -4, top: 6, transform: [{ rotate: '21deg' }] },
-  tt: { width: 44, height: 44, right: -6, top: 0, transform: [{ rotate: '-17deg' }] },
-  x: { width: 44, height: 44, right: -10, bottom: 14, transform: [{ rotate: '9deg' }] },
-  fb: { width: 44, height: 44, left: 2, bottom: 8, transform: [{ rotate: '-13deg' }] },
-  reddit: { width: 44, height: 44, left: -14, top: 122, transform: [{ rotate: '5deg' }] },
+  ig: {
+    width: 44,
+    height: 44,
+    left: -4,
+    top: 6,
+    transform: [{ rotate: '21deg' }],
+  },
+  tt: {
+    width: 44,
+    height: 44,
+    right: -6,
+    top: 0,
+    transform: [{ rotate: '-17deg' }],
+  },
+  x: {
+    width: 44,
+    height: 44,
+    right: -10,
+    bottom: 14,
+    transform: [{ rotate: '9deg' }],
+  },
+  fb: {
+    width: 44,
+    height: 44,
+    left: 2,
+    bottom: 8,
+    transform: [{ rotate: '-13deg' }],
+  },
+  reddit: {
+    width: 44,
+    height: 44,
+    left: -14,
+    top: 122,
+    transform: [{ rotate: '5deg' }],
+  },
   connectArt: { width: 160, height: 160 },
   wipeArt: { width: 200, height: 168 },
   headline: { alignItems: 'center' },
@@ -65,10 +94,17 @@ const styles = StyleSheet.create({
   },
 });
 
+type Slide = {
+  key: 'brand' | 'connect' | 'review';
+  eyebrow: string | null;
+  titleLines: readonly { text: string; color: string }[];
+  body: string;
+};
+
 const SLIDE_COPY = [
   {
     key: 'brand',
-    eyebrow: null as string | null,
+    eyebrow: null,
     titleLines: [
       { text: "let's clean", color: colors.fg },
       { text: 'your slate', color: colors.accentDeep },
@@ -80,7 +116,7 @@ const SLIDE_COPY = [
     eyebrow: 'connect & scan',
     titleLines: [
       { text: 'connect your accounts,', color: colors.fg },
-      { text: 'we\'ll scan for you.', color: colors.accentDeep },
+      { text: "we'll scan for you.", color: colors.accentDeep },
     ] as const,
     body: 'upload supported platform exports privately. we help you review what admissions, jobs, and rush might notice.',
   },
@@ -93,7 +129,7 @@ const SLIDE_COPY = [
     ] as const,
     body: 'review suggestions privately. actions change your Ghostpost copy only, never your live platform posts.',
   },
-] as const;
+] as const satisfies readonly Slide[];
 
 function BrandArt() {
   return (
@@ -152,14 +188,19 @@ function ReviewArt() {
   );
 }
 
-function SlideArt({ slideKey }: { slideKey: (typeof SLIDE_COPY)[number]['key'] }) {
+function SlideArt({
+  slideKey,
+}: {
+  slideKey: (typeof SLIDE_COPY)[number]['key'];
+}) {
   if (slideKey === 'brand') return <BrandArt />;
+
   if (slideKey === 'connect') return <ConnectArt />;
+
   return <ReviewArt />;
 }
 
 export default function WelcomeScreen() {
-  const auth = useAuth();
   const [index, setIndex] = useState(0);
   const scrollRef = useRef<ScrollView>(null);
 
@@ -182,7 +223,11 @@ export default function WelcomeScreen() {
           <View key={slide.key} style={[styles.slide, { width: slideWidth }]}>
             <SlideArt slideKey={slide.key} />
             {slide.eyebrow ? (
-              <AppText variant="body" color={colors.accent} weight="600" style={styles.eyebrow}>
+              <AppText
+                variant="body"
+                color={colors.accent}
+                weight="600"
+                style={styles.eyebrow}>
                 {slide.eyebrow}
               </AppText>
             ) : null}
@@ -210,15 +255,27 @@ export default function WelcomeScreen() {
 
       <View style={styles.footer}>
         <CarouselDots count={SLIDE_COPY.length} index={index} />
-        <Button label="get started" variant="dark" onPress={() => void auth.signIn()} />
+        <Button
+          label="get started"
+          variant="dark"
+          onPress={() => router.push('/login')}
+        />
         <Pressable
           accessibilityRole="link"
           onPress={() => router.push('/login')}
           style={styles.loginRow}>
-          <AppText variant="caption" color={colors.accent} weight="500" style={{ fontSize: 13 }}>
+          <AppText
+            variant="caption"
+            color={colors.accent}
+            weight="500"
+            style={{ fontSize: 13 }}>
             already have an account?
           </AppText>
-          <AppText variant="caption" color={colors.accent} weight="700" style={{ fontSize: 13 }}>
+          <AppText
+            variant="caption"
+            color={colors.accent}
+            weight="700"
+            style={{ fontSize: 13 }}>
             log in
           </AppText>
         </Pressable>

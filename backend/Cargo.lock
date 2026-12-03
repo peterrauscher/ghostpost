@@ -1356,6 +1356,7 @@ dependencies = [
  "rand 0.9.5",
  "reqwest",
  "scan-jev",
+ "scan-policy",
  "scan-text",
  "serde",
  "serde_json",
@@ -2641,12 +2642,17 @@ dependencies = [
  "async-trait",
  "hex",
  "parking_lot",
+ "scan-policy",
  "scan-text",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
 ]
+
+[[package]]
+name = "scan-policy"
+version = "0.1.0"
 
 [[package]]
 name = "scan-text"

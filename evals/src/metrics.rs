@@ -45,7 +45,6 @@ pub struct AggregateMetrics {
     pub cost_usd: f64,
     pub input_tokens: u64,
     pub output_tokens: u64,
-    pub cache_hit_tokens: u64,
     pub max_http_calls: u32,
 }
 
@@ -98,7 +97,6 @@ pub fn accumulate(metrics: &mut AggregateMetrics, rec: &CaseRecord) {
     metrics.cost_usd += rec.cost_usd;
     metrics.input_tokens += rec.input_tokens as u64;
     metrics.output_tokens += rec.output_tokens as u64;
-    metrics.cache_hit_tokens += rec.cache_hit_tokens as u64;
     metrics.max_http_calls = metrics.max_http_calls.max(rec.http_calls);
     if rec.invariant_failed {
         metrics.invariant_violations += 1;
@@ -155,10 +153,7 @@ pub fn evaluate_gates(report: &SuiteReport, thr: &Thresholds) -> GateResult {
 
     match m.core_recall() {
         Some(v) if v + 1e-12 >= thr.core_recall_min => {}
-        Some(v) => failures.push(format!(
-            "core_recall {v:.4} < {}",
-            thr.core_recall_min
-        )),
+        Some(v) => failures.push(format!("core_recall {v:.4} < {}", thr.core_recall_min)),
         None => failures.push("core_recall denominator 0".into()),
     }
     match m.core_precision() {
@@ -205,10 +200,7 @@ pub fn evaluate_gates(report: &SuiteReport, thr: &Thresholds) -> GateResult {
         ));
     }
     if report.privacy_findings > 0 {
-        failures.push(format!(
-            "privacy_findings {}",
-            report.privacy_findings
-        ));
+        failures.push(format!("privacy_findings {}", report.privacy_findings));
     }
 
     GateResult {

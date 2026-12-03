@@ -38,16 +38,13 @@ WHERE token_hash = $1 AND revoked_at IS NULL
 
     // Rebuild app with k2 newest-first; k1 still present.
     let app_rot = build_app(pool.clone(), mock.clone(), KEY_K2_FRONT_JSON);
-    let me = call(
-        &app_rot,
-        Method::GET,
-        "/v1/me",
-        Some(&mut jar),
-        &[],
-        None,
-    )
-    .await;
-    assert_eq!(me.status, StatusCode::OK, "old k1 session must validate: {}", me.text());
+    let me = call(&app_rot, Method::GET, "/v1/me", Some(&mut jar), &[], None).await;
+    assert_eq!(
+        me.status,
+        StatusCode::OK,
+        "old k1 session must validate: {}",
+        me.text()
+    );
 
     // New login uses k2.
     let mut jar2 = CookieJar::new();

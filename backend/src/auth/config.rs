@@ -12,8 +12,6 @@ pub struct AuthConfig {
     pub workos_seal_key: [u8; 32],
     pub workos_seal_key_version: String,
     pub session_keys: SessionKeyring,
-    pub auth_web_redirect_uri: String,
-    pub auth_native_redirect_uri: String,
     pub auth_web_origins: Vec<String>,
     pub cors_allowed_origins: Vec<String>,
     pub auth_init_cookie_max_age_secs: u64,
@@ -65,19 +63,11 @@ fn parse_csv_origins(key: &str, raw: &str) -> AppResult<Vec<String>> {
         out.push(normalize_no_trailing_slash(key, part)?);
     }
     if out.is_empty() {
-        return Err(AppError::Config(format!("{key} must list at least one origin")));
-    }
-    Ok(out)
-}
-
-fn reject_backend_auth_redirect(key: &str, uri: &str) -> AppResult<()> {
-    let lower = uri.to_ascii_lowercase();
-    if lower.contains("/v1/auth/") {
         return Err(AppError::Config(format!(
-            "{key} must be a frontend callback, not a backend /v1/auth/* path"
+            "{key} must list at least one origin"
         )));
     }
-    Ok(())
+    Ok(out)
 }
 
 impl AuthConfig {
@@ -92,17 +82,12 @@ impl AuthConfig {
             ));
         }
         let session_keys = SessionKeyring::parse(&require_env("APP_SESSION_KEYS")?)?;
-        let auth_web_redirect_uri =
-            normalize_no_trailing_slash("AUTH_WEB_REDIRECT_URI", &require_env("AUTH_WEB_REDIRECT_URI")?)?;
-        let auth_native_redirect_uri = normalize_no_trailing_slash(
-            "AUTH_NATIVE_REDIRECT_URI",
-            &require_env("AUTH_NATIVE_REDIRECT_URI")?,
+        let auth_web_origins =
+            parse_csv_origins("AUTH_WEB_ORIGINS", &require_env("AUTH_WEB_ORIGINS")?)?;
+        let cors_allowed_origins = parse_csv_origins(
+            "CORS_ALLOWED_ORIGINS",
+            &require_env("CORS_ALLOWED_ORIGINS")?,
         )?;
-        reject_backend_auth_redirect("AUTH_WEB_REDIRECT_URI", &auth_web_redirect_uri)?;
-        reject_backend_auth_redirect("AUTH_NATIVE_REDIRECT_URI", &auth_native_redirect_uri)?;
-        let auth_web_origins = parse_csv_origins("AUTH_WEB_ORIGINS", &require_env("AUTH_WEB_ORIGINS")?)?;
-        let cors_allowed_origins =
-            parse_csv_origins("CORS_ALLOWED_ORIGINS", &require_env("CORS_ALLOWED_ORIGINS")?)?;
         // Mirror check (order-insensitive).
         let mut a = auth_web_origins.clone();
         let mut b = cors_allowed_origins.clone();
@@ -125,8 +110,6 @@ impl AuthConfig {
             workos_cookie_password,
             workos_seal_key_version: seal_version,
             session_keys,
-            auth_web_redirect_uri,
-            auth_native_redirect_uri,
             auth_web_origins,
             cors_allowed_origins,
             auth_init_cookie_max_age_secs: parse_u64("AUTH_INIT_COOKIE_MAX_AGE_SECS", 600)?,

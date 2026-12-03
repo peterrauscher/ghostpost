@@ -1,19 +1,19 @@
+use chrono::{DateTime, Utc};
 use clap::Parser;
 use ghostpost_backend::auth::{
     reseal, AuthConfig, AuthService, SdkWorkosProvider, WorkosIdentityProvider,
 };
+use ghostpost_backend::blob::{s3::S3BlobStore, BlobStore};
 use ghostpost_backend::cli::{AuthCommand, Cli, Command, DeletionCommand, ServeRole};
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::{migrate, pool};
 use ghostpost_backend::error::AppError;
 use ghostpost_backend::jobs::runner;
-use ghostpost_backend::blob::{s3::S3BlobStore, BlobStore};
 use ghostpost_backend::shutdown::{self, Shutdown};
 use ghostpost_backend::telemetry;
+use sqlx::postgres::PgPoolOptions;
 use std::sync::Arc;
 use tracing::{error, info};
-use chrono::{DateTime, Utc};
-use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
 async fn main() {
@@ -46,29 +46,52 @@ async fn run() -> anyhow::Result<()> {
             match command {
                 DeletionCommand::Replay { restore_point } => {
                     if std::env::var("RESTORE_REPLAY_PENDING").as_deref() != Ok("true") {
-                        return Err(AppError::Config("RESTORE_REPLAY_PENDING=true is required".into()).into());
+                        return Err(AppError::Config(
+                            "RESTORE_REPLAY_PENDING=true is required".into(),
+                        )
+                        .into());
                     }
-                    let restore_point = restore_point.or_else(|| std::env::var("RESTORE_POINT").ok())
-                        .ok_or_else(|| AppError::Config("--restore-point or RESTORE_POINT is required".into()))?
+                    let restore_point = restore_point
+                        .or_else(|| std::env::var("RESTORE_POINT").ok())
+                        .ok_or_else(|| {
+                            AppError::Config("--restore-point or RESTORE_POINT is required".into())
+                        })?
                         .parse::<DateTime<Utc>>()
                         .map_err(|_| AppError::Config("restore point must be RFC3339".into()))?;
                     let database_url = std::env::var("RESTORE_DATABASE_URL")
                         .map_err(|_| AppError::Config("RESTORE_DATABASE_URL is required".into()))?;
                     let guard_token = std::env::var("RESTORE_GUARD_TOKEN")
                         .map_err(|_| AppError::Config("RESTORE_GUARD_TOKEN is required".into()))?;
-                    let pool = PgPoolOptions::new().max_connections(2).connect(&database_url).await?;
+                    let pool = PgPoolOptions::new()
+                        .max_connections(2)
+                        .connect(&database_url)
+                        .await?;
                     let blob = build_blob_store().await?;
                     let api_key = std::env::var("WORKOS_API_KEY")
                         .map_err(|_| AppError::Config("WORKOS_API_KEY is required".into()))?;
                     let provider: Arc<dyn WorkosIdentityProvider> = Arc::new(
                         SdkWorkosProvider::for_deletion(&api_key)
-                            .map_err(|error| AppError::Config(error.to_string()))?
+                            .map_err(|error| AppError::Config(error.to_string()))?,
                     );
-                    let replayed = match ghostpost_backend::deletion::replay(&pool, blob, provider, restore_point, &guard_token).await {
+                    let replayed = match ghostpost_backend::deletion::replay(
+                        &pool,
+                        blob,
+                        provider,
+                        restore_point,
+                        &guard_token,
+                    )
+                    .await
+                    {
                         Ok(count) => count,
-                        Err(err) => { error!(event = "deletion_replay_failed", error = %err, "deletion replay failed"); return Err(err.into()); }
+                        Err(err) => {
+                            error!(event = "deletion_replay_failed", error = %err, "deletion replay failed");
+                            return Err(err.into());
+                        }
                     };
-                    info!(event = "deletion_replay_complete", replayed, "deletion replay complete");
+                    info!(
+                        event = "deletion_replay_complete",
+                        replayed, "deletion replay complete"
+                    );
                     pool.close().await;
                     Ok(())
                 }
@@ -91,10 +114,7 @@ async fn run() -> anyhow::Result<()> {
     }
 }
 
-fn build_auth_service(
-    pool: sqlx::PgPool,
-    config: &Config,
-) -> anyhow::Result<Arc<AuthService>> {
+fn build_auth_service(pool: sqlx::PgPool, config: &Config) -> anyhow::Result<Arc<AuthService>> {
     let auth_config = AuthConfig::load_from_env(config.is_development)?;
     let provider: Arc<dyn WorkosIdentityProvider> = Arc::new(
         SdkWorkosProvider::new(
@@ -108,7 +128,11 @@ fn build_auth_service(
 }
 
 async fn build_blob_store() -> anyhow::Result<Arc<dyn BlobStore>> {
-    Ok(Arc::new(S3BlobStore::from_env().await.map_err(|err| AppError::Config(err.to_string()))?))
+    Ok(Arc::new(
+        S3BlobStore::from_env()
+            .await
+            .map_err(|err| AppError::Config(err.to_string()))?,
+    ))
 }
 
 async fn run_serve(config: Config, role: ServeRole) -> anyhow::Result<()> {
@@ -120,7 +144,6 @@ async fn run_serve(config: Config, role: ServeRole) -> anyhow::Result<()> {
         let app_state = ghostpost_backend::api::router::AppState {
             pool: pool.clone(),
             restore_replay_pending: config.restore_replay_pending,
-            worker_ready: matches!(role, ServeRole::All),
             auth: auth.clone(),
         };
         let blob_store = build_blob_store().await?;
@@ -200,10 +223,7 @@ async fn run_serve(config: Config, role: ServeRole) -> anyhow::Result<()> {
     match drain_result {
         Ok(()) => {
             if let Some(name) = unexpected {
-                return Err(AppError::Shutdown(format!(
-                    "{name} task exited unexpectedly"
-                ))
-                .into());
+                return Err(AppError::Shutdown(format!("{name} task exited unexpectedly")).into());
             }
             info!("shutdown complete");
             Ok(())

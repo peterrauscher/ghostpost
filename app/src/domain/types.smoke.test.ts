@@ -12,8 +12,11 @@ describe('domain option catalogs', () => {
   it('exposes stable coming-up ids', () => {
     expect(COMING_UP_OPTIONS.map((o) => o.id).sort()).toEqual(
       [
+        'background_check',
+        'career_change',
         'college_apps',
         'friends_family',
+        'internships',
         'job_interviews',
         'just_concerned',
         'rush',
@@ -33,6 +36,7 @@ describe('domain option catalogs', () => {
     expect([...ARCHIVE_PLATFORM_IDS].sort()).toEqual(
       ['instagram', 'reddit', 'tiktok', 'x'].sort(),
     );
+
     for (const platform of PLATFORM_OPTIONS) {
       expect(isArchivePlatformId(platform.id)).toBe(platform.id !== 'facebook');
     }
@@ -42,12 +46,13 @@ describe('domain option catalogs', () => {
     expect(CONCERN_OPTIONS.map((c) => c.id).sort()).toEqual(
       [
         'controversial_topics',
-        'drinking_drugs',
+        'drug_use',
+        'hate',
         'inappropriate_language',
         'negativity',
-        'other',
         'political_takes',
         'public_image',
+        'underage_drinking',
       ].sort(),
     );
   });

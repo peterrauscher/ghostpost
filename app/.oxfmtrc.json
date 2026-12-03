@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 80,
+  "singleQuote": true,
+  "bracketSameLine": true,
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    "node_modules/**",
+    "dist/**",
+    ".expo/**",
+    "ios/**",
+    "android/**",
+    "coverage/**",
+    ".wrangler/**",
+    "e2e/artifacts/**",
+    "tools/oxlint/anti-slop/**",
+    "package-lock.json",
+    "assets/**"
+  ]
+}

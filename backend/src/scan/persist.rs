@@ -1,5 +1,5 @@
 //! Fenced persistence helpers — hashes/metrics only; flags only for decision=flag.
-use crate::scan::dto::{ScanBatchOutput, ScanReason, ScanEvidence};
+use crate::scan::dto::{ScanBatchOutput, ScanEvidence, ScanReason};
 use crate::scan::{hex_encode, sha256_hex};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -17,7 +17,6 @@ pub struct ModelAttemptRecord {
     pub error_code: Option<String>,
     pub input_tokens: Option<i32>,
     pub output_tokens: Option<i32>,
-    pub cache_hit_tokens: Option<i32>,
     pub cost_usd: Option<f64>,
     pub latency_ms: Option<i32>,
     pub provider_request_id: Option<String>,
@@ -34,7 +33,6 @@ impl ModelAttemptRecord {
         validated_output: &ScanBatchOutput,
         input_tokens: u32,
         output_tokens: u32,
-        cache_hit_tokens: u32,
         latency_ms: u32,
         provider_request_id: Option<String>,
         cost_usd: f64,
@@ -53,7 +51,6 @@ impl ModelAttemptRecord {
             error_code: None,
             input_tokens: Some(input_tokens as i32),
             output_tokens: Some(output_tokens as i32),
-            cache_hit_tokens: Some(cache_hit_tokens as i32),
             cost_usd: Some(cost_usd),
             latency_ms: Some(latency_ms as i32),
             provider_request_id,
@@ -70,7 +67,6 @@ impl ModelAttemptRecord {
         error_code: &str,
         input_tokens: Option<u32>,
         output_tokens: Option<u32>,
-        cache_hit_tokens: Option<u32>,
         latency_ms: Option<u32>,
         provider_request_id: Option<String>,
         cost_usd: Option<f64>,
@@ -87,7 +83,6 @@ impl ModelAttemptRecord {
             error_code: Some(error_code.into()),
             input_tokens: input_tokens.map(|v| v as i32),
             output_tokens: output_tokens.map(|v| v as i32),
-            cache_hit_tokens: cache_hit_tokens.map(|v| v as i32),
             cost_usd,
             latency_ms: latency_ms.map(|v| v as i32),
             provider_request_id,
@@ -176,14 +171,8 @@ pub async fn record_attempt(
     batch_id: Uuid,
     rec: &ModelAttemptRecord,
 ) -> Result<Uuid, sqlx::Error> {
-    crate::repository::scans::record_model_attempt_fenced(
-        pool,
-        tenant_id,
-        scan_id,
-        batch_id,
-        rec,
-    )
-    .await
+    crate::repository::scans::record_model_attempt_fenced(pool, tenant_id, scan_id, batch_id, rec)
+        .await
 }
 
 pub async fn insert_flags(

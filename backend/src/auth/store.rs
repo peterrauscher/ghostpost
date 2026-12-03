@@ -10,11 +10,10 @@ use uuid::Uuid;
 pub struct AuthFlowRow {
     pub id: Uuid,
     pub state: String,
-    pub code_verifier_hash: Vec<u8>,
-    pub code_verifier_enc: Vec<u8>,
     pub exchange_secret_hash: Vec<u8>,
     pub client: String,
-    pub redirect_uri: String,
+    /// Email the one-time code was sent to.
+    pub email: String,
     pub tenant_id: Option<Uuid>,
     pub user_id: Option<Uuid>,
     pub consumed_at: Option<DateTime<Utc>>,
@@ -83,46 +82,37 @@ pub struct OnboardingRow {
     pub updated_at: DateTime<Utc>,
 }
 
-pub async fn insert_auth_flow(
-    pool: &PgPool,
-    state: &str,
-    code_verifier_hash: &[u8],
-    code_verifier_enc: &[u8],
-    exchange_secret_hash: &[u8],
-    client: AuthClient,
-    redirect_uri: &str,
-    expires_at: DateTime<Utc>,
-) -> Result<AuthFlowRow, sqlx::Error> {
-    sqlx::query_as::<_, AuthFlowRow>(
-        r#"
-INSERT INTO auth_flows (
-  state, code_verifier_hash, code_verifier_enc, exchange_secret_hash,
-  client, redirect_uri, expires_at
-)
-VALUES ($1,$2,$3,$4,$5,$6,$7)
-RETURNING *
-"#,
-    )
-    .bind(state)
-    .bind(code_verifier_hash)
-    .bind(code_verifier_enc)
-    .bind(exchange_secret_hash)
-    .bind(client.as_str())
-    .bind(redirect_uri)
-    .bind(expires_at)
-    .fetch_one(pool)
-    .await
-}
-
 pub async fn load_auth_flow_by_state(
     pool: &PgPool,
     state: &str,
 ) -> Result<Option<AuthFlowRow>, sqlx::Error> {
+    sqlx::query_as::<_, AuthFlowRow>(r#"SELECT * FROM auth_flows WHERE state = $1"#)
+        .bind(state)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn insert_magic_flow(
+    pool: &PgPool,
+    state: &str,
+    exchange_secret_hash: &[u8],
+    client: AuthClient,
+    email: &str,
+    expires_at: DateTime<Utc>,
+) -> Result<AuthFlowRow, sqlx::Error> {
     sqlx::query_as::<_, AuthFlowRow>(
-        r#"SELECT * FROM auth_flows WHERE state = $1"#,
+        r#"
+INSERT INTO auth_flows (state, exchange_secret_hash, client, email, expires_at)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING *
+"#,
     )
     .bind(state)
-    .fetch_optional(pool)
+    .bind(exchange_secret_hash)
+    .bind(client.as_str())
+    .bind(email)
+    .bind(expires_at)
+    .fetch_one(pool)
     .await
 }
 
@@ -145,23 +135,6 @@ WHERE id = $1 AND consumed_at IS NULL AND expires_at > now()
     .execute(&mut **tx)
     .await?;
     Ok(res.rows_affected() == 1)
-}
-
-pub async fn find_user_by_workos_id(
-    pool: &PgPool,
-    workos_user_id: &str,
-) -> Result<Option<UserRow>, sqlx::Error> {
-    sqlx::query_as::<_, UserRow>(
-        r#"
-SELECT tenant_id, id, workos_user_id, email::text AS email, display_name, greeting_name,
-       avatar_url, deleted_at, created_at, updated_at
-FROM users
-WHERE workos_user_id = $1
-"#,
-    )
-    .bind(workos_user_id)
-    .fetch_optional(pool)
-    .await
 }
 
 pub async fn find_user_by_workos_id_tx(
@@ -349,6 +322,25 @@ WHERE token_hash = $1
     .await
 }
 
+pub async fn find_session_by_id(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    session_id: Uuid,
+) -> Result<Option<AuthSessionRow>, sqlx::Error> {
+    sqlx::query_as::<_, AuthSessionRow>(
+        r#"
+SELECT tenant_id, id, user_id, token_hash, key_id, client, csrf_hash, csrf_rotated_at,
+       workos_session_id, expires_at, revoked_at, created_at, updated_at
+FROM auth_sessions
+WHERE tenant_id = $1 AND id = $2
+"#,
+    )
+    .bind(tenant_id)
+    .bind(session_id)
+    .fetch_optional(pool)
+    .await
+}
+
 pub async fn lock_session_tx(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: Uuid,
@@ -416,20 +408,6 @@ WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
     .execute(&mut **tx)
     .await?;
     Ok(())
-}
-
-pub async fn get_workos_session(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    id: Uuid,
-) -> Result<Option<WorkosSessionRow>, sqlx::Error> {
-    sqlx::query_as::<_, WorkosSessionRow>(
-        r#"SELECT * FROM workos_sessions WHERE tenant_id = $1 AND id = $2"#,
-    )
-    .bind(tenant_id)
-    .bind(id)
-    .fetch_optional(pool)
-    .await
 }
 
 pub async fn get_workos_session_tx(
@@ -594,18 +572,6 @@ ON CONFLICT (provider, event_id) DO NOTHING
     Ok(res.rows_affected() == 1)
 }
 
-pub async fn insert_webhook_event(
-    pool: &PgPool,
-    event_id: &str,
-    event_type: &str,
-    payload_hash: &[u8],
-) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let inserted = insert_webhook_event_tx(&mut tx, event_id, event_type, payload_hash).await?;
-    tx.commit().await?;
-    Ok(inserted)
-}
-
 pub async fn tombstone_user_tx(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: Uuid,
@@ -695,18 +661,6 @@ WHERE workos_user_id = $1 AND deleted_at IS NULL
     Ok(res.rows_affected())
 }
 
-pub async fn sync_user_from_webhook(
-    pool: &PgPool,
-    workos_user_id: &str,
-    display_name: Option<&str>,
-    avatar_url: Option<&str>,
-) -> Result<u64, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let n = sync_user_from_webhook_tx(&mut tx, workos_user_id, display_name, avatar_url).await?;
-    tx.commit().await?;
-    Ok(n)
-}
-
 pub async fn find_workos_session_by_provider_id_tx(
     tx: &mut Transaction<'_, Postgres>,
     workos_session_id: &str,
@@ -716,18 +670,6 @@ pub async fn find_workos_session_by_provider_id_tx(
     )
     .bind(workos_session_id)
     .fetch_optional(&mut **tx)
-    .await
-}
-
-pub async fn find_workos_session_by_provider_id(
-    pool: &PgPool,
-    workos_session_id: &str,
-) -> Result<Option<WorkosSessionRow>, sqlx::Error> {
-    sqlx::query_as::<_, WorkosSessionRow>(
-        r#"SELECT * FROM workos_sessions WHERE workos_session_id = $1"#,
-    )
-    .bind(workos_session_id)
-    .fetch_optional(pool)
     .await
 }
 
@@ -758,17 +700,6 @@ WHERE tenant_id = $1 AND workos_session_id = $2 AND revoked_at IS NULL
     .bind(id)
     .execute(&mut **tx)
     .await?;
-    Ok(())
-}
-
-pub async fn revoke_workos_session_row(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    id: Uuid,
-) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    revoke_workos_session_row_tx(&mut tx, tenant_id, id).await?;
-    tx.commit().await?;
     Ok(())
 }
 

@@ -59,10 +59,7 @@ pub fn scan_to_response(scan: &Scan) -> ScanStatusResponse {
     } else {
         None
     };
-    let finished_at = if matches!(
-        scan.status.as_str(),
-        "succeeded" | "failed" | "cancelled"
-    ) {
+    let finished_at = if matches!(scan.status.as_str(), "succeeded" | "failed" | "cancelled") {
         scan.finished_at
     } else {
         None
@@ -151,7 +148,7 @@ pub struct ReviewFilters {
 pub struct ReviewListResponse {
     pub posts: Vec<FlaggedPostResponse>,
     pub filters: ReviewFilters,
-    pub next_cursor: Option<Uuid>,
+    pub next_cursor: Option<String>,
     pub has_more: bool,
 }
 
@@ -270,6 +267,9 @@ pub fn focus_symbol(id: &str) -> &'static str {
         "friends_family" => "👥",
         "just_concerned" => "🔍",
         "something_else" => "•",
+        "internships" => "🧑‍💻",
+        "career_change" => "🚀",
+        "background_check" => "📋",
         _ => "•",
     }
 }

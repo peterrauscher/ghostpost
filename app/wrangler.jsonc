@@ -12,7 +12,7 @@
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page",
     // Worker code runs only for dynamic routes; everything else is a plain edge asset.
-    "run_worker_first": ["/review/*"]
+    "run_worker_first": ["/review/*"],
   },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
 }

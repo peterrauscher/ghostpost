@@ -6,6 +6,8 @@ import {
   StyleSheet,
   View,
   type PressableProps,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 
 import { AppText } from '@/components/primitives/AppText';
@@ -13,12 +15,13 @@ import { colors, radii, shadows } from '@/theme';
 
 type Variant = 'primary' | 'dark' | 'disabled';
 
-type Props = PressableProps & {
+type Props = Omit<PressableProps, 'style'> & {
   label: string;
   variant?: Variant;
   loading?: boolean;
   icon?: LucideIcon;
   iconPosition?: 'left' | 'right';
+  style?: StyleProp<ViewStyle>;
 };
 
 export function Button({
@@ -32,7 +35,9 @@ export function Button({
   ...props
 }: Props) {
   const isDisabled = disabled || variant === 'disabled' || loading;
-  const resolvedVariant = isDisabled && variant === 'primary' ? 'disabled' : variant;
+
+  const resolvedVariant =
+    isDisabled && variant === 'primary' ? 'disabled' : variant;
 
   const labelNode = (
     <AppText
@@ -43,7 +48,9 @@ export function Button({
     </AppText>
   );
 
-  const iconNode = Icon ? <Icon size={18} color={colors.white} strokeWidth={2.4} /> : null;
+  const iconNode = Icon ? (
+    <Icon size={18} color={colors.white} strokeWidth={2.4} />
+  ) : null;
 
   const content = loading ? (
     <ActivityIndicator color={colors.white} />
@@ -65,7 +72,7 @@ export function Button({
           styles.dark,
           shadows.darkButton,
           pressed && styles.pressed,
-          typeof style === 'function' ? style({ pressed, hovered: false }) : style,
+          style,
         ]}
         {...props}>
         {content}
@@ -74,7 +81,9 @@ export function Button({
   }
 
   const gradient =
-    resolvedVariant === 'disabled' ? colors.buttonDisabledGradient : colors.buttonGradient;
+    resolvedVariant === 'disabled'
+      ? colors.buttonDisabledGradient
+      : colors.buttonGradient;
 
   return (
     <Pressable
@@ -83,7 +92,7 @@ export function Button({
       style={({ pressed }) => [
         isDisabled && styles.disabledWrap,
         pressed && !isDisabled && styles.pressed,
-        typeof style === 'function' ? undefined : style,
+        style,
       ]}
       {...props}>
       <LinearGradient

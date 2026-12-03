@@ -17,13 +17,12 @@ async fn product_tenant_404() {
     let mut jar_a = CookieJar::new();
     let user_a = unique_workos_id("ten_a");
     login_web(&app, &mock, &mut jar_a, &user_a).await;
-    let tenant_a = sqlx::query_scalar::<_, Uuid>(
-        "SELECT tenant_id FROM users WHERE workos_user_id = $1",
-    )
-    .bind(&user_a)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let tenant_a =
+        sqlx::query_scalar::<_, Uuid>("SELECT tenant_id FROM users WHERE workos_user_id = $1")
+            .bind(&user_a)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let uid_a = sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE workos_user_id = $1")
         .bind(&user_a)
         .fetch_one(&pool)
@@ -85,7 +84,12 @@ RETURNING id
         None,
     )
     .await;
-    assert_eq!(scan_res.status, StatusCode::NOT_FOUND, "{}", scan_res.text());
+    assert_eq!(
+        scan_res.status,
+        StatusCode::NOT_FOUND,
+        "{}",
+        scan_res.text()
+    );
     let scan_body = scan_res.json();
     let code = scan_body["code"].as_str().unwrap_or("");
     assert_eq!(code, "RESOURCE_NOT_FOUND");
@@ -99,5 +103,10 @@ RETURNING id
         None,
     )
     .await;
-    assert_eq!(flag_res.status, StatusCode::NOT_FOUND, "{}", flag_res.text());
+    assert_eq!(
+        flag_res.status,
+        StatusCode::NOT_FOUND,
+        "{}",
+        flag_res.text()
+    );
 }

@@ -1,7 +1,10 @@
 use async_trait::async_trait;
 use bytes::Bytes;
-use chrono::{Duration as ChronoDuration, Utc};
-use ghostpost_backend::blob::{BlobError, BlobStore, ObjectHead, PresignedPut};
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use ghostpost_backend::blob::{
+    deletion_marker_key, signed_put, AccountDeletionMarker, BlobError, BlobStore,
+    DeletionLedgerReceipt, ObjectHead, PresignedPut, ProviderDeletionReceipt,
+};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::Mutex;
@@ -85,7 +88,11 @@ impl InMemoryBlobStore {
     }
 
     pub fn contains(&self, key: &str) -> bool {
-        self.state.lock().expect("blob fixture mutex").objects.contains_key(key)
+        self.state
+            .lock()
+            .expect("blob fixture mutex")
+            .objects
+            .contains_key(key)
     }
 
     pub fn set_delete_failures(&self, count: usize) {
@@ -96,11 +103,7 @@ impl InMemoryBlobStore {
     }
 
     pub fn calls(&self) -> Vec<BlobCall> {
-        self.state
-            .lock()
-            .expect("blob fixture mutex")
-            .calls
-            .clone()
+        self.state.lock().expect("blob fixture mutex").calls.clone()
     }
 
     pub fn clear_calls(&self) {
@@ -116,7 +119,11 @@ impl InMemoryBlobStore {
         }
     }
 
-    fn matching<'a>(state: &'a State, key: &str, etag: &str) -> Result<&'a StoredObject, BlobError> {
+    fn matching<'a>(
+        state: &'a State,
+        key: &str,
+        etag: &str,
+    ) -> Result<&'a StoredObject, BlobError> {
         let object = state.objects.get(key).ok_or(BlobError::NotFound)?;
         if object.etag != etag {
             return Err(BlobError::Integrity);
@@ -153,8 +160,14 @@ impl BlobStore for InMemoryBlobStore {
 
     async fn head_object(&self, key: &str) -> Result<ObjectHead, BlobError> {
         let mut state = self.state.lock().expect("blob fixture mutex");
-        state.calls.push(BlobCall::Head { key: key.to_owned() });
-        state.objects.get(key).map(Self::object_head).ok_or(BlobError::NotFound)
+        state.calls.push(BlobCall::Head {
+            key: key.to_owned(),
+        });
+        state
+            .objects
+            .get(key)
+            .map(Self::object_head)
+            .ok_or(BlobError::NotFound)
     }
 
     async fn head_object_if_match(&self, key: &str, etag: &str) -> Result<ObjectHead, BlobError> {
@@ -166,7 +179,12 @@ impl BlobStore for InMemoryBlobStore {
         Self::matching(&state, key, etag).map(Self::object_head)
     }
 
-    async fn get_range(&self, key: &str, etag: &str, range: Range<u64>) -> Result<Bytes, BlobError> {
+    async fn get_range(
+        &self,
+        key: &str,
+        etag: &str,
+        range: Range<u64>,
+    ) -> Result<Bytes, BlobError> {
         let mut state = self.state.lock().expect("blob fixture mutex");
         state.calls.push(BlobCall::GetRange {
             key: key.to_owned(),
@@ -184,11 +202,84 @@ impl BlobStore for InMemoryBlobStore {
 
     async fn delete_object(&self, key: &str) -> Result<(), BlobError> {
         let mut state = self.state.lock().expect("blob fixture mutex");
-        state.calls.push(BlobCall::Delete { key: key.to_owned() });
+        state.calls.push(BlobCall::Delete {
+            key: key.to_owned(),
+        });
         if state.delete_failures_remaining > 0 {
             state.delete_failures_remaining -= 1;
             return Err(BlobError::Provider("synthetic delete failure".into()));
         }
-        state.objects.remove(key).map(|_| ()).ok_or(BlobError::NotFound)
+        state
+            .objects
+            .remove(key)
+            .map(|_| ())
+            .ok_or(BlobError::NotFound)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct DeterministicBlobStore;
+
+#[async_trait]
+impl BlobStore for DeterministicBlobStore {
+    async fn presign_put_archive(
+        &self,
+        key: &str,
+        length: u64,
+        content_type: &str,
+        ttl: Duration,
+    ) -> Result<PresignedPut, BlobError> {
+        signed_put::sign_put(
+            &signed_put::PutTarget {
+                endpoint: "https://ghostpost-archives.s3.us-east-1.amazonaws.com".into(),
+                region: "us-east-1".into(),
+            },
+            &signed_put::SigningCredentials {
+                access_key_id: "TESTACCESS".into(),
+                secret_access_key: "test-secret-not-for-production".into(),
+                session_token: None,
+            },
+            key,
+            length,
+            content_type,
+            ttl,
+            Utc::now(),
+        )
+    }
+    async fn head_object(&self, _: &str) -> Result<ObjectHead, BlobError> {
+        Err(BlobError::NotFound)
+    }
+    async fn head_object_if_match(&self, _: &str, _: &str) -> Result<ObjectHead, BlobError> {
+        Err(BlobError::NotFound)
+    }
+    async fn get_range(&self, _: &str, _: &str, _: Range<u64>) -> Result<Bytes, BlobError> {
+        Err(BlobError::NotFound)
+    }
+    async fn delete_object(&self, _: &str) -> Result<(), BlobError> {
+        Err(BlobError::NotFound)
+    }
+    async fn record_deletion_marker(
+        &self,
+        marker: &AccountDeletionMarker,
+    ) -> Result<DeletionLedgerReceipt, BlobError> {
+        Ok(DeletionLedgerReceipt {
+            key: deletion_marker_key(marker),
+        })
+    }
+    async fn record_provider_complete(
+        &self,
+        _: &AccountDeletionMarker,
+        _: &ProviderDeletionReceipt,
+    ) -> Result<(), BlobError> {
+        Ok(())
+    }
+    async fn list_deletion_markers(
+        &self,
+        _: DateTime<Utc>,
+    ) -> Result<Vec<AccountDeletionMarker>, BlobError> {
+        Ok(Vec::new())
+    }
+    async fn provider_complete(&self, _: &AccountDeletionMarker) -> Result<bool, BlobError> {
+        Ok(false)
     }
 }

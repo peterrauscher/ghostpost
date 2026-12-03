@@ -1,5 +1,5 @@
 #!/bin/sh
-# pg_dump -> age (public-key encryption) -> R2 (S3 SigV4 via curl).
+# pg_dump -> age (public-key encryption) -> R2 (S3 SigV4 via curl) -> healthchecks.io ping.
 # The dump is encrypted in the pipe; only ciphertext ever touches disk.
 #   ghostpost-backup once   one backup now
 #   ghostpost-backup loop   daily at BACKUP_HOUR_UTC (default 03)
@@ -7,7 +7,7 @@ set -eu
 
 : "${PGHOST:?}" "${PGUSER:?}" "${PGPASSWORD:?}" "${PGDATABASE:?}"
 : "${BACKUP_AGE_RECIPIENT:?}" "${R2_ACCOUNT_ID:?}" "${BACKUP_BUCKET:?}"
-: "${R2_BACKUP_ACCESS_KEY_ID:?}" "${R2_BACKUP_SECRET_ACCESS_KEY:?}"
+: "${R2_BACKUP_ACCESS_KEY_ID:?}" "${R2_BACKUP_SECRET_ACCESS_KEY:?}" "${BACKUP_HEALTHCHECK_URL:?}"
 SPOOL="${BACKUP_SPOOL_DIR:-/var/spool/ghostpost-backup}"
 ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 
@@ -41,6 +41,9 @@ upload() {
     -T "$out" "$ENDPOINT/$BACKUP_BUCKET/$key")"
   [ "$code" = 200 ] || { log backup_failed ",\"status\":$code"; return 1; }
   log backup_uploaded ",\"bytes\":$size,\"key\":\"$key\""
+  # Dead-man's switch: healthchecks.io emails if no ping arrives within 26h.
+  # A failed ping must not fail a backup that is already safely uploaded.
+  curl -fsS -m 10 --retry 3 -o /dev/null "$BACKUP_HEALTHCHECK_URL" || log backup_ping_failed
 }
 case "${1:-loop}" in
   once) once ;;

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+
+if grep -qE '^backend/.*\.rs$' <<<"$staged"; then
+  echo "pre-commit: backend"
+  ./scripts/check.sh backend
+fi
+
+if grep -qE '^app/' <<<"$staged"; then
+  echo "pre-commit: app"
+  ./scripts/check.sh app
+fi

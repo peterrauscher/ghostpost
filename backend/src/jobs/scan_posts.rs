@@ -1,20 +1,16 @@
 //! Durable `scan_posts` worker: pack → classifier → validate → fenced persist.
 use crate::error::{AppError, AppResult};
 use crate::repository::work_items::WorkItem;
-use crate::scan::dto::{
-    sort_coming_up, sort_concerns, ScanBatchInput, ScanInputItem, ScanPolicy,
-};
+use crate::scan::dto::{sort_coming_up, sort_concerns, ScanBatchInput, ScanInputItem, ScanPolicy};
 use crate::scan::llm::{self, ScanCompletionRequest, ScanLlmError, ScanLlmProvider};
-use crate::scan::persist::{
-    self, FlagInsert, ModelAttemptRecord,
-};
+use crate::scan::persist::{self, FlagInsert, ModelAttemptRecord};
 use crate::scan::validate::parse_and_validate;
-use sha2::Digest;
 use scan_text::{
-    aggregate_source_results, pack_batches, Authorship, BatchHmacKey, BatchLimits, NormalizedRow,
-    SegmentResult, AggregateEvidence, AggregateReason,
+    aggregate_source_results, pack_batches, AggregateEvidence, AggregateReason, Authorship,
+    BatchHmacKey, BatchLimits, NormalizedRow, SegmentResult,
 };
 use serde::Deserialize;
+use sha2::Digest;
 use sqlx::PgPool;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -161,7 +157,16 @@ WHERE tenant_id = $1 AND id = $2
     .ok_or_else(|| worker_err("scan not found"))?;
 
     if scan.cancel_requested_at.is_some() {
-        persist::update_scan_progress(pool, tenant_id, scan_id, "cancelled", "complete", scan.progress, None).await?;
+        persist::update_scan_progress(
+            pool,
+            tenant_id,
+            scan_id,
+            "cancelled",
+            "complete",
+            scan.progress,
+            None,
+        )
+        .await?;
         return Ok(());
     }
 
@@ -185,7 +190,7 @@ JOIN archive_import_content_items l
 JOIN archive_imports a
   ON a.tenant_id = l.tenant_id AND a.id = l.import_id
 WHERE c.tenant_id = $1 AND c.user_id = $2 AND a.status = 'ready'
-  AND c.platform IN ('reddit', 'x')
+  AND c.platform IN ('reddit', 'x', 'instagram', 'tiktok')
 ORDER BY c.source_logical_id NULLS LAST, c.id
 "#,
         )
@@ -202,7 +207,7 @@ FROM content_items c
 JOIN archive_import_content_items l
   ON l.tenant_id = c.tenant_id AND l.content_item_id = c.id
 WHERE c.tenant_id = $1 AND c.user_id = $2 AND l.import_id = ANY($3)
-  AND c.platform IN ('reddit', 'x')
+  AND c.platform IN ('reddit', 'x', 'instagram', 'tiktok')
 ORDER BY c.source_logical_id NULLS LAST, c.id
 "#,
         )
@@ -239,13 +244,15 @@ ORDER BY c.source_logical_id NULLS LAST, c.id
         normalized.push(NormalizedRow {
             content_item_id: r.id,
             platform: r.platform,
-            kind: if r.kind.is_empty() { "post".into() } else { r.kind },
+            kind: if r.kind.is_empty() {
+                "post".into()
+            } else {
+                r.kind
+            },
             authorship: auth,
             text,
             content_hmac: hmac,
-            source_logical_id: r
-                .source_logical_id
-                .unwrap_or_else(|| r.id.to_string()),
+            source_logical_id: r.source_logical_id.unwrap_or_else(|| r.id.to_string()),
             source_order: order as u64,
         });
     }
@@ -276,8 +283,13 @@ ORDER BY c.source_logical_id NULLS LAST, c.id
         .await?;
         if cancel.is_some() {
             persist::update_scan_progress(
-                pool, tenant_id, scan_id, "cancelled", "complete",
-                ((bi * 100) / total) as i32, None,
+                pool,
+                tenant_id,
+                scan_id,
+                "cancelled",
+                "complete",
+                ((bi * 100) / total) as i32,
+                None,
             )
             .await?;
             return Ok(());
@@ -329,13 +341,12 @@ ORDER BY c.source_logical_id NULLS LAST, c.id
         {
             Ok(output) => {
                 persist::finish_batch(pool, tenant_id, batch_db_id, "succeeded").await?;
-                // Map results to segments
                 let by_idx: HashMap<u32, _> =
                     batch.items.iter().map(|i| (i.item_index, i)).collect();
                 for r in output.results {
-                    let packed = by_idx.get(&r.item_index).ok_or_else(|| {
-                        worker_err("internal itemIndex map miss")
-                    })?;
+                    let packed = by_idx
+                        .get(&r.item_index)
+                        .ok_or_else(|| worker_err("internal itemIndex map miss"))?;
                     all_segments.push(SegmentResult {
                         content_item_id: packed.content_item_id,
                         segment_ordinal: packed.segment_ordinal,
@@ -457,7 +468,6 @@ async fn run_batch_with_budget(
     let mut http_calls = 0u32;
     let mut valid_responses = 0u32;
     let mut attempt_no = 0i32;
-    let mut repair = false;
     let mut backoff_idx = 0usize;
     const BACKOFF_MS: &[u64] = &[1000, 2000, 4000];
     let transport_failure = |attempt_no: i32, code: &str| {
@@ -469,7 +479,6 @@ async fn run_batch_with_budget(
             provider.provider_id(),
             payload_json,
             code,
-            None,
             None,
             None,
             None,
@@ -490,13 +499,8 @@ async fn run_batch_with_budget(
         http_calls += 1;
         let request_id = Uuid::new_v4();
         let req = ScanCompletionRequest {
-            prompt_version,
-            system_prompt_hash: prompt_hash,
             user_payload_json: payload_json.to_string(),
-            temperature: 0.0,
-            max_output_tokens: 4096,
             request_id,
-            repair,
         };
 
         match provider.complete(req).await {
@@ -514,7 +518,6 @@ async fn run_batch_with_budget(
                             &out,
                             resp.input_tokens,
                             resp.output_tokens,
-                            resp.cache_hit_tokens,
                             resp.latency_ms,
                             resp.provider_request_id,
                             resp.cost_usd,
@@ -535,7 +538,6 @@ async fn run_batch_with_budget(
                             ve.code,
                             Some(resp.input_tokens),
                             Some(resp.output_tokens),
-                            Some(resp.cache_hit_tokens),
                             Some(resp.latency_ms),
                             resp.provider_request_id,
                             Some(resp.cost_usd),
@@ -543,9 +545,8 @@ async fn run_batch_with_budget(
                         persist::record_attempt(pool, tenant_id, scan_id, batch_id, &rec)
                             .await
                             .map_err(|e| e.to_string())?;
-                        // one repair allowed if we still have budget for another valid response
+                        // One retry if the budget allows another valid response.
                         if valid_responses < MAX_VALID_RESPONSES && http_calls < MAX_HTTP_CALLS {
-                            repair = true;
                             continue;
                         }
                         return Err(ve.code.to_string());
@@ -553,10 +554,14 @@ async fn run_batch_with_budget(
                 }
             }
             Err(err) => {
-                let _ = persist::record_attempt(pool, tenant_id, scan_id, batch_id, &transport_failure(attempt_no, err.code())).await;
-                if matches!(err, ScanLlmError::PrivacyGuard) {
-                    return Err(err.code().into());
-                }
+                let _ = persist::record_attempt(
+                    pool,
+                    tenant_id,
+                    scan_id,
+                    batch_id,
+                    &transport_failure(attempt_no, err.code()),
+                )
+                .await;
                 if err.is_retryable_transport() && http_calls < MAX_HTTP_CALLS {
                     let mut delay = BACKOFF_MS.get(backoff_idx).copied().unwrap_or(4000);
                     if let ScanLlmError::RateLimited {

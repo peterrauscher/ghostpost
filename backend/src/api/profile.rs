@@ -1,8 +1,8 @@
 //! Dashboard + read-only entitlement routes.
 use crate::api::problem::Problem;
 use crate::api::product_dto::{
-    flag_row_to_response, focus_label, focus_symbol, gauge_for_level, DashboardResponse, FocusArea,
-    RiskSummary, UserBrief, EntitlementCaps, EntitlementResponse,
+    flag_row_to_response, focus_label, focus_symbol, gauge_for_level, DashboardResponse,
+    EntitlementCaps, EntitlementResponse, FocusArea, RiskSummary, UserBrief,
 };
 use crate::api::router::AppState;
 use crate::auth::extract::AuthSession;
@@ -20,10 +20,7 @@ type ApiResult<T> = Result<T, Problem>;
 fn problem(status: StatusCode, detail: &str, code: Option<&str>) -> Problem {
     Problem {
         type_uri: "https://ghostpost.app/problems/product".into(),
-        title: status
-            .canonical_reason()
-            .unwrap_or("Request failed")
-            .into(),
+        title: status.canonical_reason().unwrap_or("Request failed").into(),
         status: status.as_u16(),
         detail: detail.into(),
         instance: None,
@@ -33,11 +30,7 @@ fn problem(status: StatusCode, detail: &str, code: Option<&str>) -> Problem {
 
 fn db_problem(err: sqlx::Error) -> Problem {
     tracing::error!(error = %err, "product profile db error");
-    problem(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Operation failed",
-        None,
-    )
+    problem(StatusCode::INTERNAL_SERVER_ERROR, "Operation failed", None)
 }
 
 #[derive(Debug, Deserialize)]
@@ -136,10 +129,7 @@ pub async fn dashboard(
         })
         .unwrap_or_default();
 
-    let name = user
-        .display_name
-        .clone()
-        .unwrap_or_else(|| "User".into());
+    let name = user.display_name.clone().unwrap_or_else(|| "User".into());
     let greeting_name = user
         .greeting_name
         .clone()

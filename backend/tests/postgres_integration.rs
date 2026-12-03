@@ -1,10 +1,11 @@
+mod common;
+
 use chrono::{Duration as ChronoDuration, Utc};
+use common::fixtures;
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
 use ghostpost_backend::jobs::{cancel, queue, sweeper};
-use ghostpost_backend::repository::{
-    archive_imports, entitlements, users, work_items,
-};
+use ghostpost_backend::repository::entitlements;
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -31,6 +32,15 @@ fn test_env() {
     if std::env::var("GHOSTPOST_ENV").is_err() {
         std::env::set_var("GHOSTPOST_ENV", "development");
     }
+}
+
+/// The work_items queue is global shared state: `drain_pending` cancels every
+/// pending/running row and `sweep_once` sweeps across tenants, so queue-coupled
+/// tests serialize on this lock instead of cancelling each other's items.
+static QUEUE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn queue_guard() -> tokio::sync::MutexGuard<'static, ()> {
+    QUEUE_LOCK.lock().await
 }
 
 async fn app_pool() -> PgPool {
@@ -63,8 +73,8 @@ WHERE status IN ('pending', 'running')
 }
 
 async fn seed_tenant_user(pool: &PgPool) -> (Uuid, Uuid) {
-    let tenant = users::create_tenant(pool).await.expect("tenant");
-    let user = users::create_user(pool, tenant.id, None, Some("t@example.com"), Some("T"))
+    let tenant = fixtures::create_tenant(pool).await.expect("tenant");
+    let user = fixtures::create_user(pool, tenant.id, None, Some("t@example.com"), Some("T"))
         .await
         .expect("user");
     (tenant.id, user.id)
@@ -108,11 +118,12 @@ VALUES ($1, $2, '{}', '{}', '{}')
 #[tokio::test]
 #[ignore]
 async fn work_item_claim_fence() {
+    let _queue = queue_guard().await;
     ensure_migrated().await;
     let pool = app_pool().await;
     drain_pending(&pool).await;
     let (tenant_id, user_id) = seed_tenant_user(&pool).await;
-    let item = work_items::enqueue(
+    let item = fixtures::enqueue(
         &pool,
         tenant_id,
         Some(user_id),
@@ -132,14 +143,26 @@ async fn work_item_claim_fence() {
     assert_eq!(claimed.id, item.id);
     assert_eq!(claimed.lease_owner.as_deref(), Some("owner-a"));
 
-    let hb_ok = queue::heartbeat(&pool, tenant_id, item.id, "owner-a", Duration::from_secs(60))
-        .await
-        .expect("hb");
+    let hb_ok = queue::heartbeat(
+        &pool,
+        tenant_id,
+        item.id,
+        "owner-a",
+        Duration::from_secs(60),
+    )
+    .await
+    .expect("hb");
     assert!(hb_ok);
 
-    let hb_bad = queue::heartbeat(&pool, tenant_id, item.id, "owner-b", Duration::from_secs(60))
-        .await
-        .expect("hb bad");
+    let hb_bad = queue::heartbeat(
+        &pool,
+        tenant_id,
+        item.id,
+        "owner-b",
+        Duration::from_secs(60),
+    )
+    .await
+    .expect("hb bad");
     assert!(!hb_bad);
 
     let commit_bad = queue::commit_success(&pool, tenant_id, item.id, "owner-b")
@@ -156,11 +179,12 @@ async fn work_item_claim_fence() {
 #[tokio::test]
 #[ignore]
 async fn work_item_max_attempts_sweeper() {
+    let _queue = queue_guard().await;
     ensure_migrated().await;
     let pool = app_pool().await;
     drain_pending(&pool).await;
     let (tenant_id, user_id) = seed_tenant_user(&pool).await;
-    let item = work_items::enqueue(
+    let item = fixtures::enqueue(
         &pool,
         tenant_id,
         Some(user_id),
@@ -223,7 +247,7 @@ WHERE tenant_id = $1 AND id = $2
     let (failed, _) = sweeper::sweep_once(&pool).await.expect("sweep");
     assert!(failed >= 1);
 
-    let row = work_items::get(&pool, tenant_id, item.id)
+    let row = fixtures::get(&pool, tenant_id, item.id)
         .await
         .expect("get")
         .expect("row");
@@ -233,11 +257,12 @@ WHERE tenant_id = $1 AND id = $2
 #[tokio::test]
 #[ignore]
 async fn cancellation_marks_cancelled() {
+    let _queue = queue_guard().await;
     ensure_migrated().await;
     let pool = app_pool().await;
     drain_pending(&pool).await;
     let (tenant_id, user_id) = seed_tenant_user(&pool).await;
-    let item = work_items::enqueue(
+    let item = fixtures::enqueue(
         &pool,
         tenant_id,
         Some(user_id),
@@ -250,7 +275,7 @@ async fn cancellation_marks_cancelled() {
     .await
     .expect("enqueue");
 
-    work_items::request_cancel(&pool, tenant_id, item.id)
+    fixtures::request_cancel(&pool, tenant_id, item.id)
         .await
         .expect("cancel flag");
 
@@ -258,7 +283,7 @@ async fn cancellation_marks_cancelled() {
     let (work, _, _) = cancel::recover_once(&pool).await.expect("recover");
     assert!(work >= 1);
 
-    let row = work_items::get(&pool, tenant_id, item.id)
+    let row = fixtures::get(&pool, tenant_id, item.id)
         .await
         .expect("get")
         .expect("row");
@@ -268,11 +293,12 @@ async fn cancellation_marks_cancelled() {
 #[tokio::test]
 #[ignore]
 async fn stale_lease_recovery() {
+    let _queue = queue_guard().await;
     ensure_migrated().await;
     let pool = app_pool().await;
     drain_pending(&pool).await;
     let (tenant_id, user_id) = seed_tenant_user(&pool).await;
-    let item = work_items::enqueue(
+    let item = fixtures::enqueue(
         &pool,
         tenant_id,
         Some(user_id),
@@ -308,7 +334,7 @@ WHERE tenant_id = $1 AND id = $2
     let (_, stale) = sweeper::sweep_once(&pool).await.expect("sweep");
     assert!(stale >= 1);
 
-    let row = work_items::get(&pool, tenant_id, item.id)
+    let row = fixtures::get(&pool, tenant_id, item.id)
         .await
         .expect("get")
         .expect("row");
@@ -338,7 +364,7 @@ async fn entitlement_grants_free_beta_storage() {
     ensure_migrated().await;
     let pool = app_pool().await;
     let (tenant_id, user_id) = seed_tenant_user(&pool).await;
-    let grant = entitlements::grant_free_beta(&pool, tenant_id, user_id)
+    let grant = fixtures::grant_free_beta(&pool, tenant_id, user_id)
         .await
         .expect("grant");
     assert_eq!(grant.product_key, "free_beta");
@@ -351,7 +377,7 @@ async fn entitlement_grants_free_beta_storage() {
     assert_eq!(active.id, grant.id);
 
     // Ensure archive import helper works (tenant FK path) without HTTP.
-    let import = archive_imports::create_import(&pool, tenant_id, user_id, "reddit")
+    let import = fixtures::create_import(&pool, tenant_id, user_id, "reddit")
         .await
         .expect("import");
     assert_eq!(import.status, "awaiting_upload");

@@ -1,0 +1,74 @@
+name: backend
+
+# Cheap by design: runs on PRs that touch backend files and are marked ready
+# for review (draft pushes stay silent), plus the merge queue when enabled.
+# The pre-commit hook (scripts/check.sh) runs the fast subset locally; this
+# adds clippy and the full test suite.
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend.yml'
+  merge_group:
+  # Lets you smoke-test the gate on any ref without opening a PR.
+  workflow_dispatch:
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SQLX_OFFLINE: 'true'
+
+jobs:
+  check:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ghostpost
+          POSTGRES_PASSWORD: ghostpost
+          POSTGRES_DB: ghostpost
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ghostpost -d ghostpost"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      # Matches backend/rust-toolchain.toml so CI and local see identical
+      # rustc/clippy lints.
+      - name: Install Rust 1.97.1
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy,rustfmt
+          rustup default 1.97.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      # Service containers cannot mount files, so apply the local-only
+      # role bootstrap by hand (same script the Compose stack mounts).
+      - name: Create database roles
+        run: |
+          PGPASSWORD=ghostpost psql -h 127.0.0.1 -U ghostpost -d ghostpost \
+            -f backend/postgres-init.sql
+      - name: Format
+        run: ./scripts/check.sh backend
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+        working-directory: backend
+      - name: Test
+        run: cargo test --locked
+        working-directory: backend
+      # The ignored suite needs migrated Postgres, which the tests provision
+      # themselves (tests/common::ensure_migrated). archive_store_s3_contract
+      # stays out: it explicitly opt-in gates on ARCHIVE_S3_INTEGRATION=1 and
+      # runs against Compose MinIO or R2.
+      - name: Test (ignored suite)
+        run: cargo test --locked -- --ignored --skip presigned_put_is_create_once
+        working-directory: backend

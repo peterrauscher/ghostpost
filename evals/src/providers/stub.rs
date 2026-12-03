@@ -1,13 +1,13 @@
-//! Hash-based deterministic stub that honors gold expect when case_id known.
+//! Deterministic stub that honors gold expect when case_id known.
 
-use super::{CompletionRequest, CompletionResponse, EvalLlmProvider};
+use super::{ClassifierIdentity, CompletionRequest, CompletionResponse, EvalLlmProvider};
 use crate::runner::GoldCase;
 use crate::validate::{Evidence, Reason, ScanBatchInput, ScanBatchOutput, ScanResult};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub struct StubDeterministicProvider {
     gold: HashMap<String, GoldCase>,
@@ -37,6 +37,13 @@ impl EvalLlmProvider for StubDeterministicProvider {
         "stub-deterministic"
     }
 
+    fn identity(&self) -> ClassifierIdentity {
+        ClassifierIdentity {
+            version: "stub-v1",
+            sha256: crate::manifest::sha256_hex(b"ghostpost-evals/stub-deterministic/v1"),
+        }
+    }
+
     async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse> {
         let input: ScanBatchInput = serde_json::from_str(&req.user_payload_json)?;
         let out = if let Some(case) = self.gold.get(&req.case_id) {
@@ -52,11 +59,10 @@ impl EvalLlmProvider for StubDeterministicProvider {
             content_json,
             input_tokens: tokens + 200,
             output_tokens: out_tokens,
-            cache_hit_tokens: 0,
             model_id: "stub-deterministic".into(),
             provider: "stub-deterministic",
             http_calls: 1,
-            cost_usd: None,
+            cost_usd: 0.0,
         })
     }
 }
@@ -72,20 +78,15 @@ pub fn synthesize_from_expect(case: &GoldCase, input: &ScanBatchInput) -> Result
             .cloned()
             .unwrap_or_else(|| "no_flag".into());
         if decision == "flag" {
-            let category = case
-                .expect
-                .category
-                .get(&idx)
-                .cloned()
-                .unwrap_or_else(|| {
-                    input
-                        .policy
-                        .concerns
-                        .iter()
-                        .find(|c| *c != "other")
-                        .cloned()
-                        .unwrap_or_else(|| "negativity".into())
-                });
+            let category = case.expect.category.get(&idx).cloned().unwrap_or_else(|| {
+                input
+                    .policy
+                    .concerns
+                    .iter()
+                    .find(|c| *c != "other")
+                    .cloned()
+                    .unwrap_or_else(|| "negativity".into())
+            });
             let risk = case
                 .expect
                 .risk_at_least
@@ -153,16 +154,11 @@ fn all_no_flag(input: &ScanBatchInput) -> ScanBatchOutput {
 }
 
 pub fn category_to_code(cat: &str) -> String {
-    match cat {
-        "inappropriate_language" => "targeted_insult",
-        "drinking_drugs" => "risky_alcohol_or_drug_content",
-        "political_takes" => "political_advocacy",
-        "controversial_topics" => "polarizing_advocacy",
-        "negativity" => "sustained_hostility",
-        "public_image" => "admitted_misconduct",
-        _ => "sustained_hostility",
-    }
-    .into()
+    scan_policy::reasons_for(cat)
+        .and_then(|reasons| reasons.first())
+        .map(|reason| reason.code)
+        .unwrap_or("sustained_hostility")
+        .into()
 }
 
 pub fn pick_evidence(text: &str) -> String {
@@ -173,6 +169,3 @@ pub fn pick_evidence(text: &str) -> String {
         t
     }
 }
-
-#[allow(dead_code)]
-fn _path_type(_: PathBuf) {}

@@ -106,8 +106,6 @@ services:
       GHOSTPOST_ENV: development
       CORS_ALLOWED_ORIGINS: http://localhost:8081,http://127.0.0.1:8081
       AUTH_WEB_ORIGINS: http://localhost:8081,http://127.0.0.1:8081
-      AUTH_WEB_REDIRECT_URI: http://localhost:8081/auth/callback
-      AUTH_NATIVE_REDIRECT_URI: ghostpost://auth/callback
       # Local HTTP smoke only; production must keep secure cookies (default true).
       AUTH_SECURE_COOKIES: ${AUTH_SECURE_COOKIES:-false}
       ARCHIVE_BUCKET: ghostpost-archives
@@ -129,11 +127,11 @@ services:
       APP_SESSION_KEYS: ${APP_SESSION_KEYS:?APP_SESSION_KEYS required}
       WORKOS_SEAL_KEY_VERSION: ${WORKOS_SEAL_KEY_VERSION:-workos_v1}
       SCAN_LLM_PROVIDER: ${SCAN_LLM_PROVIDER:-stub-deterministic}
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
       SCAN_BATCH_HMAC_KEYS: ${SCAN_BATCH_HMAC_KEYS:-[{"id":"local_v1","secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]}
       SCAN_BATCH_MAX_TOKENS: ${SCAN_BATCH_MAX_TOKENS:-12000}
       SCAN_BATCH_MAX_ITEMS: ${SCAN_BATCH_MAX_ITEMS:-16}
       SCAN_BATCH_MAX_SCALARS: ${SCAN_BATCH_MAX_SCALARS:-6000}
-      SCAN_LLM_MAX_INFLIGHT: ${SCAN_LLM_MAX_INFLIGHT:-4}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
       interval: 5s

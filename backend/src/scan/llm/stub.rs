@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 #[derive(Debug, Default)]
 pub struct StubDeterministicProvider;
 
+const STUB_VERSION: &str = "stub-v1";
+
 fn hash_byte(payload: &str) -> u8 {
     let mut h = Sha256::new();
     h.update(payload.as_bytes());
@@ -16,6 +18,14 @@ fn hash_byte(payload: &str) -> u8 {
 impl ScanLlmProvider for StubDeterministicProvider {
     fn provider_id(&self) -> &'static str {
         "stub-deterministic"
+    }
+
+    fn prompt_version(&self) -> &'static str {
+        STUB_VERSION
+    }
+
+    fn prompt_sha256(&self) -> [u8; 32] {
+        Sha256::digest(STUB_VERSION.as_bytes()).into()
     }
 
     async fn complete(
@@ -59,14 +69,11 @@ impl ScanLlmProvider for StubDeterministicProvider {
                     .filter_map(|c| c.as_str())
                     .find(|c| *c != "other")
                     .unwrap_or("negativity");
-                let (code, category) = match cat {
-                    "inappropriate_language" => ("targeted_insult", "inappropriate_language"),
-                    "drinking_drugs" => ("risky_alcohol_or_drug_content", "drinking_drugs"),
-                    "political_takes" => ("political_advocacy", "political_takes"),
-                    "controversial_topics" => ("polarizing_advocacy", "controversial_topics"),
-                    "public_image" => ("admitted_misconduct", "public_image"),
-                    _ => ("sustained_hostility", "negativity"),
-                };
+                let policy = scan_policy::category(cat).unwrap_or_else(|| {
+                    scan_policy::category("negativity").expect("negativity is a category")
+                });
+                let code = policy.reasons[0].code;
+                let category = policy.id;
                 // Only flag if category is selected
                 let selected = concerns.iter().any(|c| c.as_str() == Some(category));
                 if selected && text.contains(&ev) {
@@ -104,7 +111,6 @@ impl ScanLlmProvider for StubDeterministicProvider {
             content_json,
             input_tokens,
             output_tokens,
-            cache_hit_tokens: 0,
             model_id: "stub-deterministic".into(),
             provider: "stub-deterministic",
             provider_request_id: Some(req.request_id.to_string()),

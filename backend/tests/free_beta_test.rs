@@ -8,13 +8,12 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 async fn ids(pool: &sqlx::PgPool, workos: &str) -> (Uuid, Uuid) {
-    let tenant_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT tenant_id FROM users WHERE workos_user_id = $1",
-    )
-    .bind(workos)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let tenant_id =
+        sqlx::query_scalar::<_, Uuid>("SELECT tenant_id FROM users WHERE workos_user_id = $1")
+            .bind(workos)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     let user_id = sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE workos_user_id = $1")
         .bind(workos)
         .fetch_one(pool)

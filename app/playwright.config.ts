@@ -1,11 +1,17 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const baseURL = process.env.E2E_BASE_URL;
+
 if (!baseURL || !['http:', 'https:'].includes(new URL(baseURL).protocol)) {
-  throw new Error('E2E_BASE_URL must name the deployed app origin (for example https://app.getghostpost.com)');
+  throw new Error(
+    'E2E_BASE_URL must name the deployed app origin (for example https://app.getghostpost.com)',
+  );
 }
+
 if (!process.env.E2E_WORKOS_API_KEY?.trim()) {
-  throw new Error('E2E_WORKOS_API_KEY is required for isolated WorkOS test identities; it stays in the Node test process');
+  throw new Error(
+    'E2E_WORKOS_API_KEY is required for isolated WorkOS test identities; it stays in the Node test process',
+  );
 }
 
 export default defineConfig({
@@ -32,7 +38,13 @@ export default defineConfig({
     video: 'on',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'], browserName: 'chromium' } },
-    { name: 'mobile-webkit', use: { ...devices['iPhone 13'], browserName: 'webkit' } },
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'], browserName: 'chromium' },
+    },
+    {
+      name: 'mobile-webkit',
+      use: { ...devices['iPhone 13'], browserName: 'webkit' },
+    },
   ],
 });

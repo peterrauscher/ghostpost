@@ -2,9 +2,10 @@
 //!
 //! - Setting `cancel_requested_at` must not delete rows inline.
 //! - Worker checks cancel after claim and commits `cancelled`.
-//! - Recovery: imports/scans stuck in running with expired lease and cancel → terminal cancelled.
-//! - Recovery: imports/scans running with expired lease and no cancel → resumable
-//!   (`queued` for imports, `queued` for scans).
+//! - Recovery: scans stuck in running with expired lease and cancel → terminal cancelled.
+//! - Recovery: scans running with expired lease and no cancel → `queued` (resumable).
+//! - Recovery: in-progress imports with cancel → terminal cancelled. Import leases
+//!   live on `work_items`; a lost import lease is retried there.
 
 use sqlx::PgPool;
 use tracing::info;
@@ -94,32 +95,9 @@ WHERE cancel_requested_at IS NULL
 UPDATE archive_imports
 SET status = 'cancelled',
     finished_at = COALESCE(finished_at, now()),
-    lease_owner = NULL,
-    lease_expires_at = NULL,
     updated_at = now()
 WHERE cancel_requested_at IS NOT NULL
   AND status IN ('queued', 'parsing', 'normalizing')
-  AND (
-    lease_expires_at IS NULL
-    OR lease_expires_at < now()
-  )
-"#,
-    )
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-
-    let imports_resume = sqlx::query(
-        r#"
-UPDATE archive_imports
-SET status = 'queued',
-    lease_owner = NULL,
-    lease_expires_at = NULL,
-    updated_at = now()
-WHERE cancel_requested_at IS NULL
-  AND status IN ('parsing', 'normalizing')
-  AND lease_expires_at IS NOT NULL
-  AND lease_expires_at < now()
 "#,
     )
     .execute(&mut *tx)
@@ -129,16 +107,11 @@ WHERE cancel_requested_at IS NULL
     tx.commit().await?;
 
     let total_scans = scans_cancel + scans_resume;
-    let total_imports = imports_cancel + imports_resume;
-    if work > 0 || total_scans > 0 || total_imports > 0 {
+    if work > 0 || total_scans > 0 || imports_cancel > 0 {
         info!(
             work,
-            scans_cancel,
-            scans_resume,
-            imports_cancel,
-            imports_resume,
-            "cancellation recovery tick"
+            scans_cancel, scans_resume, imports_cancel, "cancellation recovery tick"
         );
     }
-    Ok((work, total_scans, total_imports))
+    Ok((work, total_scans, imports_cancel))
 }

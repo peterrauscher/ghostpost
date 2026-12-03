@@ -9,12 +9,14 @@ use crate::api::router::AppState;
 use crate::api::scans::Mutation;
 use crate::auth::extract::AuthSession;
 use crate::domain::entitlements::EntitlementService;
-use crate::repository::flags;
+use crate::repository::flags::{self, FlagListRow};
 use crate::repository::scans;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use base64::Engine;
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -25,10 +27,7 @@ type ApiResult<T> = Result<T, Problem>;
 fn problem(status: StatusCode, detail: &str, code: Option<&str>) -> Problem {
     Problem {
         type_uri: "https://ghostpost.app/problems/product".into(),
-        title: status
-            .canonical_reason()
-            .unwrap_or("Request failed")
-            .into(),
+        title: status.canonical_reason().unwrap_or("Request failed").into(),
         status: status.as_u16(),
         detail: detail.into(),
         instance: None,
@@ -51,8 +50,72 @@ pub struct FlagListQuery {
     pub scan_id: Option<Uuid>,
     pub risk: Option<String>,
     pub status: Option<String>,
-    pub cursor: Option<Uuid>,
+    pub cursor: Option<String>,
     pub limit: Option<i64>,
+}
+
+const CURSOR_PREFIX: &str = "v1";
+
+fn risk_rank(risk: &str) -> i16 {
+    match risk {
+        "high" => 0,
+        "medium" => 1,
+        _ => 2,
+    }
+}
+
+fn invalid_cursor_problem() -> Problem {
+    problem(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "Invalid cursor",
+        Some("INVALID_CURSOR"),
+    )
+}
+
+/// Opaque encoding of the review-list sort position:
+/// `(risk_rank, created_at, id)`. Microseconds are kept so `created_at` ties
+/// round-trip exactly.
+fn encode_flag_cursor(row: &FlagListRow) -> String {
+    let inner = format!(
+        "{CURSOR_PREFIX}|{}|{}|{}",
+        risk_rank(&row.risk_level),
+        row.created_at.to_rfc3339_opts(SecondsFormat::Micros, true),
+        row.id
+    );
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(inner)
+}
+
+fn decode_flag_cursor(raw: &str) -> Result<flags::FlagCursor, Problem> {
+    let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(raw)
+        .map_err(|_| invalid_cursor_problem())?;
+    let decoded = String::from_utf8(decoded).map_err(|_| invalid_cursor_problem())?;
+    let mut parts = decoded.split('|');
+    let (Some(prefix), Some(rank), Some(created_at), Some(id), None) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) else {
+        return Err(invalid_cursor_problem());
+    };
+    if prefix != CURSOR_PREFIX {
+        return Err(invalid_cursor_problem());
+    }
+    let risk_rank: i16 = rank.parse().map_err(|_| invalid_cursor_problem())?;
+    if !(0..=2).contains(&risk_rank) {
+        return Err(invalid_cursor_problem());
+    }
+    let created_at = DateTime::parse_from_rfc3339(created_at)
+        .map_err(|_| invalid_cursor_problem())?
+        .with_timezone(&Utc);
+    let id = Uuid::parse_str(id).map_err(|_| invalid_cursor_problem())?;
+    Ok(flags::FlagCursor {
+        risk_rank,
+        created_at,
+        id,
+    })
 }
 
 fn map_action(action: &str) -> Result<(&'static str, &'static str), Problem> {
@@ -142,6 +205,7 @@ pub async fn list_flags(
     };
     let status = q.status.as_deref().unwrap_or("open");
     let limit = q.limit.unwrap_or(50).clamp(1, 100);
+    let cursor = q.cursor.as_deref().map(decode_flag_cursor).transpose()?;
     let scan_id =
         resolve_scan_id(&state.pool, session.tenant_id, session.user_id, q.scan_id).await?;
 
@@ -151,7 +215,7 @@ pub async fn list_flags(
         scan_id,
         risk,
         status,
-        q.cursor,
+        cursor,
         limit + 1,
     )
     .await
@@ -162,7 +226,7 @@ pub async fn list_flags(
         rows.pop();
     }
     let next_cursor = if has_more {
-        rows.last().map(|r| r.id)
+        rows.last().map(encode_flag_cursor)
     } else {
         None
     };

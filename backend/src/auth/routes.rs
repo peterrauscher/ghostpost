@@ -7,29 +7,22 @@ use crate::auth::cookies::{
 use crate::auth::extract::{enforce_web_mutation_guards, AuthSession};
 use crate::auth::problem::AuthProblem;
 use crate::auth::types::{
-    AuthClient, ExchangeRequest, OnboardingState, WebhookOk,
+    AuthClient, OnboardingState, SendCodeRequest, VerifyCodeRequest, WebhookOk,
 };
 use axum::body::Bytes;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::http::{header, request::Parts, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde::Deserialize;
 
-#[derive(Debug, Deserialize)]
-pub struct AuthorizeQuery {
-    pub client: String,
-}
-
-pub async fn authorize(
+/// Email-code sign-in, step 1. Web gets the exchange proof via the auth-init
+/// cookie, native via the response body.
+pub async fn send_code(
     State(state): State<AppState>,
-    Query(query): Query<AuthorizeQuery>,
+    Json(body): Json<SendCodeRequest>,
 ) -> Result<Response, AuthProblem> {
-    let client = AuthClient::parse(&query.client).ok_or_else(|| {
-        AuthProblem::bad_request("INVALID_CLIENT", "client must be web or native")
-    })?;
-    let (body, cookie_secret) = state.auth.authorize(client).await?;
-    let mut res = (StatusCode::OK, Json(body)).into_response();
+    let (response, cookie_secret) = state.auth.send_magic_code(body.client, &body.email).await?;
+    let mut res = (StatusCode::OK, Json(response)).into_response();
     if let Some(secret) = cookie_secret {
         set_auth_init_cookie(
             &mut res,
@@ -41,14 +34,16 @@ pub async fn authorize(
     Ok(res)
 }
 
-pub async fn exchange(
+/// Email-code sign-in, step 2. The proof comes from the auth-init cookie (web)
+/// or the request body (native); a successful verify mints the app session.
+pub async fn verify_code(
     State(state): State<AppState>,
     parts: Parts,
-    Json(body): Json<ExchangeRequest>,
+    Json(body): Json<VerifyCodeRequest>,
 ) -> Result<Response, AuthProblem> {
     if body.client == AuthClient::Web && body.exchange_secret.is_some() {
         return Err(AuthProblem::forbidden(
-            "web exchange must not include exchangeSecret body field",
+            "web verify must not include exchangeSecret body field",
         ));
     }
     let proof = match body.client {
@@ -63,7 +58,13 @@ pub async fn exchange(
     };
     let (native, web_cookie) = state
         .auth
-        .exchange(body.client, &body.code, &body.state, proof.as_deref())
+        .verify_magic_code(
+            body.client,
+            &body.state,
+            &body.email,
+            &body.code,
+            proof.as_deref(),
+        )
         .await?;
 
     let mut res = if let Some(payload) = native {

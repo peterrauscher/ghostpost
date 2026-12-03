@@ -1,10 +1,12 @@
 //! Scan worker e2e with stub provider (requires DATABASE_URL).
-use ghostpost_backend::jobs::scan_posts;
-use ghostpost_backend::repository::{onboarding, scans, users, work_items};
-use ghostpost_backend::scan::llm::stub::StubDeterministicProvider;
-use ghostpost_backend::scan::llm::ScanLlmProvider;
+mod common;
+
+use common::fixtures;
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
+use ghostpost_backend::jobs::scan_posts;
+use ghostpost_backend::scan::llm::stub::StubDeterministicProvider;
+use ghostpost_backend::scan::llm::ScanLlmProvider;
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -62,12 +64,12 @@ async fn scan_worker_stub_e2e() {
     ensure_migrated().await;
     let pool = app_pool().await;
 
-    let tenant = users::create_tenant(&pool).await.expect("tenant");
-    let user = users::create_user(&pool, tenant.id, None, Some("scan@example.com"), Some("S"))
+    let tenant = fixtures::create_tenant(&pool).await.expect("tenant");
+    let user = fixtures::create_user(&pool, tenant.id, None, Some("scan@example.com"), Some("S"))
         .await
         .expect("user");
 
-    onboarding::upsert(
+    fixtures::upsert(
         &pool,
         tenant.id,
         user.id,
@@ -120,11 +122,11 @@ RETURNING id
     .await
     .expect("link");
 
-    let scan = scans::create_scan(&pool, tenant.id, user.id)
+    let scan = fixtures::create_scan(&pool, tenant.id, user.id)
         .await
         .expect("scan");
 
-    let work = work_items::enqueue(
+    let work = fixtures::enqueue(
         &pool,
         tenant.id,
         Some(user.id),
@@ -142,14 +144,13 @@ RETURNING id
         .await
         .expect("handle");
 
-    let status: String = sqlx::query_scalar(
-        "SELECT status FROM scans WHERE tenant_id=$1 AND id=$2",
-    )
-    .bind(tenant.id)
-    .bind(scan.id)
-    .fetch_one(&pool)
-    .await
-    .expect("status");
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM scans WHERE tenant_id=$1 AND id=$2")
+            .bind(tenant.id)
+            .bind(scan.id)
+            .fetch_one(&pool)
+            .await
+            .expect("status");
     assert_eq!(status, "succeeded");
 
     // model_attempts fenced only
@@ -182,7 +183,12 @@ WHERE table_name='model_attempts'
     .fetch_all(&pool)
     .await
     .expect("cols");
-    for bad in ["raw_prompt", "raw_completion", "prompt_text", "completion_text"] {
+    for bad in [
+        "raw_prompt",
+        "raw_completion",
+        "prompt_text",
+        "completion_text",
+    ] {
         assert!(!cols.iter().any(|c| c == bad), "found forbidden col {bad}");
     }
 }

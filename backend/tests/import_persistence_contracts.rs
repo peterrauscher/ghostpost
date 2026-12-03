@@ -1,3 +1,6 @@
+mod common;
+
+use common::fixtures;
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
 use ghostpost_backend::r#import::commit::commit_staged;
@@ -7,7 +10,6 @@ use ghostpost_backend::r#import::{
     ArchivePlatform, Authorship, ContentState, FormatConfidence, FormatFamily,
     NormalizedArchiveRecord, RecordProvenance, RecordType, RelationConfidence, TextFormat,
 };
-use ghostpost_backend::repository::{archive_imports, users};
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -40,19 +42,19 @@ async fn migrated_pool() -> PgPool {
     migrate::run(&config, false).await.expect("migrations");
     PgPoolOptions::new()
         .max_connections(5)
-        .connect(
-            &std::env::var("DATABASE_URL_APP").expect("DATABASE_URL_APP for integration test"),
-        )
+        .connect(&std::env::var("DATABASE_URL_APP").expect("DATABASE_URL_APP for integration test"))
         .await
         .expect("connect application pool")
 }
 
 async fn tenant_user_import(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
-    let tenant = users::create_tenant(pool).await.expect("create test tenant");
-    let user = users::create_user(pool, tenant.id, None, None, Some("Synthetic Archive User"))
+    let tenant = fixtures::create_tenant(pool)
+        .await
+        .expect("create test tenant");
+    let user = fixtures::create_user(pool, tenant.id, None, None, Some("Synthetic Archive User"))
         .await
         .expect("create test user");
-    let import = archive_imports::create_import(pool, tenant.id, user.id, "reddit")
+    let import = fixtures::create_import(pool, tenant.id, user.id, "reddit")
         .await
         .expect("create test import");
     (tenant.id, user.id, import.id)
@@ -69,7 +71,11 @@ fn comment(import_id: Uuid, revision: &str, body: &str) -> NormalizedArchiveReco
         text_format: TextFormat::Standard,
         authorship: Authorship::OwnerAuthored,
         state: ContentState::Active,
-        created_at: Some(chrono::DateTime::parse_from_rfc3339("2026-07-23T12:00:00Z").unwrap().into()),
+        created_at: Some(
+            chrono::DateTime::parse_from_rfc3339("2026-07-23T12:00:00Z")
+                .unwrap()
+                .into(),
+        ),
         title: None,
         body: Some(body.into()),
         parent_source_id: Some("parent".into()),
@@ -117,7 +123,11 @@ async fn staging_spills_only_after_the_memory_budget_and_enforces_import_scope()
     let pool = migrated_pool().await;
     let (tenant_id, _user_id, import_id) = tenant_user_import(&pool).await;
     let mut index = BoundedIndex::new(
-        Some(SpillTarget { pool: &pool, tenant_id, import_id }),
+        Some(SpillTarget {
+            pool: &pool,
+            tenant_id,
+            import_id,
+        }),
         "x_note_ts",
     );
 
@@ -134,13 +144,19 @@ async fn staging_spills_only_after_the_memory_budget_and_enforces_import_scope()
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(rows_before, 0, "the exact in-memory boundary must not spill early");
+    assert_eq!(
+        rows_before, 0,
+        "the exact in-memory boundary must not spill early"
+    );
 
     index
         .insert("spill".into(), b"bounded spill payload".to_vec())
         .await
         .expect("first over-budget entry spills");
-    assert!(index.get("memory").await.unwrap().is_some(), "in-memory entries stay readable after a spill");
+    assert!(
+        index.get("memory").await.unwrap().is_some(),
+        "in-memory entries stay readable after a spill"
+    );
     let spilled: (String, Vec<u8>) = sqlx::query_as(
         "SELECT entry_key,entry_payload FROM import_index_entries WHERE tenant_id=$1 AND import_id=$2 AND index_kind='x_note_ts'",
     )
@@ -152,7 +168,7 @@ async fn staging_spills_only_after_the_memory_budget_and_enforces_import_scope()
     assert_eq!(spilled.0, "spill");
     assert_eq!(spilled.1, b"bounded spill payload");
 
-    let other_tenant = users::create_tenant(&pool).await.unwrap();
+    let other_tenant = fixtures::create_tenant(&pool).await.unwrap();
     let cross_tenant_rows: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint FROM import_index_entries WHERE tenant_id=$1 AND import_id=$2",
     )
@@ -214,7 +230,10 @@ async fn stale_fence_cannot_commit_then_valid_commit_is_atomic_deduped_and_scan_
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(staged_before, 2, "lost fence leaves retryable staging intact");
+    assert_eq!(
+        staged_before, 2,
+        "lost fence leaves retryable staging intact"
+    );
 
     assert!(
         commit_staged(&pool, tenant_id, import_id, "current-owner")
@@ -232,7 +251,10 @@ async fn stale_fence_cannot_commit_then_valid_commit_is_atomic_deduped_and_scan_
     .unwrap();
     assert_eq!(
         committed,
-        vec![("c1".into(), "first".into()), ("c2".into(), "second".into())],
+        vec![
+            ("c1".into(), "first".into()),
+            ("c2".into(), "second".into())
+        ],
         "exact duplicates coalesce and stable revision order is committed"
     );
     let import_state: (String, Option<i32>, bool) = sqlx::query_as(
@@ -299,7 +321,10 @@ async fn commit_failure_rolls_back_all_final_rows_and_ready_transition() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(final_rows, 0, "earlier inserts roll back with the failing row");
+    assert_eq!(
+        final_rows, 0,
+        "earlier inserts roll back with the failing row"
+    );
     let state: (String, Option<i32>, bool) = sqlx::query_as(
         "SELECT status,item_count,finished_at IS NOT NULL FROM archive_imports WHERE tenant_id=$1 AND id=$2",
     )
@@ -317,7 +342,10 @@ async fn commit_failure_rolls_back_all_final_rows_and_ready_transition() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(staged, 2, "failed commit leaves complete retry/debug staging");
+    assert_eq!(
+        staged, 2,
+        "failed commit leaves complete retry/debug staging"
+    );
 }
 
 #[tokio::test]
@@ -392,7 +420,7 @@ async fn archive_metadata_has_no_durable_raw_digest_or_etag_column() {
 async fn archive_fingerprint_dedupes_within_tenant_platform_but_not_across_tenants() {
     let pool = migrated_pool().await;
     let (tenant_a, user_a, import_a) = tenant_user_import(&pool).await;
-    let second_a = archive_imports::create_import(&pool, tenant_a, user_a, "reddit")
+    let second_a = fixtures::create_import(&pool, tenant_a, user_a, "reddit")
         .await
         .unwrap();
     let (tenant_b, _user_b, import_b) = tenant_user_import(&pool).await;

@@ -33,8 +33,14 @@ pub async fn handle_account_purge(
     let mut payload: PurgePayload = serde_json::from_value(payload)
         .map_err(|err| AppError::Worker(format!("invalid account.purge payload: {err}")))?;
 
-    let marker = AccountDeletionMarker { schema_version: 1, tenant_id, user_id: payload.user_id, deleted_at: payload.deleted_at };
-    blob.record_deletion_marker(&marker).await
+    let marker = AccountDeletionMarker {
+        schema_version: 1,
+        tenant_id,
+        user_id: payload.user_id,
+        deleted_at: payload.deleted_at,
+    };
+    blob.record_deletion_marker(&marker)
+        .await
         .map_err(|err| AppError::Worker(format!("deletion ledger marker failed: {err}")))?;
 
     // Never log workos user id. Load for provider call only.
@@ -44,12 +50,21 @@ pub async fn handle_account_purge(
     let workos_user_id = user.workos_user_id.clone();
 
     if payload.local_purged_at.is_none() {
-        let keys = sqlx::query_scalar::<_, Option<String>>("SELECT raw_storage_key FROM archive_imports WHERE tenant_id=$1 AND user_id=$2")
-            .bind(tenant_id).bind(payload.user_id).fetch_all(pool).await?;
+        let keys = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT raw_storage_key FROM archive_imports WHERE tenant_id=$1 AND user_id=$2",
+        )
+        .bind(tenant_id)
+        .bind(payload.user_id)
+        .fetch_all(pool)
+        .await?;
         for key in keys.into_iter().flatten() {
             match blob.delete_object(&key).await {
                 Ok(()) | Err(crate::blob::BlobError::NotFound) => {}
-                Err(err) => return Err(AppError::Worker(format!("archive object purge failed: {err}"))),
+                Err(err) => {
+                    return Err(AppError::Worker(format!(
+                        "archive object purge failed: {err}"
+                    )))
+                }
             }
         }
         store::local_purge_profile(pool, tenant_id, payload.user_id).await?;
@@ -59,18 +74,31 @@ pub async fn handle_account_purge(
     }
 
     if payload.provider_purged_at.is_none() {
-        let already_recorded = blob.provider_complete(&marker).await
+        let already_recorded = blob
+            .provider_complete(&marker)
+            .await
             .map_err(|err| AppError::Worker(format!("provider receipt lookup failed: {err}")))?;
         let completed_at = Utc::now();
         if !already_recorded {
             if let Some(workos_user_id) = workos_user_id.as_deref() {
-                provider.delete_user(workos_user_id).await
+                provider
+                    .delete_user(workos_user_id)
+                    .await
                     .map_err(|err| AppError::Worker(format!("provider delete failed: {err}")))?;
             } else {
                 warn!(user_id = %payload.user_id, "account.purge missing provider id; treating as purged");
             }
-            blob.record_provider_complete(&marker, &ProviderDeletionReceipt { schema_version: 1, tenant_id, user_id: payload.user_id, completed_at }).await
-                .map_err(|err| AppError::Worker(format!("provider receipt failed: {err}")))?;
+            blob.record_provider_complete(
+                &marker,
+                &ProviderDeletionReceipt {
+                    schema_version: 1,
+                    tenant_id,
+                    user_id: payload.user_id,
+                    completed_at,
+                },
+            )
+            .await
+            .map_err(|err| AppError::Worker(format!("provider receipt failed: {err}")))?;
         }
         payload.provider_purged_at = Some(completed_at);
         persist_payload(pool, tenant_id, work_item_id, &payload).await?;

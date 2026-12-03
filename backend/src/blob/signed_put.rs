@@ -42,7 +42,9 @@ fn uri_encode(value: &str, keep_slash: bool) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
             b'/' if keep_slash => out.push('/'),
             _ => out.push_str(&format!("%{byte:02X}")),
         }
@@ -60,19 +62,28 @@ pub fn sign_put(
     now: DateTime<Utc>,
 ) -> Result<PresignedPut, BlobError> {
     if key.is_empty() || content_length == 0 || content_type.is_empty() {
-        return Err(BlobError::Config("key, length, and content type are required".into()));
+        return Err(BlobError::Config(
+            "key, length, and content type are required".into(),
+        ));
     }
     let expires_secs = ttl.as_secs();
     if expires_secs == 0 || expires_secs > MAX_EXPIRES_SECS {
-        return Err(BlobError::Config("presign TTL must be between 1 second and 7 days".into()));
+        return Err(BlobError::Config(
+            "presign TTL must be between 1 second and 7 days".into(),
+        ));
     }
-    let base = Url::parse(&target.endpoint).map_err(|e| BlobError::Config(format!("invalid storage endpoint: {e}")))?;
+    let base = Url::parse(&target.endpoint)
+        .map_err(|e| BlobError::Config(format!("invalid storage endpoint: {e}")))?;
     let host = match (base.host_str(), base.port()) {
         (Some(host), Some(port)) => format!("{host}:{port}"),
         (Some(host), None) => host.to_owned(),
         (None, _) => return Err(BlobError::Config("storage endpoint has no host".into())),
     };
-    let canonical_uri = format!("{}/{}", base.path().trim_end_matches('/'), uri_encode(key, true));
+    let canonical_uri = format!(
+        "{}/{}",
+        base.path().trim_end_matches('/'),
+        uri_encode(key, true)
+    );
 
     let date = now.format("%Y%m%d").to_string();
     let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
@@ -81,7 +92,10 @@ pub fn sign_put(
 
     let mut query = BTreeMap::from([
         ("X-Amz-Algorithm".to_owned(), "AWS4-HMAC-SHA256".to_owned()),
-        ("X-Amz-Credential".to_owned(), format!("{}/{scope}", creds.access_key_id)),
+        (
+            "X-Amz-Credential".to_owned(),
+            format!("{}/{scope}", creds.access_key_id),
+        ),
         ("X-Amz-Date".to_owned(), amz_date.clone()),
         ("X-Amz-Expires".to_owned(), expires_secs.to_string()),
         ("X-Amz-SignedHeaders".to_owned(), signed_headers.to_owned()),
@@ -112,7 +126,9 @@ pub fn sign_put(
 
     let mut url = base;
     url.set_path(&canonical_uri);
-    url.set_query(Some(&format!("{canonical_query}&X-Amz-Signature={signature}")));
+    url.set_query(Some(&format!(
+        "{canonical_query}&X-Amz-Signature={signature}"
+    )));
     let expires_at = now + chrono::Duration::seconds(expires_secs as i64);
     Ok(PresignedPut {
         url: url.into(),

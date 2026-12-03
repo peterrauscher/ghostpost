@@ -37,8 +37,18 @@ fn tree_sha256(root: &Path) -> String {
         for entry in fs::read_dir(directory).expect("read fixture tree") {
             let path = entry.unwrap().path();
             assert!(!path.is_symlink(), "fixture trees cannot contain symlinks");
-            if path.is_dir() { collect(root, &path, files); }
-            else { files.insert(path.strip_prefix(root).unwrap().to_str().unwrap().replace('\\', "/"), fs::read(path).unwrap()); }
+            if path.is_dir() {
+                collect(root, &path, files);
+            } else {
+                files.insert(
+                    path.strip_prefix(root)
+                        .unwrap()
+                        .to_str()
+                        .unwrap()
+                        .replace('\\', "/"),
+                    fs::read(path).unwrap(),
+                );
+            }
         }
     }
     let mut files = BTreeMap::new();
@@ -64,7 +74,10 @@ fn advertised_archive_families_have_integrity_checked_honest_provenance() {
         .filter(|platform| platform.archive_enabled)
         .map(|platform| platform.id)
         .collect();
-    assert_eq!(enabled, BTreeSet::from(["reddit", "x", "instagram", "tiktok"]));
+    assert_eq!(
+        enabled,
+        BTreeSet::from(["reddit", "x", "instagram", "tiktok"])
+    );
 
     let entries = fs::read_dir(&provenance_dir).unwrap_or_else(|error| {
         panic!(
@@ -82,11 +95,24 @@ fn advertised_archive_families_have_integrity_checked_honest_provenance() {
             continue;
         }
         let manifest_bytes = fs::read(&path).expect("read provenance manifest");
-        let manifest: ProvenanceManifest = serde_json::from_slice(&manifest_bytes)
-            .unwrap_or_else(|error| panic!("{} is not a valid provenance manifest: {error}", path.display()));
+        let manifest: ProvenanceManifest =
+            serde_json::from_slice(&manifest_bytes).unwrap_or_else(|error| {
+                panic!(
+                    "{} is not a valid provenance manifest: {error}",
+                    path.display()
+                )
+            });
 
         assert!(
-            matches!(manifest.family.as_str(), "RedditGdprCsv" | "XGdpr" | "XClassic" | "InstagramJson" | "TikTokJson" | "TikTokTxt"),
+            matches!(
+                manifest.family.as_str(),
+                "RedditGdprCsv"
+                    | "XGdpr"
+                    | "XClassic"
+                    | "InstagramJson"
+                    | "TikTokJson"
+                    | "TikTokTxt"
+            ),
             "{} declares an unknown family {}",
             path.display(),
             manifest.family
@@ -110,10 +136,19 @@ fn advertised_archive_families_have_integrity_checked_honest_provenance() {
         );
         let synthetic = manifest.fixture_kind.as_deref() == Some("synthetic_tree");
         if synthetic {
-            assert!(!manifest.approved_for_production, "synthetic examples are not reviewed real exports");
-            assert!(matches!(manifest.family.as_str(), "InstagramJson" | "TikTokJson" | "TikTokTxt"));
+            assert!(
+                !manifest.approved_for_production,
+                "synthetic examples are not reviewed real exports"
+            );
+            assert!(matches!(
+                manifest.family.as_str(),
+                "InstagramJson" | "TikTokJson" | "TikTokTxt"
+            ));
         } else {
-            assert!(!manifest.fixture.contains("synthetic"), "synthetic examples cannot satisfy redacted-real gates");
+            assert!(
+                !manifest.fixture.contains("synthetic"),
+                "synthetic examples cannot satisfy redacted-real gates"
+            );
         }
         assert!(
             !manifest.fixture.starts_with('/')
@@ -123,11 +158,18 @@ fn advertised_archive_families_have_integrity_checked_honest_provenance() {
 
         let fixture_path = root.join(&manifest.fixture);
         if synthetic {
-            assert_eq!(manifest.fixture_sha256, tree_sha256(&fixture_path), "synthetic tree changed without updating its manifest: {}", fixture_path.display());
+            assert_eq!(
+                manifest.fixture_sha256,
+                tree_sha256(&fixture_path),
+                "synthetic tree changed without updating its manifest: {}",
+                fixture_path.display()
+            );
             synthetic_families.insert(manifest.family);
             continue;
         }
-        if manifest.fixture.ends_with("reddit/user_redacted_posts_v1.zip")
+        if manifest
+            .fixture
+            .ends_with("reddit/user_redacted_posts_v1.zip")
             || manifest.fixture == "reddit/user_redacted_posts_v1.zip"
         {
             saw_reddit_posts_gate = true;
@@ -182,7 +224,10 @@ fn advertised_archive_families_have_integrity_checked_honest_provenance() {
         );
     }
     for required_family in ["InstagramJson", "TikTokJson", "TikTokTxt"] {
-        assert!(synthetic_families.contains(required_family), "new family {required_family} requires an explicitly synthetic fixture tree");
+        assert!(
+            synthetic_families.contains(required_family),
+            "new family {required_family} requires an explicitly synthetic fixture tree"
+        );
     }
     assert!(
         saw_reddit_posts_gate,

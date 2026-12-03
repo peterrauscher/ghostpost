@@ -1,4 +1,4 @@
-//! Auth domain services: authorize, exchange, refresh, logout, profile, onboarding, purge.
+//! Auth domain services: email-code sign-in, refresh, logout, profile, onboarding, purge.
 
 use crate::auth::catalog::{
     is_archive_enabled_platform, is_known_coming_up, is_known_concern, is_known_platform,
@@ -6,18 +6,15 @@ use crate::auth::catalog::{
 };
 use crate::auth::config::AuthConfig;
 use crate::auth::crypto::{
-    constant_time_eq, generate_pkce_pair, hash_token, open_online_sealed, random_token_b64,
-    seal_bytes,
+    constant_time_eq, hash_token, open_online_sealed, random_token_b64, seal_bytes,
 };
 use crate::auth::problem::AuthProblem;
-use crate::auth::provider::{
-    AuthorizeUrlRequest, ProviderAuthSession, WorkosIdentityProvider,
-};
-use crate::auth::store::{self, AuthSessionRow, OnboardingRow, UserRow};
+use crate::auth::provider::{ProviderAuthSession, ProviderError, WorkosIdentityProvider};
+use crate::auth::store::{self, OnboardingRow, UserRow};
 use crate::auth::types::{
-    AppSession, AuthClient, AuthorizeResponse, CsrfResponse, DeletionScheduled, DisclosureConsent,
-    MeResponse, NativeExchangeResponse, NativeRefreshResponse, OnboardingAnswersDto,
-    OnboardingState, SessionDto, UserDto,
+    AppSession, AuthClient, CsrfResponse, DeletionScheduled, DisclosureConsent, MeResponse,
+    NativeExchangeResponse, NativeRefreshResponse, OnboardingAnswersDto, OnboardingState,
+    SendCodeResponse, SessionDto, UserDto,
 };
 use chrono::{Duration as ChronoDuration, Utc};
 use serde::{Deserialize, Serialize};
@@ -29,7 +26,6 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SealedWorkosPayload {
-    pub access_token: String,
     pub refresh_token: String,
     #[serde(default)]
     pub workos_session_id: Option<String>,
@@ -48,6 +44,45 @@ fn greeting_name(display_name: &str, email: &str) -> String {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| email.split('@').next().unwrap_or("user"));
     token.to_ascii_lowercase()
+}
+
+/// Normalize a sign-in email: trim + lowercase, with a minimal shape check.
+/// Returns None when the address cannot plausibly deliver mail.
+fn normalize_email(raw: &str) -> Option<String> {
+    let email = raw.trim().to_ascii_lowercase();
+    let (local, domain) = email.split_once('@')?;
+    if local.is_empty() || domain.is_empty() {
+        return None;
+    }
+    if email.len() > 254 || local.len() > 64 {
+        return None;
+    }
+    let (host, _port) = domain.split_once(':').unwrap_or((domain, ""));
+    if !host.contains('.') || host.starts_with('.') || host.ends_with('.') || host.contains("..") {
+        return None;
+    }
+    if email.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    Some(email)
+}
+
+/// Map provider failures from the magic-code paths. Credential rejections are
+/// client-retryable problems; the provider's own message is never forwarded.
+fn provider_code_error(err: ProviderError) -> AuthProblem {
+    match err {
+        ProviderError::Auth => AuthProblem::bad_request(
+            "AUTH_CODE_INVALID",
+            "that code did not match or has expired",
+        ),
+        ProviderError::RateLimited => AuthProblem::new(
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            "AUTH_RATE_LIMITED",
+            "Too Many Requests",
+            "too many codes requested; wait a minute and try again",
+        ),
+        other => AuthProblem::provider_error(other),
+    }
 }
 
 fn user_dto(row: &UserRow) -> Result<UserDto, AuthProblem> {
@@ -139,49 +174,42 @@ impl AuthService {
         }
     }
 
-    pub async fn authorize(
+    /// Headless Magic Auth, step 1: validate the email, create a single-use
+    /// flow, and ask the provider to email the one-time code.
+    pub async fn send_magic_code(
         &self,
         client: AuthClient,
-    ) -> Result<(AuthorizeResponse, Option<String>), AuthProblem> {
-        let redirect_uri = match client {
-            AuthClient::Web => self.config.auth_web_redirect_uri.clone(),
-            AuthClient::Native => self.config.auth_native_redirect_uri.clone(),
-        };
-        let pkce = generate_pkce_pair();
+        email: &str,
+    ) -> Result<(SendCodeResponse, Option<String>), AuthProblem> {
+        let email = normalize_email(email).ok_or_else(|| {
+            AuthProblem::bad_request("INVALID_EMAIL", "a valid email address is required")
+        })?;
+
         let state = random_token_b64(16);
         let exchange_secret = random_token_b64(32);
-        let verifier_hash = hash_token(pkce.code_verifier.as_bytes());
-        let verifier_enc = seal_bytes(&self.config.workos_seal_key, pkce.code_verifier.as_bytes())
-            .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
         let exchange_hash = hash_token(exchange_secret.as_bytes());
-        let expires_at = Utc::now()
-            + ChronoDuration::seconds(self.config.auth_init_cookie_max_age_secs as i64);
+        let expires_at =
+            Utc::now() + ChronoDuration::seconds(self.config.auth_init_cookie_max_age_secs as i64);
 
-        store::insert_auth_flow(
+        store::insert_magic_flow(
             &self.pool,
             &state,
-            &verifier_hash,
-            &verifier_enc,
             &exchange_hash,
             client,
-            &redirect_uri,
+            &email,
             expires_at,
         )
         .await
         .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
 
-        let authorization_url = self
-            .provider
-            .authorization_url(AuthorizeUrlRequest {
-                redirect_uri,
-                state: state.clone(),
-                code_challenge: pkce.code_challenge,
-            })
+        // Email delivery is the provider's job; the issued code is never
+        // returned to or stored by us.
+        self.provider
+            .send_magic_code(&email)
             .await
-            .map_err(AuthProblem::provider_error)?;
+            .map_err(provider_code_error)?;
 
-        let body = AuthorizeResponse {
-            authorization_url,
+        let body = SendCodeResponse {
             state,
             exchange_secret: match client {
                 AuthClient::Native => Some(exchange_secret.clone()),
@@ -196,14 +224,22 @@ impl AuthService {
         Ok((body, cookie_secret))
     }
 
-    pub async fn exchange(
+    /// Email-code sign-in, step 2: verify the emailed code and mint the app
+    /// session.
+    pub async fn verify_magic_code(
         &self,
         req_client: AuthClient,
-        code: &str,
         state: &str,
+        email: &str,
+        code: &str,
         exchange_proof: Option<&str>,
-    ) -> Result<(Option<NativeExchangeResponse>, Option<(String, ChronoDuration)>), AuthProblem>
-    {
+    ) -> Result<
+        (
+            Option<NativeExchangeResponse>,
+            Option<(String, ChronoDuration)>,
+        ),
+        AuthProblem,
+    > {
         let flow = store::load_auth_flow_by_state(&self.pool, state)
             .await
             .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?
@@ -217,34 +253,38 @@ impl AuthService {
                 "Authorization flow expired or already used",
             ));
         }
-        let flow_client = AuthClient::parse(&flow.client).ok_or_else(|| {
-            AuthProblem::internal("stored auth flow client invalid")
-        })?;
+        let flow_client = AuthClient::parse(&flow.client)
+            .ok_or_else(|| AuthProblem::internal("stored auth flow client invalid"))?;
         if flow_client != req_client {
             return Err(AuthProblem::forbidden("client mismatch"));
         }
 
-        let proof = exchange_proof.ok_or_else(|| {
-            AuthProblem::forbidden("missing exchange proof")
-        })?;
+        let proof =
+            exchange_proof.ok_or_else(|| AuthProblem::forbidden("missing exchange proof"))?;
         let proof_hash = hash_token(proof.as_bytes());
         if !constant_time_eq(&proof_hash, &flow.exchange_secret_hash) {
             return Err(AuthProblem::forbidden("invalid exchange proof"));
         }
 
-        let verifier = open_online_sealed(&self.config.workos_seal_key, &flow.code_verifier_enc)
-            .map_err(|_| AuthProblem::internal("failed to open PKCE verifier"))?;
-        let verifier = String::from_utf8(verifier)
-            .map_err(|_| AuthProblem::internal("invalid PKCE verifier encoding"))?;
-        if !constant_time_eq(&hash_token(verifier.as_bytes()), &flow.code_verifier_hash) {
-            return Err(AuthProblem::internal("PKCE verifier integrity check failed"));
+        let email = normalize_email(email).ok_or_else(|| {
+            AuthProblem::bad_request("INVALID_EMAIL", "a valid email address is required")
+        })?;
+        if !flow.email.eq_ignore_ascii_case(&email) {
+            return Err(AuthProblem::forbidden("email does not match flow"));
+        }
+        let code = code.trim();
+        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(AuthProblem::bad_request(
+                "AUTH_CODE_INVALID",
+                "enter the six digit code from your email",
+            ));
         }
 
         let provider_session = self
             .provider
-            .exchange_code(code, &verifier)
+            .authenticate_with_magic_code(&email, code)
             .await
-            .map_err(AuthProblem::provider_error)?;
+            .map_err(provider_code_error)?;
 
         self.complete_login(flow.id, flow_client, provider_session)
             .await
@@ -255,8 +295,13 @@ impl AuthService {
         flow_id: Uuid,
         client: AuthClient,
         provider_session: ProviderAuthSession,
-    ) -> Result<(Option<NativeExchangeResponse>, Option<(String, ChronoDuration)>), AuthProblem>
-    {
+    ) -> Result<
+        (
+            Option<NativeExchangeResponse>,
+            Option<(String, ChronoDuration)>,
+        ),
+        AuthProblem,
+    > {
         let workos_user_id = provider_session.user.workos_user_id.clone();
         let email = provider_session.user.email.clone();
         let display_name = provider_session.user.display_name.clone();
@@ -313,22 +358,24 @@ impl AuthService {
                         user.id,
                     )
                     .await
-                    .map_err(|err| AuthProblem::internal_sanitized(err, "free_beta grant failed"))?;
+                    .map_err(|err| {
+                        AuthProblem::internal_sanitized(err, "free_beta grant failed")
+                    })?;
                     user
                 }
                 Err(err) if is_unique_violation(&err) => {
-                    tx.rollback()
-                        .await
-                        .map_err(|e| AuthProblem::internal_sanitized(e, "database or crypto error"))?;
+                    tx.rollback().await.map_err(|e| {
+                        AuthProblem::internal_sanitized(e, "database or crypto error")
+                    })?;
                     // Winner exists — reopen and load.
-                    let mut tx2 = self
-                        .pool
-                        .begin()
-                        .await
-                        .map_err(|e| AuthProblem::internal_sanitized(e, "database or crypto error"))?;
+                    let mut tx2 = self.pool.begin().await.map_err(|e| {
+                        AuthProblem::internal_sanitized(e, "database or crypto error")
+                    })?;
                     let winner = store::find_user_by_workos_id_tx(&mut tx2, &workos_user_id)
                         .await
-                        .map_err(|e| AuthProblem::internal_sanitized(e, "database or crypto error"))?
+                        .map_err(|e| {
+                            AuthProblem::internal_sanitized(e, "database or crypto error")
+                        })?
                         .ok_or_else(|| AuthProblem::internal("unique conflict without winner"))?;
                     if winner.deleted_at.is_some() {
                         return Err(AuthProblem::gone(
@@ -351,7 +398,12 @@ impl AuthService {
                         .mint_session_in_tx(tx2, flow_id, client, user, provider_session)
                         .await;
                 }
-                Err(err) => return Err(AuthProblem::internal_sanitized(err, "database or crypto error")),
+                Err(err) => {
+                    return Err(AuthProblem::internal_sanitized(
+                        err,
+                        "database or crypto error",
+                    ))
+                }
             }
         };
 
@@ -366,8 +418,13 @@ impl AuthService {
         client: AuthClient,
         user: UserRow,
         provider_session: ProviderAuthSession,
-    ) -> Result<(Option<NativeExchangeResponse>, Option<(String, ChronoDuration)>), AuthProblem>
-    {
+    ) -> Result<
+        (
+            Option<NativeExchangeResponse>,
+            Option<(String, ChronoDuration)>,
+        ),
+        AuthProblem,
+    > {
         let consumed = store::mark_flow_consumed_tx(&mut tx, flow_id, user.tenant_id, user.id)
             .await
             .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
@@ -379,7 +436,6 @@ impl AuthService {
         }
 
         let sealed_payload = SealedWorkosPayload {
-            access_token: provider_session.access_token,
             refresh_token: provider_session.refresh_token,
             workos_session_id: provider_session.workos_session_id.clone(),
         };
@@ -389,8 +445,8 @@ impl AuthService {
                 .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?,
         )
         .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
-        let session_expires = Utc::now()
-            + ChronoDuration::seconds(self.config.app_session_max_age_secs as i64);
+        let session_expires =
+            Utc::now() + ChronoDuration::seconds(self.config.app_session_max_age_secs as i64);
 
         let workos_row = store::insert_workos_session_tx(
             &mut tx,
@@ -448,10 +504,7 @@ impl AuthService {
         }
     }
 
-    pub async fn resolve_session_token(
-        &self,
-        raw_token: &str,
-    ) -> Result<AppSession, AuthProblem> {
+    pub async fn resolve_session_token(&self, raw_token: &str) -> Result<AppSession, AuthProblem> {
         let token_hash = hash_token(raw_token.as_bytes());
         let row = store::find_active_session_by_hash(&self.pool, &token_hash)
             .await
@@ -516,18 +569,10 @@ impl AuthService {
         if session.client != AuthClient::Web {
             return Ok(());
         }
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
-        let row = store::lock_session_tx(&mut tx, session.tenant_id, session.session_id)
+        let row = store::find_session_by_id(&self.pool, session.tenant_id, session.session_id)
             .await
             .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?
             .ok_or_else(|| AuthProblem::unauthorized("invalid session"))?;
-        tx.commit()
-            .await
-            .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
         let Some(csrf_hash) = row.csrf_hash.as_ref() else {
             return Err(AuthProblem::forbidden("missing CSRF state"));
         };
@@ -548,8 +593,13 @@ impl AuthService {
     pub async fn refresh(
         &self,
         session: &AppSession,
-    ) -> Result<(Option<NativeRefreshResponse>, Option<(String, ChronoDuration)>), AuthProblem>
-    {
+    ) -> Result<
+        (
+            Option<NativeRefreshResponse>,
+            Option<(String, ChronoDuration)>,
+        ),
+        AuthProblem,
+    > {
         let mut tx = self
             .pool
             .begin()
@@ -585,11 +635,8 @@ impl AuthService {
             .map_err(AuthProblem::provider_unauthorized)?;
 
         let new_payload = SealedWorkosPayload {
-            access_token: refreshed.access_token,
             refresh_token: refreshed.refresh_token,
-            workos_session_id: refreshed
-                .workos_session_id
-                .or(sealed.workos_session_id),
+            workos_session_id: refreshed.workos_session_id.or(sealed.workos_session_id),
         };
         let sealed_bytes = seal_bytes(
             &self.config.workos_seal_key,
@@ -597,8 +644,8 @@ impl AuthService {
                 .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?,
         )
         .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
-        let session_expires = Utc::now()
-            + ChronoDuration::seconds(self.config.app_session_max_age_secs as i64);
+        let session_expires =
+            Utc::now() + ChronoDuration::seconds(self.config.app_session_max_age_secs as i64);
         store::update_workos_session_sealed_tx(
             &mut tx,
             session.tenant_id,
@@ -673,7 +720,9 @@ impl AuthService {
             if let Some(ws_id) = row.workos_session_id {
                 if let Some(ws) = store::get_workos_session_tx(&mut tx, row.tenant_id, ws_id)
                     .await
-                    .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?
+                    .map_err(|err| {
+                        AuthProblem::internal_sanitized(err, "database or crypto error")
+                    })?
                 {
                     sqlx::query(
                         r#"UPDATE workos_sessions SET revoked_at = COALESCE(revoked_at, now())
@@ -683,12 +732,13 @@ impl AuthService {
                     .bind(ws.id)
                     .execute(&mut *tx)
                     .await
-                    .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
+                    .map_err(|err| {
+                        AuthProblem::internal_sanitized(err, "database or crypto error")
+                    })?;
                     if let Ok(opened) =
                         open_online_sealed(&self.config.workos_seal_key, &ws.sealed_session)
                     {
-                        if let Ok(payload) =
-                            serde_json::from_slice::<SealedWorkosPayload>(&opened)
+                        if let Ok(payload) = serde_json::from_slice::<SealedWorkosPayload>(&opened)
                         {
                             if let Some(sid) = payload.workos_session_id.or(ws.workos_session_id) {
                                 let _ = self.provider.revoke_session(&sid).await;
@@ -724,7 +774,9 @@ impl AuthService {
         let row = store::get_onboarding(&self.pool, session.tenant_id, session.user_id)
             .await
             .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
-        Ok(row.map(|r| onboarding_state_from_row(&r)).unwrap_or_else(empty_onboarding))
+        Ok(row
+            .map(|r| onboarding_state_from_row(&r))
+            .unwrap_or_else(empty_onboarding))
     }
 
     pub async fn put_onboarding(
@@ -842,11 +894,7 @@ impl AuthService {
         })
     }
 
-    pub async fn handle_webhook(
-        &self,
-        signature: &str,
-        body: &[u8],
-    ) -> Result<(), AuthProblem> {
+    pub async fn handle_webhook(&self, signature: &str, body: &[u8]) -> Result<(), AuthProblem> {
         let event = self
             .provider
             .verify_webhook(signature, body)
@@ -882,63 +930,73 @@ impl AuthService {
                     .data
                     .get("id")
                     .and_then(|v| v.as_str())
-                    .ok_or_else(|| AuthProblem::bad_request("WEBHOOK_PAYLOAD", "missing user id"))?;
-                let display_name = event
-                    .data
-                    .get("first_name")
-                    .and_then(|v| v.as_str())
-                    .map(|first| {
-                        let last = event
-                            .data
-                            .get("last_name")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("");
-                        let joined = format!("{first} {last}").trim().to_string();
-                        if joined.is_empty() {
-                            event
+                    .ok_or_else(|| {
+                        AuthProblem::bad_request("WEBHOOK_PAYLOAD", "missing user id")
+                    })?;
+                let display_name =
+                    event
+                        .data
+                        .get("first_name")
+                        .and_then(|v| v.as_str())
+                        .map(|first| {
+                            let last = event
                                 .data
-                                .get("email")
+                                .get("last_name")
                                 .and_then(|v| v.as_str())
-                                .unwrap_or(first)
-                                .to_string()
-                        } else {
-                            joined
-                        }
-                    });
+                                .unwrap_or("");
+                            let joined = format!("{first} {last}").trim().to_string();
+                            if joined.is_empty() {
+                                event
+                                    .data
+                                    .get("email")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or(first)
+                                    .to_string()
+                            } else {
+                                joined
+                            }
+                        });
                 let avatar = event
                     .data
                     .get("profile_picture_url")
                     .and_then(|v| v.as_str());
-                let _ = store::sync_user_from_webhook_tx(
-                    &mut tx,
-                    id,
-                    display_name.as_deref(),
-                    avatar,
-                )
-                .await
-                .map_err(|err| AuthProblem::internal_sanitized(err, "webhook user.updated failed"))?;
+                let _ =
+                    store::sync_user_from_webhook_tx(&mut tx, id, display_name.as_deref(), avatar)
+                        .await
+                        .map_err(|err| {
+                            AuthProblem::internal_sanitized(err, "webhook user.updated failed")
+                        })?;
             }
             "user.deleted" => {
                 let id = event
                     .data
                     .get("id")
                     .and_then(|v| v.as_str())
-                    .ok_or_else(|| AuthProblem::bad_request("WEBHOOK_PAYLOAD", "missing user id"))?;
+                    .ok_or_else(|| {
+                        AuthProblem::bad_request("WEBHOOK_PAYLOAD", "missing user id")
+                    })?;
                 if let Some(user) = store::find_user_by_workos_id_tx(&mut tx, id)
                     .await
-                    .map_err(|err| AuthProblem::internal_sanitized(err, "webhook user.deleted lookup failed"))?
+                    .map_err(|err| {
+                        AuthProblem::internal_sanitized(err, "webhook user.deleted lookup failed")
+                    })?
                 {
-                    let deleted_at =
-                        store::tombstone_user_tx(&mut tx, user.tenant_id, user.id)
-                            .await
-                            .map_err(|err| AuthProblem::internal_sanitized(err, "webhook tombstone failed"))?
-                            .unwrap_or_else(Utc::now);
+                    let deleted_at = store::tombstone_user_tx(&mut tx, user.tenant_id, user.id)
+                        .await
+                        .map_err(|err| {
+                            AuthProblem::internal_sanitized(err, "webhook tombstone failed")
+                        })?
+                        .unwrap_or_else(Utc::now);
                     store::revoke_all_user_sessions_tx(&mut tx, user.tenant_id, user.id)
                         .await
-                        .map_err(|err| AuthProblem::internal_sanitized(err, "webhook revoke sessions failed"))?;
+                        .map_err(|err| {
+                            AuthProblem::internal_sanitized(err, "webhook revoke sessions failed")
+                        })?;
                     store::cancel_non_purge_work_tx(&mut tx, user.tenant_id, user.id)
                         .await
-                        .map_err(|err| AuthProblem::internal_sanitized(err, "webhook cancel work failed"))?;
+                        .map_err(|err| {
+                            AuthProblem::internal_sanitized(err, "webhook cancel work failed")
+                        })?;
                     let payload = json!({
                         "user_id": user.id,
                         "deleted_at": deleted_at,
@@ -947,7 +1005,9 @@ impl AuthService {
                     });
                     store::enqueue_account_purge_tx(&mut tx, user.tenant_id, user.id, payload)
                         .await
-                        .map_err(|err| AuthProblem::internal_sanitized(err, "webhook enqueue purge failed"))?;
+                        .map_err(|err| {
+                            AuthProblem::internal_sanitized(err, "webhook enqueue purge failed")
+                        })?;
                 }
             }
             "session.revoked" => {
@@ -957,14 +1017,20 @@ impl AuthService {
                     .or_else(|| event.data.get("session_id"))
                     .and_then(|v| v.as_str());
                 if let Some(sid) = sid {
-                    if let Some(row) =
-                        store::find_workos_session_by_provider_id_tx(&mut tx, sid)
-                            .await
-                            .map_err(|err| AuthProblem::internal_sanitized(err, "webhook session lookup failed"))?
+                    if let Some(row) = store::find_workos_session_by_provider_id_tx(&mut tx, sid)
+                        .await
+                        .map_err(|err| {
+                            AuthProblem::internal_sanitized(err, "webhook session lookup failed")
+                        })?
                     {
                         store::revoke_workos_session_row_tx(&mut tx, row.tenant_id, row.id)
                             .await
-                            .map_err(|err| AuthProblem::internal_sanitized(err, "webhook session revoke failed"))?;
+                            .map_err(|err| {
+                                AuthProblem::internal_sanitized(
+                                    err,
+                                    "webhook session revoke failed",
+                                )
+                            })?;
                     }
                 }
             }
@@ -1020,10 +1086,10 @@ fn validate_onboarding_put(body: &OnboardingState) -> Result<(), AuthProblem> {
             ));
         }
     }
-    if !(1..=4).contains(&body.current_step) {
+    if !(1..=3).contains(&body.current_step) {
         return Err(AuthProblem::unprocessable(
             "ONBOARDING_STEP",
-            "currentStep must be 1..=4",
+            "currentStep must be 1..=3",
         ));
     }
 
@@ -1044,13 +1110,13 @@ fn validate_onboarding_put(body: &OnboardingState) -> Result<(), AuthProblem> {
             if body.answers.coming_up.is_empty()
                 || body.answers.concerns.is_empty()
                 || body.answers.platforms.is_empty()
-                || body.current_step != 4
+                || body.current_step != 3
                 || !body.answers.disclosure_consent.accepted
                 || body.answers.disclosure_consent.version != CURRENT_DISCLOSURE_VERSION
             {
                 return Err(AuthProblem::unprocessable(
                     "ONBOARDING_INCOMPLETE",
-                    "completed requires answers, step 4, and current disclosure consent",
+                    "completed requires answers, step 3, and current disclosure consent",
                 ));
             }
         }
@@ -1069,9 +1135,4 @@ fn is_unique_violation(err: &sqlx::Error) -> bool {
         sqlx::Error::Database(db) => db.code().as_deref() == Some("23505"),
         _ => false,
     }
-}
-
-#[allow(dead_code)]
-pub fn session_row_client(row: &AuthSessionRow) -> Option<AuthClient> {
-    row.client.as_deref().and_then(AuthClient::parse)
 }

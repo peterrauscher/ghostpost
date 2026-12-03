@@ -47,7 +47,7 @@ pub enum Command {
     Run {
         #[arg(long, default_value = "all")]
         suite: String,
-        #[arg(long, default_value = "replay-fixture")]
+        #[arg(long, default_value = "stub-deterministic")]
         provider: String,
         #[arg(long)]
         report: PathBuf,
@@ -63,9 +63,7 @@ pub enum Command {
 
 #[derive(Debug, Subcommand)]
 pub enum ManifestCmd {
-    /// List known manifests under manifests/.
-    List,
-    /// Verify prompt/schema hashes and model references.
+    /// Verify schema mirrors and gold suites.
     Verify,
 }
 
@@ -74,10 +72,6 @@ pub async fn run_cli() -> Result<ExitCode> {
     let root = resolve_root(cli.root.as_deref())?;
     match cli.cmd {
         Command::Manifest { cmd } => match cmd {
-            ManifestCmd::List => {
-                manifest::list_manifests(&root)?;
-                Ok(ExitCode::Ok)
-            }
             ManifestCmd::Verify => match manifest::verify_manifests(&root) {
                 Ok(()) => {
                     println!("manifest verify: ok");
@@ -136,10 +130,10 @@ fn resolve_root(explicit: Option<&Path>) -> Result<PathBuf> {
     // Walk up from cwd looking for evals/manifests
     let mut cur = std::env::current_dir().context("cwd")?;
     for _ in 0..6 {
-        if cur.join("manifests/models").is_dir() {
+        if cur.join("manifests/schemas").is_dir() {
             return Ok(cur);
         }
-        if cur.join("evals/manifests/models").is_dir() {
+        if cur.join("evals/manifests/schemas").is_dir() {
             return Ok(cur.join("evals"));
         }
         if !cur.pop() {

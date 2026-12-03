@@ -12,16 +12,15 @@ pub async fn run(config: &Config, dry_run: bool) -> AppResult<()> {
     let lock_conn = pool.acquire().await.map_err(AppError::from)?;
 
     let lock = PgAdvisoryLock::new(MIGRATION_LOCK_KEY);
-    let mut guard =
-        tokio::time::timeout(config.migration_lock_timeout, lock.acquire(lock_conn))
-            .await
-            .map_err(|_| {
-                AppError::Migration(format!(
-                    "timed out waiting for advisory lock {MIGRATION_LOCK_KEY} after {}s",
-                    config.migration_lock_timeout.as_secs()
-                ))
-            })?
-            .map_err(|err| AppError::Migration(err.to_string()))?;
+    let mut guard = tokio::time::timeout(config.migration_lock_timeout, lock.acquire(lock_conn))
+        .await
+        .map_err(|_| {
+            AppError::Migration(format!(
+                "timed out waiting for advisory lock {MIGRATION_LOCK_KEY} after {}s",
+                config.migration_lock_timeout.as_secs()
+            ))
+        })?
+        .map_err(|err| AppError::Migration(err.to_string()))?;
 
     let app_role = quote_ident(&config.database_app_role)?;
 
@@ -34,7 +33,10 @@ pub async fn run(config: &Config, dry_run: bool) -> AppResult<()> {
 
     let migrator = sqlx::migrate!("./migrations");
     if dry_run {
-        info!(pending = migrator.iter().count(), "dry-run: migrations embedded");
+        info!(
+            pending = migrator.iter().count(),
+            "dry-run: migrations embedded"
+        );
         let _conn = guard.release_now().await.map_err(AppError::from)?;
         pool.close().await;
         return Ok(());

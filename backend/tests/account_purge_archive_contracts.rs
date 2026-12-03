@@ -1,13 +1,14 @@
+mod common;
+
 use async_trait::async_trait;
+use common::blob::DeterministicBlobStore;
+use common::fixtures;
 use ghostpost_backend::auth::purge::handle_account_purge;
 use ghostpost_backend::auth::{
-    AuthorizeUrlRequest, ProviderAuthSession, ProviderError, VerifiedWebhookEvent,
-    WorkosIdentityProvider,
+    ProviderAuthSession, ProviderError, VerifiedWebhookEvent, WorkosIdentityProvider,
 };
 use ghostpost_backend::config::Config;
-use ghostpost_backend::blob::DeterministicBlobStore;
 use ghostpost_backend::db::migrate;
-use ghostpost_backend::repository::{archive_imports, users};
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -32,16 +33,16 @@ impl SyntheticProvider {
 
 #[async_trait]
 impl WorkosIdentityProvider for SyntheticProvider {
-    async fn authorization_url(&self, _request: AuthorizeUrlRequest) -> Result<String, ProviderError> {
-        unreachable!("account purge does not authorize")
+    async fn send_magic_code(&self, _email: &str) -> Result<(), ProviderError> {
+        unreachable!("account purge does not send codes")
     }
 
-    async fn exchange_code(
+    async fn authenticate_with_magic_code(
         &self,
+        _email: &str,
         _code: &str,
-        _code_verifier: &str,
     ) -> Result<ProviderAuthSession, ProviderError> {
-        unreachable!("account purge does not exchange")
+        unreachable!("account purge does not sign in")
     }
 
     async fn refresh_session(
@@ -57,6 +58,9 @@ impl WorkosIdentityProvider for SyntheticProvider {
 
     async fn delete_user(&self, _workos_user_id: &str) -> Result<(), ProviderError> {
         self.delete_calls.fetch_add(1, Ordering::SeqCst);
+        // `fetch_update` is the MSRV-1.88 spelling; newer std renames it to
+        // `try_update`, which the crate's declared MSRV cannot use yet.
+        #[allow(deprecated)]
         if self
             .delete_failures_remaining
             .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
@@ -116,10 +120,10 @@ async fn migrated_pool() -> PgPool {
 #[ignore = "requires migrated local Postgres"]
 async fn account_purge_removes_every_archive_row_and_personal_field() {
     let pool = migrated_pool().await;
-    let tenant = users::create_tenant(&pool).await.expect("tenant");
+    let tenant = fixtures::create_tenant(&pool).await.expect("tenant");
     let workos_id = format!("workos_synthetic_archive_purge_{}", Uuid::new_v4());
     let email = format!("{workos_id}@example.invalid");
-    let user = users::create_user(
+    let user = fixtures::create_user(
         &pool,
         tenant.id,
         Some(&workos_id),
@@ -128,7 +132,7 @@ async fn account_purge_removes_every_archive_row_and_personal_field() {
     )
     .await
     .expect("user");
-    let import = archive_imports::create_import(&pool, tenant.id, user.id, "reddit")
+    let import = fixtures::create_import(&pool, tenant.id, user.id, "reddit")
         .await
         .expect("import");
     sqlx::query(
@@ -141,14 +145,13 @@ async fn account_purge_removes_every_archive_row_and_personal_field() {
     .execute(&pool)
     .await
     .expect("pin raw archive");
-    let scan_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO scans(tenant_id,user_id) VALUES($1,$2) RETURNING id",
-    )
-    .bind(tenant.id)
-    .bind(user.id)
-    .fetch_one(&pool)
-    .await
-    .expect("scan");
+    let scan_id: Uuid =
+        sqlx::query_scalar("INSERT INTO scans(tenant_id,user_id) VALUES($1,$2) RETURNING id")
+            .bind(tenant.id)
+            .bind(user.id)
+            .fetch_one(&pool)
+            .await
+            .expect("scan");
     sqlx::query(
         "INSERT INTO scan_archive_imports(tenant_id,scan_id,archive_import_id) VALUES($1,$2,$3)",
     )
@@ -158,18 +161,17 @@ async fn account_purge_removes_every_archive_row_and_personal_field() {
     .execute(&pool)
     .await
     .expect("scan/archive link");
-    let peer = users::create_user(&pool, tenant.id, None, None, Some("Peer archive owner"))
+    let peer = fixtures::create_user(&pool, tenant.id, None, None, Some("Peer archive owner"))
         .await
         .expect("peer");
-    let peer_scan_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO scans(tenant_id,user_id) VALUES($1,$2) RETURNING id",
-    )
-    .bind(tenant.id)
-    .bind(peer.id)
-    .fetch_one(&pool)
-    .await
-    .expect("peer scan");
-    let item = archive_imports::insert_content_item(
+    let peer_scan_id: Uuid =
+        sqlx::query_scalar("INSERT INTO scans(tenant_id,user_id) VALUES($1,$2) RETURNING id")
+            .bind(tenant.id)
+            .bind(peer.id)
+            .fetch_one(&pool)
+            .await
+            .expect("peer scan");
+    let item = fixtures::insert_content_item(
         &pool,
         tenant.id,
         user.id,
@@ -230,14 +232,13 @@ async fn account_purge_removes_every_archive_row_and_personal_field() {
     .await
     .unwrap();
     assert_eq!(archive_rows, 0, "pinned archive metadata is purged");
-    let scan_rows: i64 = sqlx::query_scalar(
-        "SELECT count(*)::bigint FROM scans WHERE tenant_id=$1 AND user_id=$2",
-    )
-    .bind(tenant.id)
-    .bind(user.id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let scan_rows: i64 =
+        sqlx::query_scalar("SELECT count(*)::bigint FROM scans WHERE tenant_id=$1 AND user_id=$2")
+            .bind(tenant.id)
+            .bind(user.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(scan_rows, 0, "the deleted account's scans are purged");
     let links: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint FROM scan_archive_imports WHERE tenant_id=$1 AND scan_id=$2",
@@ -248,14 +249,13 @@ async fn account_purge_removes_every_archive_row_and_personal_field() {
     .await
     .unwrap();
     assert_eq!(links, 0, "scan/archive relationships are purged");
-    let peer_scan_survives: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM scans WHERE tenant_id=$1 AND id=$2)",
-    )
-    .bind(tenant.id)
-    .bind(peer_scan_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let peer_scan_survives: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM scans WHERE tenant_id=$1 AND id=$2)")
+            .bind(tenant.id)
+            .bind(peer_scan_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(peer_scan_survives, "another account's scan must survive");
     let content_rows: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint FROM content_items WHERE tenant_id=$1 AND user_id=$2",
@@ -289,14 +289,13 @@ async fn account_purge_removes_every_archive_row_and_personal_field() {
         (Some(workos_id), None, None),
         "only the minimal provider retry identifier survives"
     );
-    let checkpoint: serde_json::Value = sqlx::query_scalar(
-        "SELECT payload FROM work_items WHERE tenant_id=$1 AND id=$2",
-    )
-    .bind(tenant.id)
-    .bind(work_item_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let checkpoint: serde_json::Value =
+        sqlx::query_scalar("SELECT payload FROM work_items WHERE tenant_id=$1 AND id=$2")
+            .bind(tenant.id)
+            .bind(work_item_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(checkpoint["scrubbed"], true);
     assert!(checkpoint["local_purged_at"].is_string());
     assert!(checkpoint["provider_purged_at"].is_string());
@@ -304,11 +303,12 @@ async fn account_purge_removes_every_archive_row_and_personal_field() {
 
 #[tokio::test]
 #[ignore = "requires migrated local Postgres"]
-async fn account_purge_checkpoints_local_deletion_before_provider_failure_and_resumes_without_recreating_personal_data() {
+async fn account_purge_checkpoints_local_deletion_before_provider_failure_and_resumes_without_recreating_personal_data(
+) {
     let pool = migrated_pool().await;
-    let tenant = users::create_tenant(&pool).await.expect("tenant");
+    let tenant = fixtures::create_tenant(&pool).await.expect("tenant");
     let workos_id = format!("workos_synthetic_archive_retry_{}", Uuid::new_v4());
-    let user = users::create_user(
+    let user = fixtures::create_user(
         &pool,
         tenant.id,
         Some(&workos_id),
@@ -317,7 +317,7 @@ async fn account_purge_checkpoints_local_deletion_before_provider_failure_and_re
     )
     .await
     .expect("user");
-    let import = archive_imports::create_import(&pool, tenant.id, user.id, "x")
+    let import = fixtures::create_import(&pool, tenant.id, user.id, "x")
         .await
         .expect("import");
     sqlx::query(
@@ -329,7 +329,7 @@ async fn account_purge_checkpoints_local_deletion_before_provider_failure_and_re
     .execute(&pool)
     .await
     .expect("pin raw archive");
-    let item = archive_imports::insert_content_item(
+    let item = fixtures::insert_content_item(
         &pool,
         tenant.id,
         user.id,
@@ -372,19 +372,21 @@ async fn account_purge_checkpoints_local_deletion_before_provider_failure_and_re
     )
     .await
     .expect_err("provider failure remains a durable retry boundary");
-    let checkpoint_after_failure: serde_json::Value = sqlx::query_scalar(
-        "SELECT payload FROM work_items WHERE tenant_id=$1 AND id=$2",
-    )
-    .bind(tenant.id)
-    .bind(work_item_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let checkpoint_after_failure: serde_json::Value =
+        sqlx::query_scalar("SELECT payload FROM work_items WHERE tenant_id=$1 AND id=$2")
+            .bind(tenant.id)
+            .bind(work_item_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let local_checkpoint = checkpoint_after_failure["local_purged_at"]
         .as_str()
         .expect("local purge checkpoint")
         .to_owned();
-    assert_eq!(checkpoint_after_failure["provider_purged_at"], serde_json::Value::Null);
+    assert_eq!(
+        checkpoint_after_failure["provider_purged_at"],
+        serde_json::Value::Null
+    );
     assert_eq!(provider.delete_calls.load(Ordering::SeqCst), 1);
     let after_failure: (i64, i64, Option<String>, Option<String>, Option<String>) =
         sqlx::query_as(
@@ -411,14 +413,13 @@ async fn account_purge_checkpoints_local_deletion_before_provider_failure_and_re
     )
     .await
     .expect("retry resumes at provider deletion");
-    let final_checkpoint: serde_json::Value = sqlx::query_scalar(
-        "SELECT payload FROM work_items WHERE tenant_id=$1 AND id=$2",
-    )
-    .bind(tenant.id)
-    .bind(work_item_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let final_checkpoint: serde_json::Value =
+        sqlx::query_scalar("SELECT payload FROM work_items WHERE tenant_id=$1 AND id=$2")
+            .bind(tenant.id)
+            .bind(work_item_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(
         final_checkpoint["local_purged_at"].as_str(),
         Some(local_checkpoint.as_str()),

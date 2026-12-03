@@ -2,10 +2,11 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
+use common::fixtures;
 use common::*;
 use serde_json::json;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use uuid::Uuid;
 
 static OUTBOUND: AtomicUsize = AtomicUsize::new(0);
@@ -28,13 +29,12 @@ async fn delete_local_no_network() {
     login_web(&app, &mock, &mut jar, &user).await;
     let csrf = fetch_csrf(&app, &mut jar).await;
 
-    let tenant_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT tenant_id FROM users WHERE workos_user_id = $1",
-    )
-    .bind(&user)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let tenant_id =
+        sqlx::query_scalar::<_, Uuid>("SELECT tenant_id FROM users WHERE workos_user_id = $1")
+            .bind(&user)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let user_id = sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE workos_user_id = $1")
         .bind(&user)
         .fetch_one(&pool)
@@ -122,7 +122,7 @@ WHERE tenant_id=$1 AND kind='purge_content' AND dedupe_key=$2::text
     assert_eq!(work, 1);
 
     // Run purge worker — still no network.
-    let item = ghostpost_backend::repository::work_items::get(
+    let item = fixtures::get(
         &pool,
         tenant_id,
         sqlx::query_scalar(
@@ -142,13 +142,12 @@ WHERE tenant_id=$1 AND kind='purge_content' AND dedupe_key=$2::text
         .expect("purge");
     assert_eq!(OUTBOUND.load(Ordering::SeqCst), 0);
 
-    let gone: Option<(Uuid,)> = sqlx::query_as(
-        "SELECT id FROM content_items WHERE tenant_id=$1 AND id=$2",
-    )
-    .bind(tenant_id)
-    .bind(content_id)
-    .fetch_optional(&pool)
-    .await
-    .unwrap();
+    let gone: Option<(Uuid,)> =
+        sqlx::query_as("SELECT id FROM content_items WHERE tenant_id=$1 AND id=$2")
+            .bind(tenant_id)
+            .bind(content_id)
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
     assert!(gone.is_none(), "content hard-deleted");
 }

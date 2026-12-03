@@ -19,7 +19,7 @@ jobs:
     if: >-
       github.event_name != 'deployment_status' ||
       (github.event.deployment_status.state == 'success' &&
-       github.event.deployment.environment == 'production' &&
+       github.event.deployment.environment == 'app' &&
        github.event.deployment_status.environment_url ==
          (vars.APP_E2E_BASE_URL || 'https://app.getghostpost.com'))
     runs-on: ubuntu-latest

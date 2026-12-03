@@ -39,5 +39,33 @@ WHERE deletion_pending_at IS NOT NULL
     .map_err(AppError::from)?
     .rows_affected();
 
-    Ok(idem + pending)
+    // Expired login attempts are dead: every verifier rejects them. Consumed
+    // or not, only rows past `expires_at` may go.
+    let flows = sqlx::query(
+        r#"
+DELETE FROM auth_flows
+WHERE expires_at < now()
+"#,
+    )
+    .execute(pool)
+    .await
+    .map_err(AppError::from)?
+    .rows_affected();
+
+    // Webhook dedupe rows are the only replay guard for provider events.
+    // Replaying `user.deleted` would tombstone, revoke, cancel work, and
+    // enqueue purge again, so keep 30 days as a safety bound rather than
+    // relying on any provider retry window.
+    let webhooks = sqlx::query(
+        r#"
+DELETE FROM webhook_events
+WHERE processed_at < now() - interval '30 days'
+"#,
+    )
+    .execute(pool)
+    .await
+    .map_err(AppError::from)?
+    .rows_affected();
+
+    Ok(idem + pending + flows + webhooks)
 }

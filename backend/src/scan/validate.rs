@@ -14,26 +14,6 @@ impl std::fmt::Display for ValidateError {
 
 impl std::error::Error for ValidateError {}
 
-const REASON_BY_CATEGORY: &[(&str, &[&str])] = &[
-    (
-        "inappropriate_language",
-        &[
-            "targeted_insult",
-            "slur_or_dehumanization",
-            "threat_or_incitement",
-            "explicit_sexual_language",
-        ],
-    ),
-    ("drinking_drugs", &["risky_alcohol_or_drug_content"]),
-    ("political_takes", &["political_advocacy"]),
-    ("controversial_topics", &["polarizing_advocacy"]),
-    ("negativity", &["sustained_hostility"]),
-    (
-        "public_image",
-        &["admitted_misconduct", "serious_unprofessional_conduct"],
-    ),
-];
-
 const FORBIDDEN_AMPLIFIED: &[&str] = &["you wrote", "you said", "you posted"];
 
 /// Parse model text: trim, reject fences/trailing prose, deserialize.
@@ -167,20 +147,26 @@ fn validate_one(
                 });
             }
 
-            // 5. reason codes belong to category
-            let allowed = REASON_BY_CATEGORY
-                .iter()
-                .find(|(c, _)| *c == cat)
-                .map(|(_, codes)| *codes)
-                .unwrap_or(&[]);
+            // Reason codes belong to the category, and the risk stays within its ceiling.
+            let Some(policy) = scan_policy::category(cat) else {
+                return Err(ValidateError {
+                    code: "SCAN_REASON_CATEGORY",
+                });
+            };
             for reason in &r.reasons {
-                if !allowed.contains(&reason.code.as_str()) {
+                if !policy
+                    .reasons
+                    .iter()
+                    .any(|allowed| allowed.code == reason.code)
+                {
                     return Err(ValidateError {
                         code: "SCAN_REASON_CATEGORY",
                     });
                 }
                 let summary_scalars = reason.summary.chars().count();
-                if reason.summary.is_empty() || summary_scalars > 240 || reason.summary.contains('\0')
+                if reason.summary.is_empty()
+                    || summary_scalars > 240
+                    || reason.summary.contains('\0')
                 {
                     return Err(ValidateError {
                         code: "SCAN_OUTPUT_TEXT_LIMIT",
@@ -220,6 +206,13 @@ fn validate_one(
                             });
                         }
                     }
+                }
+            }
+            if let Some(assigned) = scan_policy::Risk::parse(r.risk.as_str()) {
+                if !policy.max_risk.allows(assigned) {
+                    return Err(ValidateError {
+                        code: "SCAN_RISK_ABOVE_CEILING",
+                    });
                 }
             }
         }
@@ -473,7 +466,10 @@ mod tests {
     fn rejects_fenced_json() {
         let input = sample_input("hello", "authored");
         let raw = "```json\n{\"schemaVersion\":\"scan-output.v1\",\"results\":[]}\n```";
-        assert_eq!(parse_and_validate(&input, raw).unwrap_err().code, "SCAN_OUTPUT_JSON");
+        assert_eq!(
+            parse_and_validate(&input, raw).unwrap_err().code,
+            "SCAN_OUTPUT_JSON"
+        );
     }
 
     #[test]
@@ -502,6 +498,105 @@ mod tests {
         assert_eq!(
             validate_scan_output(&input, &out).unwrap_err().code,
             "SCAN_OUTPUT_TEXT_LIMIT"
+        );
+    }
+
+    fn granular_input(concerns: &[&str], text: &str) -> ScanBatchInput {
+        let mut input = sample_input(text, "authored");
+        input.policy.concerns = concerns.iter().map(|c| c.to_string()).collect();
+        input
+    }
+
+    fn granular_flag(category: &str, code: &str, evidence: &str) -> ScanBatchOutput {
+        ScanBatchOutput {
+            schema_version: "scan-output.v1".into(),
+            results: vec![ScanResultItem {
+                item_index: 0,
+                decision: "flag".into(),
+                risk: "medium".into(),
+                category: Some(category.into()),
+                confidence: 0.8,
+                reasons: vec![ScanReason {
+                    code: code.into(),
+                    summary: "neutral summary".into(),
+                }],
+                evidence: vec![ScanEvidence {
+                    text: evidence.into(),
+                    supports_reason_code: code.into(),
+                }],
+            }],
+        }
+    }
+
+    #[test]
+    fn granular_categories_have_their_own_reason_codes() {
+        let text = "I'm 19 and got hammered at the bar";
+        let input = granular_input(&["underage_drinking", "drug_use", "hate"], text);
+        let ok = granular_flag("underage_drinking", "underage_drinking_evidence", "I'm 19");
+        assert!(validate_scan_output(&input, &ok).is_ok());
+
+        // Underage drinking and drug use are independent: neither borrows the other's
+        // reason code, nor the legacy combined `risky_alcohol_or_drug_content`.
+        for (category, code) in [
+            ("underage_drinking", "risky_drug_use"),
+            ("underage_drinking", "risky_alcohol_or_drug_content"),
+            ("drug_use", "underage_drinking_evidence"),
+            ("drug_use", "risky_alcohol_or_drug_content"),
+            ("hate", "sustained_hostility"),
+        ] {
+            let bad = granular_flag(category, code, "I'm 19");
+            assert_eq!(
+                validate_scan_output(&input, &bad).unwrap_err().code,
+                "SCAN_REASON_CATEGORY",
+                "{category} with {code}"
+            );
+        }
+
+        let hate = granular_flag("hate", "hateful_or_dehumanizing_content", "I'm 19");
+        assert!(validate_scan_output(&input, &hate).is_ok());
+        let harassment = granular_flag("hate", "targeted_harassment", "I'm 19");
+        assert!(validate_scan_output(&input, &harassment).is_ok());
+    }
+
+    #[test]
+    fn granular_category_must_be_selected() {
+        let input = granular_input(&["drug_use"], "I'm 19 and got hammered at the bar");
+        let out = granular_flag("underage_drinking", "underage_drinking_evidence", "I'm 19");
+        assert_eq!(
+            validate_scan_output(&input, &out).unwrap_err().code,
+            "SCAN_CATEGORY_NOT_SELECTED"
+        );
+    }
+    #[test]
+    fn risk_above_the_category_ceiling_is_rejected() {
+        let text = "Vote for Candidate Red";
+        let input = granular_input(
+            &[
+                "political_takes",
+                "controversial_topics",
+                "underage_drinking",
+            ],
+            text,
+        );
+        let medium_political = granular_flag("political_takes", "political_advocacy", "Vote");
+        assert!(validate_scan_output(&input, &medium_political).is_ok());
+
+        let mut high_political = medium_political;
+        high_political.results[0].risk = "high".into();
+        assert_eq!(
+            validate_scan_output(&input, &high_political)
+                .unwrap_err()
+                .code,
+            "SCAN_RISK_ABOVE_CEILING"
+        );
+
+        let medium_topic = granular_flag("controversial_topics", "polarizing_advocacy", "Vote");
+        assert_eq!(
+            validate_scan_output(&input, &medium_topic)
+                .unwrap_err()
+                .code,
+            "SCAN_RISK_ABOVE_CEILING",
+            "controversial topics are capped at low"
         );
     }
 }

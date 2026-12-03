@@ -1,9 +1,9 @@
-use crate::blob::BlobStore;
 use crate::auth::purge::{emit_purge_alarm, handle_account_purge};
 use crate::auth::AuthService;
+use crate::blob::BlobStore;
 use crate::config::Config;
 use crate::error::{AppError, AppResult};
-use crate::jobs::{archive_import, cancel, queue, sweeper};
+use crate::jobs::{archive_import, cancel, purge_retention, queue, sweeper};
 use crate::repository::work_items::WorkItem;
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -69,7 +69,13 @@ pub mod test_hang {
     }
 }
 
-pub async fn run(pool: PgPool, config: Config, auth: Arc<AuthService>, blob: Arc<dyn BlobStore>, token: CancellationToken) -> AppResult<()> {
+pub async fn run(
+    pool: PgPool,
+    config: Config,
+    auth: Arc<AuthService>,
+    blob: Arc<dyn BlobStore>,
+    token: CancellationToken,
+) -> AppResult<()> {
     let owned: OwnedLeases = Arc::new(Mutex::new(Vec::new()));
     let lease_owner = config.instance_id.clone();
 
@@ -126,6 +132,9 @@ pub async fn run(pool: PgPool, config: Config, auth: Arc<AuthService>, blob: Arc
                     if let Err(err) = archive_import::sweep_due(&sweeper_pool, sweeper_blob.clone()).await {
                         warn!(error = %err, "archive raw sweeper error");
                     }
+                    if let Err(err) = purge_retention::sweep_once(&sweeper_pool).await {
+                        warn!(error = %err, "retention sweeper error");
+                    }
                 }
             }
         }
@@ -141,7 +150,9 @@ pub async fn run(pool: PgPool, config: Config, auth: Arc<AuthService>, blob: Arc
                     guard.push((item.tenant_id, item.id));
                 }
                 // Process errors (lost lease, DB) must not terminate future claiming.
-                if let Err(err) = process_item(&pool, &item, &lease_owner, auth.clone(), blob.clone()).await {
+                if let Err(err) =
+                    process_item(&pool, &item, &lease_owner, auth.clone(), blob.clone()).await
+                {
                     warn!(
                         kind = %item.kind,
                         id = %item.id,
@@ -181,7 +192,13 @@ pub async fn run(pool: PgPool, config: Config, auth: Arc<AuthService>, blob: Arc
     Ok(())
 }
 
-async fn process_item(pool: &PgPool, item: &WorkItem, lease_owner: &str, auth: Arc<AuthService>, blob: Arc<dyn BlobStore>) -> AppResult<()> {
+async fn process_item(
+    pool: &PgPool,
+    item: &WorkItem,
+    lease_owner: &str,
+    auth: Arc<AuthService>,
+    blob: Arc<dyn BlobStore>,
+) -> AppResult<()> {
     // Re-read cancel flag after claim so mid-flight cancel_requested_at is honored
     // (claim SQL excludes already-cancelled pending rows; this covers the race).
     let cancel_requested = sqlx::query_scalar!(
@@ -222,7 +239,9 @@ WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'running'
         let result = if item.kind == "import.normalize" {
             archive_import::normalize(pool, blob.clone(), item, lease_owner).await
         } else {
-            archive_import::purge_job(pool, blob.clone(), item).await.map(|()| archive_import::NormalizeOutcome::Completed)
+            archive_import::purge_job(pool, blob.clone(), item)
+                .await
+                .map(|()| archive_import::NormalizeOutcome::Completed)
         };
         match result {
             Ok(archive_import::NormalizeOutcome::Completed) => {
@@ -231,18 +250,37 @@ WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'running'
                 }
             }
             Ok(archive_import::NormalizeOutcome::Deferred { seconds }) => {
-                if !queue::defer(pool, item.tenant_id, item.id, lease_owner, seconds, "waiting for identical archive to finish").await? {
+                if !queue::defer(
+                    pool,
+                    item.tenant_id,
+                    item.id,
+                    lease_owner,
+                    seconds,
+                    "waiting for identical archive to finish",
+                )
+                .await?
+                {
                     warn!(kind = %item.kind, id = %item.id, "lost lease on archive defer");
                 }
             }
             Err(err) => {
                 let message = err.to_string();
                 let rejected = item.kind == "import.normalize"
-                    && archive_import::reject_if_deterministic(pool, blob.clone(), item, &message).await?;
+                    && archive_import::reject_if_deterministic(pool, blob.clone(), item, &message)
+                        .await?;
                 if rejected {
                     queue::commit_success(pool, item.tenant_id, item.id, lease_owner).await?;
                 } else {
-                    let status = queue::commit_failure(pool, item.tenant_id, item.id, lease_owner, &message, item.attempt_count, item.max_attempts).await?;
+                    let status = queue::commit_failure(
+                        pool,
+                        item.tenant_id,
+                        item.id,
+                        lease_owner,
+                        &message,
+                        item.attempt_count,
+                        item.max_attempts,
+                    )
+                    .await?;
                     if status == "failed" && item.kind == "import.normalize" {
                         archive_import::fail_terminal(pool, blob.clone(), item).await?;
                     }
@@ -453,11 +491,89 @@ mod tests {
     use super::*;
     use crate::config::LogFormat;
     use crate::db::migrate;
-    use crate::repository::{users, work_items};
+    use async_trait::async_trait;
+    use bytes::Bytes;
+    use chrono::{DateTime, Utc};
     use serde_json::json;
     use sqlx::postgres::PgPoolOptions;
+    use std::ops::Range;
     use std::time::Duration;
     use tokio_util::sync::CancellationToken;
+    use uuid::Uuid;
+
+    struct UnavailableBlobStore;
+
+    #[async_trait]
+    impl crate::blob::BlobStore for UnavailableBlobStore {
+        async fn presign_put_archive(
+            &self,
+            _: &str,
+            _: u64,
+            _: &str,
+            _: Duration,
+        ) -> Result<crate::blob::PresignedPut, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::Config(
+                "archive blob store not configured".into(),
+            ))
+        }
+        async fn head_object(
+            &self,
+            _: &str,
+        ) -> Result<crate::blob::ObjectHead, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::NotFound)
+        }
+        async fn head_object_if_match(
+            &self,
+            _: &str,
+            _: &str,
+        ) -> Result<crate::blob::ObjectHead, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::NotFound)
+        }
+        async fn get_range(
+            &self,
+            _: &str,
+            _: &str,
+            _: Range<u64>,
+        ) -> Result<Bytes, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::NotFound)
+        }
+        async fn delete_object(&self, _: &str) -> Result<(), crate::blob::BlobError> {
+            Err(crate::blob::BlobError::NotFound)
+        }
+        async fn record_deletion_marker(
+            &self,
+            _: &crate::blob::AccountDeletionMarker,
+        ) -> Result<crate::blob::DeletionLedgerReceipt, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::Config(
+                "deletion ledger unavailable".into(),
+            ))
+        }
+        async fn record_provider_complete(
+            &self,
+            _: &crate::blob::AccountDeletionMarker,
+            _: &crate::blob::ProviderDeletionReceipt,
+        ) -> Result<(), crate::blob::BlobError> {
+            Err(crate::blob::BlobError::Config(
+                "deletion ledger unavailable".into(),
+            ))
+        }
+        async fn list_deletion_markers(
+            &self,
+            _: DateTime<Utc>,
+        ) -> Result<Vec<crate::blob::AccountDeletionMarker>, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::Config(
+                "deletion ledger unavailable".into(),
+            ))
+        }
+        async fn provider_complete(
+            &self,
+            _: &crate::blob::AccountDeletionMarker,
+        ) -> Result<bool, crate::blob::BlobError> {
+            Err(crate::blob::BlobError::Config(
+                "deletion ledger unavailable".into(),
+            ))
+        }
+    }
 
     fn test_env() {
         let _ = dotenvy::from_filename(".env");
@@ -481,11 +597,9 @@ mod tests {
         }
     }
 
-
     fn test_auth(pool: PgPool) -> Arc<AuthService> {
         use crate::auth::provider::{
-            AuthorizeUrlRequest, ProviderAuthSession, ProviderError,
-            VerifiedWebhookEvent, WorkosIdentityProvider,
+            ProviderAuthSession, ProviderError, VerifiedWebhookEvent, WorkosIdentityProvider,
         };
         use crate::auth::{AuthConfig, AuthService};
         use async_trait::async_trait;
@@ -493,16 +607,13 @@ mod tests {
         struct NoopProvider;
         #[async_trait]
         impl WorkosIdentityProvider for NoopProvider {
-            async fn authorization_url(
-                &self,
-                _req: AuthorizeUrlRequest,
-            ) -> Result<String, ProviderError> {
-                Ok("https://example.test/authorize".into())
+            async fn send_magic_code(&self, _email: &str) -> Result<(), ProviderError> {
+                Err(ProviderError::Request("noop".into()))
             }
-            async fn exchange_code(
+            async fn authenticate_with_magic_code(
                 &self,
+                _email: &str,
                 _code: &str,
-                _code_verifier: &str,
             ) -> Result<ProviderAuthSession, ProviderError> {
                 Err(ProviderError::Request("noop".into()))
             }
@@ -539,8 +650,6 @@ mod tests {
             "APP_SESSION_KEYS",
             r#"[{"id":"k1","secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]"#,
         );
-        std::env::set_var("AUTH_WEB_REDIRECT_URI", "http://localhost:8081/auth/callback");
-        std::env::set_var("AUTH_NATIVE_REDIRECT_URI", "ghostpost://auth/callback");
         std::env::set_var(
             "AUTH_WEB_ORIGINS",
             "http://localhost:8081,http://127.0.0.1:8081",
@@ -587,6 +696,84 @@ mod tests {
         }
     }
 
+    struct TenantRow {
+        id: Uuid,
+    }
+
+    struct UserRow {
+        id: Uuid,
+    }
+
+    async fn create_tenant(pool: &PgPool) -> Result<TenantRow, sqlx::Error> {
+        let row = sqlx::query!(
+            r#"
+INSERT INTO tenants DEFAULT VALUES
+RETURNING id, created_at
+"#
+        )
+        .fetch_one(pool)
+        .await?;
+        Ok(TenantRow { id: row.id })
+    }
+
+    async fn create_user(
+        pool: &PgPool,
+        tenant_id: Uuid,
+        workos_user_id: Option<&str>,
+        email: Option<&str>,
+        display_name: Option<&str>,
+    ) -> Result<UserRow, sqlx::Error> {
+        let row = sqlx::query!(
+            r#"
+INSERT INTO users (tenant_id, workos_user_id, email, display_name)
+VALUES ($1, $2, $3, $4)
+RETURNING tenant_id, id, workos_user_id, email, display_name, created_at, updated_at
+"#,
+            tenant_id,
+            workos_user_id,
+            email,
+            display_name,
+        )
+        .fetch_one(pool)
+        .await?;
+        Ok(UserRow { id: row.id })
+    }
+
+    struct WorkItemRow {
+        id: Uuid,
+    }
+
+    async fn enqueue(
+        pool: &PgPool,
+        tenant_id: Uuid,
+        subject_user_id: Option<Uuid>,
+        kind: &str,
+        payload: serde_json::Value,
+        dedupe_key: Option<&str>,
+        priority: i32,
+        max_attempts: i32,
+    ) -> Result<WorkItemRow, sqlx::Error> {
+        let id: Uuid = sqlx::query_scalar(
+            r#"
+INSERT INTO work_items (
+  tenant_id, subject_user_id, kind, payload, dedupe_key, priority, max_attempts
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id
+"#,
+        )
+        .bind(tenant_id)
+        .bind(subject_user_id)
+        .bind(kind)
+        .bind(payload)
+        .bind(dedupe_key)
+        .bind(priority)
+        .bind(max_attempts)
+        .fetch_one(pool)
+        .await?;
+        Ok(WorkItemRow { id })
+    }
+
     /// Lost-lease on commit must not abort the claim loop or abandon heartbeat join.
     #[tokio::test]
     #[ignore]
@@ -607,8 +794,8 @@ WHERE status IN ('pending', 'running')
         .await
         .expect("drain");
 
-        let tenant = users::create_tenant(&pool).await.expect("tenant");
-        let user = users::create_user(
+        let tenant = create_tenant(&pool).await.expect("tenant");
+        let user = create_user(
             &pool,
             tenant.id,
             None,
@@ -628,13 +815,13 @@ WHERE status IN ('pending', 'running')
                 worker_pool,
                 worker_config("worker-lost-lease"),
                 auth,
-                Arc::new(crate::blob::UnavailableBlobStore),
+                Arc::new(UnavailableBlobStore),
                 worker_token,
             )
             .await
         });
 
-        let hang_item = work_items::enqueue(
+        let hang_item = enqueue(
             &pool,
             tenant.id,
             Some(user.id),
@@ -679,7 +866,7 @@ WHERE tenant_id = $1 AND id = $2
         .await
         .expect("steal");
 
-        let follow_up = work_items::enqueue(
+        let follow_up = enqueue(
             &pool,
             tenant.id,
             Some(user.id),

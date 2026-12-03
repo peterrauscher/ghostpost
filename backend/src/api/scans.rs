@@ -22,10 +22,7 @@ type ApiResult<T> = Result<T, Problem>;
 fn problem(status: StatusCode, detail: &str, code: Option<&str>) -> Problem {
     Problem {
         type_uri: "https://ghostpost.app/problems/product".into(),
-        title: status
-            .canonical_reason()
-            .unwrap_or("Request failed")
-            .into(),
+        title: status.canonical_reason().unwrap_or("Request failed").into(),
         status: status.as_u16(),
         detail: detail.into(),
         instance: None,
@@ -62,9 +59,7 @@ impl FromRequestParts<AppState> for Mutation {
             .and_then(|v| v.to_str().ok())
             .map(str::trim)
             .filter(|v| {
-                !v.is_empty()
-                    && v.len() <= 128
-                    && v.bytes().all(|b| (0x20..=0x7E).contains(&b))
+                !v.is_empty() && v.len() <= 128 && v.bytes().all(|b| (0x20..=0x7E).contains(&b))
             })
             .ok_or_else(|| {
                 crate::auth::problem::AuthProblem::bad_request(
@@ -124,19 +119,20 @@ pub async fn create_scan(
         }
     }
 
-    let entitlement = match EntitlementService::resolve_tx(&mut tx, session.tenant_id, session.user_id)
-        .await
-        .map_err(db_problem)?
-    {
-        Some(e) => e,
-        None => {
-            return Err(problem(
-                StatusCode::FORBIDDEN,
-                "Active entitlement required",
-                Some("ENTITLEMENT_REQUIRED"),
-            ));
-        }
-    };
+    let entitlement =
+        match EntitlementService::resolve_tx(&mut tx, session.tenant_id, session.user_id)
+            .await
+            .map_err(db_problem)?
+        {
+            Some(e) => e,
+            None => {
+                return Err(problem(
+                    StatusCode::FORBIDDEN,
+                    "Active entitlement required",
+                    Some("ENTITLEMENT_REQUIRED"),
+                ));
+            }
+        };
     if let Some(0) = entitlement.rescans_remaining {
         return Err(problem(
             StatusCode::FORBIDDEN,
@@ -321,4 +317,3 @@ pub async fn get_one(
     }
     Ok(Json(scan_to_response(&scan)))
 }
-

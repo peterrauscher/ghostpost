@@ -9,18 +9,29 @@
     "userInterfaceStyle": "light",
     "ios": { "supportsTablet": true, "bundleIdentifier": "com.ghostpost.app" },
     "android": {
-      "adaptiveIcon": { "backgroundColor": "#EDE4FF", "foregroundImage": "./assets/images/logo-transparent.png" },
+      "adaptiveIcon": {
+        "backgroundColor": "#EDE4FF",
+        "foregroundImage": "./assets/images/logo-transparent.png"
+      },
       "predictiveBackGestureEnabled": false,
-      "package": "com.ghostpost.app",
-      "intentFilters": [{ "action": "VIEW", "data": [{ "scheme": "ghostpost", "host": "auth", "pathPrefix": "/callback" }], "category": ["BROWSABLE", "DEFAULT"] }]
+      "package": "com.ghostpost.app"
     },
     "web": { "output": "static", "favicon": "./assets/images/favicon.png" },
     "plugins": [
       "expo-router",
-      ["expo-splash-screen", { "backgroundColor": "#F4EEFC", "image": "./assets/images/logo-transparent.png", "imageWidth": 160 }],
-      ["expo-font", { "fonts": ["./assets/fonts/SNPro-VariableFont_wght.ttf"] }],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F4EEFC",
+          "image": "./assets/images/logo-transparent.png",
+          "imageWidth": 160
+        }
+      ],
+      [
+        "expo-font",
+        { "fonts": ["./assets/fonts/SNPro-VariableFont_wght.ttf"] }
+      ],
       "expo-secure-store",
-      "expo-web-browser",
       "expo-document-picker"
     ],
     "experiments": { "typedRoutes": true, "reactCompiler": true }

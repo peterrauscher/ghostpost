@@ -3,11 +3,13 @@
 //! These tests intentionally fail on the current defects. Run with:
 //! `cargo test --locked --test work_queue_invariants -- --ignored --test-threads=1`
 
+mod common;
+
 use chrono::{Duration as ChronoDuration, Utc};
+use common::fixtures;
 use ghostpost_backend::config::Config;
 use ghostpost_backend::db::migrate;
 use ghostpost_backend::jobs::{cancel, queue, sweeper};
-use ghostpost_backend::repository::{users, work_items};
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -34,6 +36,15 @@ fn test_env() {
     if std::env::var("GHOSTPOST_ENV").is_err() {
         std::env::set_var("GHOSTPOST_ENV", "development");
     }
+}
+
+/// The work_items queue is global shared state: `drain_pending` cancels every
+/// pending/running row and `sweep_once` sweeps across tenants, so queue-coupled
+/// tests serialize on this lock instead of cancelling each other's items.
+static QUEUE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn queue_guard() -> tokio::sync::MutexGuard<'static, ()> {
+    QUEUE_LOCK.lock().await
 }
 
 async fn app_pool() -> PgPool {
@@ -66,8 +77,8 @@ WHERE status IN ('pending', 'running')
 }
 
 async fn seed_tenant_user(pool: &PgPool) -> (Uuid, Uuid) {
-    let tenant = users::create_tenant(pool).await.expect("tenant");
-    let user = users::create_user(
+    let tenant = fixtures::create_tenant(pool).await.expect("tenant");
+    let user = fixtures::create_user(
         pool,
         tenant.id,
         None,
@@ -104,12 +115,13 @@ LIMIT 1
 #[tokio::test]
 #[ignore]
 async fn commit_failure_fence_miss_reports_lost_lease_and_closes_attempt() {
+    let _queue = queue_guard().await;
     ensure_migrated().await;
     let pool = app_pool().await;
     drain_pending(&pool).await;
     let (tenant_id, user_id) = seed_tenant_user(&pool).await;
 
-    let item = work_items::enqueue(
+    let item = fixtures::enqueue(
         &pool,
         tenant_id,
         Some(user_id),
@@ -166,7 +178,7 @@ WHERE tenant_id = $1 AND id = $2
     );
 
     // Work item fence must remain with the thief (no false retry/fail mutation).
-    let row = work_items::get(&pool, tenant_id, item.id)
+    let row = fixtures::get(&pool, tenant_id, item.id)
         .await
         .expect("get")
         .expect("row");
@@ -178,12 +190,13 @@ WHERE tenant_id = $1 AND id = $2
 #[tokio::test]
 #[ignore]
 async fn max_attempt_sweep_skips_unexpired_running_lease() {
+    let _queue = queue_guard().await;
     ensure_migrated().await;
     let pool = app_pool().await;
     drain_pending(&pool).await;
     let (tenant_id, user_id) = seed_tenant_user(&pool).await;
 
-    let item = work_items::enqueue(
+    let item = fixtures::enqueue(
         &pool,
         tenant_id,
         Some(user_id),
@@ -212,7 +225,7 @@ async fn max_attempt_sweep_skips_unexpired_running_lease() {
         "max-attempt sweep must not preempt unexpired running lease (failed={failed})"
     );
 
-    let row = work_items::get(&pool, tenant_id, item.id)
+    let row = fixtures::get(&pool, tenant_id, item.id)
         .await
         .expect("get")
         .expect("row");
@@ -225,12 +238,13 @@ async fn max_attempt_sweep_skips_unexpired_running_lease() {
 #[tokio::test]
 #[ignore]
 async fn stale_lease_recovery_closes_attempt_as_lost_lease() {
+    let _queue = queue_guard().await;
     ensure_migrated().await;
     let pool = app_pool().await;
     drain_pending(&pool).await;
     let (tenant_id, user_id) = seed_tenant_user(&pool).await;
 
-    let item = work_items::enqueue(
+    let item = fixtures::enqueue(
         &pool,
         tenant_id,
         Some(user_id),
@@ -266,7 +280,7 @@ WHERE tenant_id = $1 AND id = $2
     let (_, stale) = sweeper::sweep_once(&pool).await.expect("sweep");
     assert!(stale >= 1);
 
-    let row = work_items::get(&pool, tenant_id, item.id)
+    let row = fixtures::get(&pool, tenant_id, item.id)
         .await
         .expect("get")
         .expect("row");
@@ -289,12 +303,13 @@ WHERE tenant_id = $1 AND id = $2
 #[tokio::test]
 #[ignore]
 async fn cancel_recovery_closes_attempt_as_cancelled() {
+    let _queue = queue_guard().await;
     ensure_migrated().await;
     let pool = app_pool().await;
     drain_pending(&pool).await;
     let (tenant_id, user_id) = seed_tenant_user(&pool).await;
 
-    let item = work_items::enqueue(
+    let item = fixtures::enqueue(
         &pool,
         tenant_id,
         Some(user_id),
@@ -313,7 +328,7 @@ async fn cancel_recovery_closes_attempt_as_cancelled() {
         .expect("item");
     assert_eq!(claimed.id, item.id);
 
-    work_items::request_cancel(&pool, tenant_id, item.id)
+    fixtures::request_cancel(&pool, tenant_id, item.id)
         .await
         .expect("cancel flag");
 
@@ -335,7 +350,7 @@ WHERE tenant_id = $1 AND id = $2
     let (work, _, _) = cancel::recover_once(&pool).await.expect("recover");
     assert!(work >= 1);
 
-    let row = work_items::get(&pool, tenant_id, item.id)
+    let row = fixtures::get(&pool, tenant_id, item.id)
         .await
         .expect("get")
         .expect("row");

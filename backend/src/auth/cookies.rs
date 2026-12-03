@@ -36,9 +36,8 @@ pub fn set_session_cookie(res: &mut Response, token: &str, max_age_secs: u64, se
 
 pub fn clear_session_cookie(res: &mut Response, secure: bool) {
     let secure_flag = if secure { "; Secure" } else { "" };
-    let cookie = format!(
-        "{SESSION_COOKIE}=; HttpOnly{secure_flag}; SameSite=Lax; Path=/; Max-Age=0"
-    );
+    let cookie =
+        format!("{SESSION_COOKIE}=; HttpOnly{secure_flag}; SameSite=Lax; Path=/; Max-Age=0");
     append_set_cookie(res, &cookie);
 }
 
@@ -46,8 +45,12 @@ pub fn parse_cookie<'a>(header: Option<&'a str>, name: &str) -> Option<&'a str> 
     let header = header?;
     for part in header.split(';') {
         let part = part.trim();
-        let Some(rest) = part.strip_prefix(name) else { continue };
-        let Some(value) = rest.strip_prefix('=') else { continue };
+        let Some(rest) = part.strip_prefix(name) else {
+            continue;
+        };
+        let Some(value) = rest.strip_prefix('=') else {
+            continue;
+        };
         return Some(value);
     }
     None

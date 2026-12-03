@@ -5,8 +5,6 @@ target
 .env.*
 !.env.example
 **/*.md
-!prompts/
-!prompts/**
 **/tests/**
 **/*_test.rs
 Dockerfile*

@@ -50,7 +50,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
-      name: production
+      # One environment per surface (landing, app, api) so a release of one
+      # does not mark the others inactive in the Deployments section.
+      name: landing
       url: https://getghostpost.com
     concurrency:
       group: landing-deploy

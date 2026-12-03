@@ -1,10 +1,10 @@
 pub mod archive_import;
+pub mod cancel;
 pub mod purge_content;
 pub mod purge_retention;
-pub mod scan_posts;
-pub mod cancel;
 pub mod queue;
 pub mod runner;
+pub mod scan_posts;
 pub mod sweeper;
 
 /// Pure backoff helper used by queue commit-failure path.
