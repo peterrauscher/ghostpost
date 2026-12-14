@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - landing/**
+      - scripts/check.sh
       - app/assets/**
       - .github/workflows/landing.yml
   workflow_dispatch:
@@ -32,9 +33,7 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: bun install --frozen-lockfile
-      - run: bun run check
-        env:
-          PUBLIC_SITE_URL: https://getghostpost.com
+      - run: ../scripts/check.sh landing
       - run: bunx playwright install --with-deps chromium
       - run: bun run test:e2e
       - uses: actions/upload-artifact@v7

@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+reviews:
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+  fail_commit_status: true
+  high_level_summary_in_walkthrough: true
+  path_instructions:
+    - path: "app/**"
+      instructions: >-
+        Distinguish native bearer/SecureStore flows from browser cookies and CSRF.
+        Check session changes, query cache isolation and whether actions remain reachable on small screens.
+    - path: "backend/**"
+      instructions: >-
+        Check tenant boundaries, archive retention and idempotency on worker retries.
+        Call out API changes that break the Expo client or need a migration.
+    - path: "landing/**"
+      instructions: >-
+        Check the Worker and no-JavaScript signup path as well as the browser path.
+        Keep duplicate signups indistinguishable and private contact data out of logs.
