@@ -7,8 +7,10 @@ name: backend
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'backend/**'
+      - 'scripts/check.sh'
       - '.github/workflows/backend.yml'
   merge_group:
   # Lets you smoke-test the gate on any ref without opening a PR.
