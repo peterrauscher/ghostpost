@@ -15,6 +15,8 @@ export const identityKeys = {
     [...identityKeys.root(g, u), 'scan', id] as const,
   entitlement: (g: number, u: string) =>
     [...identityKeys.root(g, u), 'entitlement'] as const,
+  notificationsSeen: (g: number, u: string) =>
+    [...identityKeys.root(g, u), 'notifications', 'seen'] as const,
   dashboard: (g: number, u: string, scanId?: string) =>
     [...identityKeys.root(g, u), 'dashboard', scanId ?? 'latest'] as const,
   flags: (g: number, u: string, risk = 'all', scanId?: string) =>

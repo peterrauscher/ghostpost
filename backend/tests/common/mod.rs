@@ -183,11 +183,14 @@ impl WorkosIdentityProvider for MockWorkos {
 }
 
 pub fn provider_user(workos_user_id: &str, email: &str, name: &str) -> ProviderUser {
+    let (first, last) = name.split_once(' ').unwrap_or((name, ""));
+    let part = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
     ProviderUser {
         workos_user_id: workos_user_id.to_string(),
         email: email.to_string(),
         display_name: name.to_string(),
-        first_name: name.split_whitespace().next().map(|s| s.to_string()),
+        first_name: part(first),
+        last_name: part(last),
         avatar_url: None,
     }
 }

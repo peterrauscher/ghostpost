@@ -1,6 +1,10 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components';
 import { colors } from '@/theme';
+
+const webDisclosureCopyProps = Platform.select({
+  web: { dataSet: { selectable: '' } },
+});
 
 export function DisclosureConsent({
   accepted,
@@ -16,9 +20,15 @@ export function DisclosureConsent({
       onPress={() => onChange(!accepted)}
       style={styles.row}>
       <View style={[styles.box, accepted && styles.checked]}>
-        <AppText variant="label">{accepted ? '✓' : ''}</AppText>
+        <AppText variant="label" color={colors.white}>
+          {accepted ? '✓' : ''}
+        </AppText>
       </View>
-      <AppText variant="caption" color={colors.muted} style={styles.copy}>
+      <AppText
+        {...webDisclosureCopyProps}
+        variant="caption"
+        color={colors.muted}
+        style={styles.copy}>
         You are uploading a full platform export that may contain private
         content. Ghostpost opens allowlisted text only, sends minimized text to
         the approved model provider, deletes raw exports immediately after
@@ -36,10 +46,14 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderWidth: 1,
+    borderRadius: 6,
     borderColor: colors.muted,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checked: { backgroundColor: colors.accent },
+  checked: {
+    backgroundColor: colors.accentDeep,
+    borderColor: colors.accentDeep,
+  },
   copy: { flex: 1, lineHeight: 18 },
 });

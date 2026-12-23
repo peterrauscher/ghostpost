@@ -10,6 +10,7 @@ pub struct ProviderUser {
     pub email: String,
     pub display_name: String,
     pub first_name: Option<String>,
+    pub last_name: Option<String>,
     pub avatar_url: Option<String>,
 }
 
@@ -135,6 +136,7 @@ pub mod sdk {
                     email: resp.user.email,
                     display_name,
                     first_name: resp.user.first_name,
+                    last_name: resp.user.last_name,
                     avatar_url: resp.user.profile_picture_url,
                 },
                 access_token: access,

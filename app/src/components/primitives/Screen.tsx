@@ -1,5 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import {
+  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -8,9 +9,13 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useWebThemeColor, webScrollProps } from './mobileWeb';
+
 import { colors, layout } from '@/theme';
 
 type Tone = 'tint' | 'welcome' | 'detail' | 'surface';
+
+const web = Platform.OS === 'web';
 
 type ScreenProps = ViewProps & {
   tone?: Tone;
@@ -42,10 +47,16 @@ export function Screen({
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
 
-  const paddingStyle = {
-    paddingTop: edges.includes('top') ? insets.top : 0,
-    paddingBottom: edges.includes('bottom') ? insets.bottom : 0,
-  };
+  const top = edges.includes('top');
+  const bottom = edges.includes('bottom');
+
+  const gradient =
+    tone === 'welcome' || tone === 'detail' ? gradients[tone] : null;
+
+  const backgroundColor =
+    tone === 'surface' ? colors.surface : colors.screenTint;
+
+  useWebThemeColor(gradient?.[0] ?? backgroundColor);
 
   const content = (
     <View style={[styles.inner, padded && styles.padded, style]} {...props}>
@@ -55,6 +66,7 @@ export function Screen({
 
   const body = scroll ? (
     <ScrollView
+      {...webScrollProps}
       contentContainerStyle={[styles.scrollContent, padded && styles.padded]}
       showsVerticalScrollIndicator={false}
       {...scrollProps}>
@@ -66,11 +78,20 @@ export function Screen({
 
   const shell = (
     <View
+      {...(web && {
+        dataSet: {
+          safeArea: 'screen',
+          safeTop: top ? '' : undefined,
+          safeBottom: bottom ? '' : undefined,
+        },
+      })}
       style={[
         styles.root,
-        paddingStyle,
-        tone === 'tint' && { backgroundColor: colors.screenTint },
-        tone === 'surface' && { backgroundColor: colors.surface },
+        !web && {
+          paddingTop: top ? insets.top : 0,
+          paddingBottom: bottom ? insets.bottom : 0,
+        },
+        !gradient && { backgroundColor },
       ]}>
       <View style={styles.maxWidth}>
         {body}
@@ -79,15 +100,10 @@ export function Screen({
     </View>
   );
 
-  if (tone === 'welcome' || tone === 'detail') {
+  if (gradient) {
     return (
-      <LinearGradient colors={[...gradients[tone]]} style={styles.root}>
-        <View style={[styles.root, paddingStyle]}>
-          <View style={styles.maxWidth}>
-            {body}
-            {footer}
-          </View>
-        </View>
+      <LinearGradient colors={[...gradient]} style={styles.root}>
+        {shell}
       </LinearGradient>
     );
   }

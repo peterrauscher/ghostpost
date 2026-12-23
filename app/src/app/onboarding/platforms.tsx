@@ -1,11 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { DisclosureConsent } from '@/components/DisclosureConsent';
 import {
   ChoiceTile,
-  errorMessage,
+  ChoiceTileSkeleton,
   OnboardingCard,
   OnboardingFrame,
   OnboardingTitle,
@@ -16,13 +15,16 @@ import {
 } from '@/components/onboarding/OnboardingKit';
 import { OnboardingMascot } from '@/components/onboarding/OnboardingMascot';
 import { PlatformIcon } from '@/components/PlatformIcon';
+import { SkeletonBar } from '@/components/primitives/SkeletonBar';
 import { mergeOnboarding } from '@/domain/onboarding';
 import type { PlatformId } from '@/domain/types';
 import {
   useOnboardingQuery,
+  usePlatformCatalogQuery,
   useSubmitOnboardingMutation,
 } from '@/features/hooks';
-import { api } from '@/services/api';
+import { useFailureToast } from '@/features/failure-toast';
+import { errorMessage } from '@/services/api/problem';
 
 const DISPLAY_LABELS: Partial<Record<PlatformId, string>> = {
   x: 'X (Twitter)',
@@ -35,6 +37,8 @@ const PLATFORM_ORDER: Record<PlatformId, number> = {
   facebook: 3,
   reddit: 4,
 };
+
+const CATALOG_SLOTS = [...Object.keys(PLATFORM_ORDER), 'linkedin'];
 
 /** Presentation-only: LinkedIn is not a supported platform and is never selectable or saved. */
 function LinkedInLogo() {
@@ -65,13 +69,10 @@ const styles = StyleSheet.create({
 
 export default function PlatformsScreen() {
   const onboarding = useOnboardingQuery();
-
-  const catalog = useQuery({
-    queryKey: ['platform-catalog'],
-    queryFn: () => api.getPlatforms(),
-  });
+  const catalog = usePlatformCatalogQuery();
 
   const save = useSubmitOnboardingMutation();
+  const reportFailure = useFailureToast();
   const [selection, setSelection] = useState<PlatformId[] | null>(null);
   const [consent, setConsent] = useState<boolean | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -138,12 +139,13 @@ export default function PlatformsScreen() {
         ),
       );
     } catch (cause: unknown) {
-      setSaveError(
-        errorMessage(
-          cause instanceof Error ? cause : null,
-          'Could not save your accounts. Please try again.',
-        ),
-      );
+      if (!reportFailure(cause))
+        setSaveError(
+          errorMessage(
+            cause,
+            'Could not save your accounts. Please try again.',
+          ),
+        );
 
       return;
     }
@@ -156,13 +158,30 @@ export default function PlatformsScreen() {
       step={3}
       title={
         <OnboardingTitle>
-          which <TitleAccent>social accounts</TitleAccent>
-          {'\n'}do you have?
+          which <TitleAccent>social accounts</TitleAccent> do you have?
         </OnboardingTitle>
       }
       subtitle="Choose the accounts you want to scan. More networks are coming soon."
       onBack={() => router.dismissTo('/onboarding/concerns')}
       status={status}
+      loadingContent={
+        status?.kind === 'loading' ? (
+          <View
+            accessibilityRole="progressbar"
+            accessibilityLabel={status.label}>
+            <TileGrid>
+              {CATALOG_SLOTS.map((slot) => (
+                <ChoiceTileSkeleton key={slot} />
+              ))}
+            </TileGrid>
+            <View style={styles.section}>
+              <OnboardingCard>
+                <SkeletonBar width="100%" height={90} />
+              </OnboardingCard>
+            </View>
+          </View>
+        ) : null
+      }
       continueDisabled={!selected.length || !accepted}
       continueLoading={save.isPending}
       actionError={saveError}

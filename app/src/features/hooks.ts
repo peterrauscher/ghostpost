@@ -1,10 +1,15 @@
 import * as Crypto from 'expo-crypto';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { identityKeys } from '@/features/query-keys';
 import { useAuth } from '@/providers/auth-provider';
 import { api } from '@/services/api';
 import type { OnboardingState } from '@/domain/onboarding';
-import type { ReviewAction, RiskLevel } from '@/domain/types';
+import type { ReviewAction, RiskLevel, ScanStatus } from '@/domain/types';
 
 function useIdentity() {
   const auth = useAuth();
@@ -31,10 +36,23 @@ export function useReviewQuery(
   scanId?: string,
 ) {
   const i = useIdentity();
+  const scope = identityKeys.flags(i.generation, i.userId, risk, scanId);
 
-  return useQuery({
-    queryKey: identityKeys.flags(i.generation, i.userId, risk, scanId),
-    queryFn: () => api.getReviewList({ risk, scanId }),
+  return useInfiniteQuery({
+    queryKey: scope,
+    queryFn: ({ pageParam, signal }) =>
+      api.getReviewList(
+        { risk, scanId, cursor: pageParam || undefined },
+        signal,
+      ),
+    initialPageParam: '',
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey.every(
+        (part, index) => index === scope.length - 1 || part === scope[index],
+      )
+        ? previous
+        : undefined,
     enabled: i.enabled,
   });
 }
@@ -56,6 +74,15 @@ export function useOnboardingQuery() {
     queryKey: identityKeys.onboarding(i.generation, i.userId),
     queryFn: () => api.getOnboarding(),
     enabled: i.enabled,
+  });
+}
+
+/** The supported-platform catalog is the same for every user, so it is not
+ * identity-scoped. */
+export function usePlatformCatalogQuery() {
+  return useQuery({
+    queryKey: ['platform-catalog'],
+    queryFn: () => api.getPlatforms(),
   });
 }
 
@@ -95,11 +122,19 @@ export function useStartScanMutation() {
 }
 
 export function useScanStatusQuery(scanId?: string) {
+  const client = useQueryClient();
   const i = useIdentity();
 
   return useQuery({
     queryKey: identityKeys.scan(i.generation, i.userId, scanId ?? 'current'),
     queryFn: () => (scanId ? api.getScan(scanId) : api.getCurrentScan()),
+    placeholderData: () => {
+      const current = client.getQueryData<ScanStatus | null>(
+        identityKeys.scanCurrent(i.generation, i.userId),
+      );
+
+      return current?.id === scanId ? (current ?? undefined) : undefined;
+    },
     enabled: i.enabled,
     refetchInterval: (query) =>
       query.state.data &&

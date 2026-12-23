@@ -129,11 +129,8 @@ pub async fn dashboard(
         })
         .unwrap_or_default();
 
-    let name = user.display_name.clone().unwrap_or_else(|| "User".into());
-    let greeting_name = user
-        .greeting_name
-        .clone()
-        .unwrap_or_else(|| name.to_ascii_lowercase());
+    let name = user.full_name().unwrap_or_else(|| "User".into());
+    let greeting_name = user.greeting().unwrap_or_else(|| name.to_lowercase());
 
     Ok(Json(DashboardResponse {
         user: UserBrief {

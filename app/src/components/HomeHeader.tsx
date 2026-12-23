@@ -1,9 +1,14 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ArrowRight } from 'lucide-react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/primitives/AppText';
 import { colors, radii } from '@/theme';
+
+const webAuditReviewProps = Platform.select({
+  web: { dataSet: { auditReview: '' } },
+});
 
 type GreetingProps = {
   name: string;
@@ -13,21 +18,43 @@ type GreetingProps = {
 export function GreetingHeader({ name, onAvatarPress }: GreetingProps) {
   return (
     <View style={styles.greeting}>
-      <AppText variant="title" color={colors.fg}>
+      <AppText
+        accessibilityRole="header"
+        variant="title"
+        style={styles.greetingCopy}>
         hey, {name} 👋
       </AppText>
-      <Pressable accessibilityRole="button" onPress={onAvatarPress}>
-        <LinearGradient
-          colors={[...colors.avatarGradient]}
-          style={styles.avatar}>
-          <Image
-            source={require('@/assets/images/ghosts/avatar-ghost.png')}
-            style={styles.avatarImage}
-            contentFit="contain"
-          />
-        </LinearGradient>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Open profile"
+        onPress={onAvatarPress}
+        style={({ pressed }) => [
+          styles.profileButton,
+          pressed && styles.pressed,
+        ]}>
+        <GhostAvatar size={40} />
       </Pressable>
     </View>
+  );
+}
+
+/** The account's avatar: the Ghostpost mark in a lavender medallion. */
+export function GhostAvatar({ size }: { size: number }) {
+  const mark = Math.round(size * 0.7);
+
+  return (
+    <LinearGradient
+      colors={[...colors.avatarGradient]}
+      style={[
+        styles.avatar,
+        { width: size, height: size, borderRadius: size / 2 },
+      ]}>
+      <Image
+        source={require('@/assets/images/logo-trim.png')}
+        style={{ width: mark, height: mark }}
+        contentFit="contain"
+      />
+    </LinearGradient>
   );
 }
 
@@ -41,57 +68,72 @@ export function AuditBanner({ headline, onReview }: AuditProps) {
     <LinearGradient colors={[...colors.auditGradient]} style={styles.banner}>
       <AppText
         variant="caption"
-        color="#FFFFFFEB"
+        color={colors.white}
         weight="600"
         style={styles.auditLabel}>
-        your ghost audit ⓘ
+        your ghost audit
       </AppText>
-      <AppText variant="headline" color={colors.white} style={styles.headline}>
-        {headline}
-      </AppText>
-      <Image
-        source={require('@/assets/images/logo-transparent.png')}
-        style={styles.bannerGhost}
-        contentFit="contain"
-      />
-      <Pressable
-        accessibilityRole="button"
-        onPress={onReview}
-        style={styles.reviewBtn}>
+      <View style={styles.bannerBody}>
         <AppText
-          variant="bodyRegular"
+          variant="headline"
           color={colors.white}
-          weight="600"
-          style={{ fontSize: 14 }}>
-          review now →
+          style={styles.headline}>
+          {headline}
         </AppText>
-      </Pressable>
+        <Image
+          source={require('@/assets/images/logo-transparent.png')}
+          style={styles.bannerGhost}
+          contentFit="contain"
+        />
+      </View>
+      {onReview ? (
+        <Pressable
+          {...webAuditReviewProps}
+          accessibilityRole="button"
+          onPress={onReview}
+          style={({ pressed }) => [
+            styles.reviewBtn,
+            pressed && styles.pressed,
+          ]}>
+          <AppText
+            variant="bodyRegular"
+            color={colors.white}
+            weight="600"
+            style={{ fontSize: 14 }}>
+            Review posts
+          </AppText>
+          <ArrowRight size={16} strokeWidth={2.4} color={colors.white} />
+        </Pressable>
+      ) : null}
     </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
   greeting: {
-    height: 46,
+    minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 8,
     paddingHorizontal: 2,
   },
+  greetingCopy: { flex: 1, minWidth: 0 },
+  profileButton: {
+    width: 44,
+    height: 44,
+    flexShrink: 0,
+    borderRadius: radii.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: { opacity: 0.88 },
   avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  avatarImage: {
-    width: 28,
-    height: 28,
-  },
   banner: {
-    height: 208,
+    minHeight: 208,
     borderRadius: radii['3xl'],
     padding: 18,
     overflow: 'hidden',
@@ -99,24 +141,35 @@ const styles = StyleSheet.create({
   auditLabel: {
     marginBottom: 8,
   },
+  bannerBody: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 4,
+  },
   headline: {
-    maxWidth: 150,
+    flex: 1,
+    minWidth: 0,
+    maxWidth: 254,
     lineHeight: 26,
   },
   bannerGhost: {
-    position: 'absolute',
-    right: 12,
-    top: 28,
-    width: 92,
+    width: '36%',
+    maxWidth: 92,
+    flexShrink: 0,
     height: 100,
   },
   reviewBtn: {
     marginTop: 'auto',
     alignSelf: 'flex-start',
-    height: 38,
+    minHeight: 44,
     paddingHorizontal: 18,
-    borderRadius: 19,
+    paddingVertical: 6,
+    borderRadius: radii.full,
     backgroundColor: '#292135',
+    flexDirection: 'row',
+    gap: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },

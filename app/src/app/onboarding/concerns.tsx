@@ -14,7 +14,6 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
   ChoiceTile,
-  errorMessage,
   IconBadge,
   OnboardingFrame,
   OnboardingTitle,
@@ -30,6 +29,8 @@ import {
   useOnboardingQuery,
   useSubmitOnboardingMutation,
 } from '@/features/hooks';
+import { useFailureToast } from '@/features/failure-toast';
+import { errorMessage } from '@/services/api/problem';
 
 const ICONS: Record<ConcernOption, LucideIcon> = {
   inappropriate_language: MessageSquareWarning,
@@ -45,6 +46,7 @@ const ICONS: Record<ConcernOption, LucideIcon> = {
 export default function ConcernsScreen() {
   const query = useOnboardingQuery();
   const save = useSubmitOnboardingMutation();
+  const reportFailure = useFailureToast();
   const [selection, setSelection] = useState<ConcernOption[] | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const onboarding = query.data;
@@ -71,12 +73,10 @@ export default function ConcernsScreen() {
       );
       router.push('/onboarding/platforms');
     } catch (cause: unknown) {
-      setSaveError(
-        errorMessage(
-          cause instanceof Error ? cause : null,
-          'Could not save your answers. Please try again.',
-        ),
-      );
+      if (!reportFailure(cause))
+        setSaveError(
+          errorMessage(cause, 'Could not save your answers. Please try again.'),
+        );
     }
   };
 
@@ -85,8 +85,7 @@ export default function ConcernsScreen() {
       step={2}
       title={
         <OnboardingTitle>
-          what are you{'\n'}
-          <TitleAccent>concerned</TitleAccent> about?
+          what are you <TitleAccent>concerned</TitleAccent> about?
         </OnboardingTitle>
       }
       subtitle="Choose all that apply. We’ll look for these kinds of posts."

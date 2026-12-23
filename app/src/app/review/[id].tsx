@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { Check } from 'lucide-react-native';
+import { StyleSheet, View } from 'react-native';
 
 import {
   ActionRow,
@@ -11,7 +12,13 @@ import {
   Screen,
   SurfaceCard,
 } from '@/components';
+import { FlaggedPostSkeleton } from '@/components/FlaggedContent';
+import { InlineError } from '@/components/primitives/InlineError';
+import { SkeletonBar } from '@/components/primitives/SkeletonBar';
+import { formatCount, formatPostText } from '@/domain/format';
 import { usePostQuery, useReviewActionMutation } from '@/features/hooks';
+import { useFailureToast } from '@/features/failure-toast';
+import { ApiError, isUnexpectedFailure } from '@/services/api/problem';
 import { colors, riskColors } from '@/theme';
 import type { ReviewAction } from '@/domain/types';
 
@@ -19,38 +26,68 @@ export default function FlagDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const postQuery = usePostQuery(id);
   const actionMutation = useReviewActionMutation();
+  const reportFailure = useFailureToast();
   const post = postQuery.data;
 
-  const apply = async (action: ReviewAction) => {
-    if (!id) return;
-    await actionMutation.mutateAsync({ id, action });
-
-    if (
-      action === 'resolve' ||
-      action === 'delete_local' ||
-      action === 'archive' ||
-      action === 'keep'
-    ) {
-      router.back();
-    }
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/review');
   };
+
+  const apply = (action: ReviewAction) => {
+    if (!id) return;
+    actionMutation.mutate(
+      { id, action },
+      { onSuccess: goBack, onError: (cause) => reportFailure(cause) },
+    );
+  };
+
+  const nav = (
+    <View style={styles.nav}>
+      <BackButton onPress={goBack} />
+    </View>
+  );
 
   if (postQuery.isLoading && !post) {
     return (
-      <Screen tone="detail">
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.accent} />
+      <Screen tone="detail" padded={false} scroll>
+        {nav}
+        <View
+          accessibilityRole="progressbar"
+          accessibilityLabel="Loading flagged post"
+          style={styles.content}>
+          <View style={styles.riskHeader}>
+            <View style={styles.riskCopy}>
+              <SkeletonBar width={64} height={16} />
+              <SkeletonBar width="85%" height={28} />
+              <SkeletonBar width="96%" height={38} />
+            </View>
+            <SkeletonBar width={88} height={88} />
+          </View>
+          <FlaggedPostSkeleton />
+          <SkeletonBar width="100%" height={60} />
         </View>
       </Screen>
     );
   }
 
   if (!post) {
+    const missing =
+      postQuery.error instanceof ApiError && postQuery.error.status === 404;
+
     return (
-      <Screen tone="detail">
-        <BackButton onPress={() => router.back()} />
+      <Screen tone="detail" padded={false} scroll>
+        {nav}
         <View style={styles.center}>
-          <AppText>Post not found.</AppText>
+          <AppText>
+            {missing ? 'Post not found.' : 'Could not load this post.'}
+          </AppText>
+          {!missing ? (
+            <Button
+              label="Try again"
+              onPress={() => void postQuery.refetch()}
+            />
+          ) : null}
         </View>
       </Screen>
     );
@@ -60,20 +97,20 @@ export default function FlagDetailScreen() {
 
   return (
     <Screen tone="detail" padded={false} scroll edges={['top', 'bottom']}>
-      <View style={styles.nav}>
-        <BackButton onPress={() => router.back()} />
-      </View>
+      {nav}
 
       <View style={styles.content}>
         <View style={styles.riskHeader}>
           <View style={styles.riskCopy}>
             <AppText
               variant="caption"
-              color={riskColors[post.risk].dot}
+              color={riskColors[post.risk].text}
               weight="700">
               {riskLabel}
             </AppText>
-            <AppText variant="titleSm">potentially problematic</AppText>
+            <AppText accessibilityRole="header" variant="titleSm">
+              Flagged post
+            </AppText>
             <AppText
               variant="bodyRegular"
               color={colors.muted}
@@ -82,8 +119,8 @@ export default function FlagDetailScreen() {
             </AppText>
           </View>
           <Image
-            source={require('@/assets/images/ghosts/worried-ghost-clean.png')}
-            style={styles.worried}
+            source={require('@/assets/images/logo-trim.png')}
+            style={styles.mascot}
             contentFit="contain"
           />
         </View>
@@ -94,24 +131,27 @@ export default function FlagDetailScreen() {
             <AppText variant="caption" color={colors.fg} weight="600">
               {post.platformLabel}
             </AppText>
-            <View style={{ flex: 1 }} />
-            <AppText variant="label" color={colors.muted} weight="400">
+            <AppText
+              variant="label"
+              color={colors.muted}
+              weight="400"
+              style={styles.date}>
               {post.date}
             </AppText>
           </View>
           <AppText variant="bodyLg" weight="600">
-            {post.quote}
+            {formatPostText(post.quote)}
           </AppText>
           {post.likes !== undefined || post.comments !== undefined ? (
             <View style={styles.stats}>
               {post.likes !== undefined ? (
                 <AppText variant="caption" color={colors.muted}>
-                  ♡ {post.likes}
+                  ♡ {formatCount(post.likes)}
                 </AppText>
               ) : null}
               {post.comments !== undefined ? (
                 <AppText variant="caption" color={colors.muted}>
-                  💬 {post.comments}
+                  💬 {formatCount(post.comments)}
                 </AppText>
               ) : null}
             </View>
@@ -146,26 +186,37 @@ export default function FlagDetailScreen() {
             tone="danger"
             title="Delete Ghostpost copy"
             subtitle="Remove this item from Ghostpost only"
+            disabled={actionMutation.isPending}
             onPress={() => apply('delete_local')}
           />
           <ActionRow
             tone="accent"
-            title="Archive instead"
+            title="Archive in Ghostpost"
             subtitle="Hide this suggestion in Ghostpost"
+            disabled={actionMutation.isPending}
             onPress={() => apply('archive')}
           />
           <ActionRow
             tone="success"
-            title="Keep — I’m fine with it"
-            subtitle="Mark reviewed; your live post is unchanged"
+            title="Keep post"
+            subtitle="Mark it reviewed. Your live post is unchanged."
+            disabled={actionMutation.isPending}
             onPress={() => apply('keep')}
           />
         </View>
       </View>
 
       <View style={styles.footer}>
+        <InlineError
+          message={
+            actionMutation.isError && !isUnexpectedFailure(actionMutation.error)
+              ? 'Could not update this post. Try again.'
+              : null
+          }
+        />
         <Button
-          label="mark as resolved →"
+          label="Mark as resolved"
+          icon={Check}
           loading={actionMutation.isPending}
           onPress={() => apply('resolve')}
         />
@@ -194,11 +245,12 @@ const styles = StyleSheet.create({
   riskCopy: {
     flex: 1,
     gap: 4,
-    maxWidth: 184,
+    minWidth: 0,
   },
-  worried: {
+  mascot: {
     width: 88,
     height: 88,
+    flexShrink: 0,
   },
   postCard: {
     gap: 8,
@@ -208,8 +260,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  date: { marginLeft: 'auto' },
   stats: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 12,
   },
   section: {
@@ -219,6 +273,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   footer: {
+    gap: 8,
     paddingHorizontal: 18,
     paddingBottom: 12,
     paddingTop: 10,

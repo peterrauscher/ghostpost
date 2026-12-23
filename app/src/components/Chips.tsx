@@ -1,14 +1,16 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { AppText } from '@/components/primitives/AppText';
+import { formatCount } from '@/domain/format';
 import { colors, radii, riskColors, type RiskLevel } from '@/theme';
 
 type FilterProps = {
   label: string;
-  count: number;
+  count?: number;
   active?: boolean;
   risk?: RiskLevel | 'all';
   onPress?: () => void;
+  style?: ViewStyle;
 };
 
 export function FilterChip({
@@ -17,30 +19,40 @@ export function FilterChip({
   active = false,
   risk = 'all',
   onPress,
+  style,
 }: FilterProps) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected: active }}
+      aria-pressed={active}
       onPress={onPress}
-      style={[styles.chip, active ? styles.active : styles.inactive]}>
-      {risk !== 'all' && !active ? (
-        <AppText style={{ color: riskColors[risk].dot, fontSize: 10 }}>
-          ●
-        </AppText>
+      style={({ pressed }) => [
+        styles.chip,
+        active && styles.active,
+        pressed && styles.pressed,
+        style,
+      ]}>
+      {risk !== 'all' ? (
+        <View
+          style={[
+            styles.dot,
+            { backgroundColor: active ? colors.white : riskColors[risk].dot },
+          ]}
+        />
       ) : null}
       <AppText
         variant="caption"
         color={active ? colors.white : colors.muted}
         weight="500"
-        style={{ fontSize: 13 }}>
+        style={styles.chipLabel}>
         {label}
       </AppText>
       <AppText
         variant="label"
         color={active ? colors.white : colors.muted}
-        weight="500">
-        {count}
+        weight="500"
+        style={styles.count}>
+        {count == null ? null : formatCount(count)}
       </AppText>
     </Pressable>
   );
@@ -57,7 +69,11 @@ export function FocusChip({ label, symbol }: FocusProps) {
       <View style={styles.focusIcon}>
         <AppText style={{ fontSize: 10 }}>{symbol}</AppText>
       </View>
-      <AppText variant="caption" color={colors.muted} weight="500">
+      <AppText
+        variant="caption"
+        color={colors.muted}
+        weight="500"
+        style={styles.focusLabel}>
         {label}
       </AppText>
     </View>
@@ -66,24 +82,32 @@ export function FocusChip({ label, symbol }: FocusProps) {
 
 const styles = StyleSheet.create({
   chip: {
-    height: 34,
+    minHeight: 44,
     borderRadius: radii.xl,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    borderColor: colors.controlBorder,
+    backgroundColor: colors.surface,
     borderWidth: 1,
   },
+  chipLabel: { flex: 1, fontSize: 13 },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  count: {
+    width: 36,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
   active: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
+    backgroundColor: colors.accentDeep,
+    borderColor: colors.accentDeep,
   },
-  inactive: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-  },
+  pressed: { opacity: 0.88 },
   focus: {
-    height: 34,
+    minHeight: 34,
+    maxWidth: '100%',
+    paddingVertical: 5,
     borderRadius: radii.xl,
     paddingHorizontal: 11,
     flexDirection: 'row',
@@ -93,9 +117,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  focusLabel: { flexShrink: 1, minWidth: 0 },
   focusIcon: {
     width: 18,
     height: 18,
+    flexShrink: 0,
     borderRadius: 9,
     backgroundColor: colors.accentSoft,
     alignItems: 'center',

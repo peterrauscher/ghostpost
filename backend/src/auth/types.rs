@@ -50,6 +50,9 @@ pub struct UserDto {
     pub email: String,
     pub name: String,
     pub greeting_name: String,
+    /// The person's own name; null until they give it.
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar_url: Option<String>,
 }
@@ -113,6 +116,13 @@ pub struct CsrfResponse {
 #[serde(rename_all = "camelCase")]
 pub struct MeResponse {
     pub user: UserDto,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateNameRequest {
+    pub first_name: String,
+    pub last_name: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -15,7 +15,7 @@ export function BackButton({ onPress }: BackProps) {
       accessibilityRole="button"
       accessibilityLabel="Go back"
       onPress={onPress}
-      style={styles.back}>
+      style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
       <ChevronLeft size={20} color={colors.fg} />
     </Pressable>
   );
@@ -23,7 +23,7 @@ export function BackButton({ onPress }: BackProps) {
 
 type NavProps = {
   title: string;
-  count?: number | string;
+  count?: number;
   onBack?: () => void;
   showCount?: boolean;
 };
@@ -38,6 +38,7 @@ export function NavHeader({
     <View style={styles.nav}>
       <BackButton onPress={onBack} />
       <AppText
+        accessibilityRole="header"
         variant="bodyLg"
         color={colors.fg}
         weight="700"
@@ -45,11 +46,7 @@ export function NavHeader({
         style={styles.title}>
         {title}
       </AppText>
-      {showCount && count != null ? (
-        <CountBadge count={count} />
-      ) : (
-        <View style={styles.back} />
-      )}
+      {showCount ? <CountBadge count={count} /> : <View style={styles.back} />}
     </View>
   );
 }
@@ -57,32 +54,53 @@ export function NavHeader({
 export function CarouselDots({
   count,
   index,
+  onSelect,
 }: {
   count: number;
   index: number;
+  onSelect: (index: number) => void;
 }) {
   return (
-    <View style={styles.dots}>
-      {Array.from({ length: count }).map((_, i) => (
-        <View
-          key={i}
-          style={[i === index ? styles.dotActive : styles.dotInactive]}
-        />
-      ))}
+    <View
+      accessibilityLabel={`Page ${index + 1} of ${count}`}
+      style={styles.dots}>
+      {Array.from({ length: count }).map((_, i) => {
+        const active = i === index;
+
+        return (
+          <Pressable
+            key={i}
+            accessibilityRole="button"
+            accessibilityLabel={`Show page ${i + 1} of ${count}`}
+            accessibilityState={{ selected: active }}
+            aria-pressed={active}
+            onPress={() => onSelect(i)}
+            style={({ pressed }) => [
+              styles.dotControl,
+              pressed && styles.pressed,
+            ]}>
+            <View style={[styles.dotSlot, active && styles.dotActive]}>
+              <View style={[styles.dotInactive, active && styles.dotHidden]} />
+            </View>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   back: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
+    flexShrink: 0,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  pressed: { opacity: 0.88 },
   nav: {
-    height: 50,
+    minHeight: 50,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -90,24 +108,32 @@ const styles = StyleSheet.create({
   },
   title: {
     flex: 1,
+    minWidth: 0,
   },
   dots: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    height: 10,
   },
-  dotActive: {
+  dotControl: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dotSlot: {
     width: 20,
     height: 7,
     borderRadius: 999,
-    backgroundColor: colors.accent,
+    alignItems: 'center',
   },
+  dotActive: { backgroundColor: colors.accent },
   dotInactive: {
     width: 7,
     height: 7,
     borderRadius: 999,
-    backgroundColor: colors.carouselInactive,
+    backgroundColor: colors.controlBorder,
   },
+  dotHidden: { opacity: 0 },
 });

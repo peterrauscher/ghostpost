@@ -2,101 +2,109 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import {
-  Dimensions,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
 import { Button, CarouselDots, Screen, AppText } from '@/components';
-import { colors } from '@/theme';
+import { colors, layout } from '@/theme';
 
-const { width: windowWidth } = Dimensions.get('window');
-const slideWidth = Math.min(windowWidth, 480);
+const webPagerProps = Platform.select({
+  web: { dataSet: { appScroll: 'pager' } },
+});
+
+const webSlideProps = Platform.select({
+  web: { dataSet: { appScroll: 'slide' } },
+});
+
+const webSnapProps = Platform.select({
+  web: { dataSet: { appSnap: '' } },
+});
 
 const styles = StyleSheet.create({
   pager: {
     flex: 1,
   },
+  pagerContent: { width: '100%' },
+  webSnap: { width: '100%', flexShrink: 0 },
   slide: {
-    flex: 1,
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 26,
+    paddingVertical: 12,
     gap: 8,
   },
   orbit: {
-    width: 308,
-    height: 264,
+    width: '100%',
+    maxWidth: 308,
+    aspectRatio: 308 / 264,
     alignItems: 'center',
     justifyContent: 'center',
   },
   mascot: {
-    width: 240,
-    height: 240,
+    width: '80%',
+    height: '100%',
   },
   orbitIcon: {
     position: 'absolute',
+    width: '15%',
+    aspectRatio: 1,
   },
   ig: {
-    width: 44,
-    height: 44,
-    left: -4,
-    top: 6,
+    left: '4%',
+    top: '6%',
     transform: [{ rotate: '21deg' }],
   },
   tt: {
-    width: 44,
-    height: 44,
-    right: -6,
-    top: 0,
+    right: '3%',
+    top: '3%',
     transform: [{ rotate: '-17deg' }],
   },
   x: {
-    width: 44,
-    height: 44,
-    right: -10,
-    bottom: 14,
+    right: '3%',
+    bottom: '8%',
     transform: [{ rotate: '9deg' }],
   },
   fb: {
-    width: 44,
-    height: 44,
-    left: 2,
-    bottom: 8,
+    left: '5%',
+    bottom: '6%',
     transform: [{ rotate: '-13deg' }],
   },
   reddit: {
-    width: 44,
-    height: 44,
-    left: -14,
-    top: 122,
+    left: '1%',
+    top: '46%',
     transform: [{ rotate: '5deg' }],
   },
-  connectArt: { width: 160, height: 160 },
-  wipeArt: { width: 200, height: 168 },
+  connectArt: { width: 160, maxWidth: '100%', aspectRatio: 1 },
+  wipeArt: { width: 200, maxWidth: '100%', aspectRatio: 200 / 168 },
   headline: { alignItems: 'center' },
-  eyebrow: { letterSpacing: 0.6, marginTop: 4 },
-  body: { maxWidth: 268, lineHeight: 19 },
+  body: { maxWidth: 286, fontSize: 15, lineHeight: 21 },
   footer: {
     paddingHorizontal: 28,
-    paddingBottom: 22,
+    paddingBottom: 12,
     paddingTop: 4,
-    gap: 12,
+    gap: 4,
   },
   loginRow: {
+    minHeight: 44,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'center',
+    alignItems: 'center',
     gap: 3,
   },
+  pressed: { opacity: 0.88 },
 });
 
 type Slide = {
   key: 'brand' | 'connect' | 'review';
-  eyebrow: string | null;
   titleLines: readonly { text: string; color: string }[];
   body: string;
 };
@@ -104,30 +112,27 @@ type Slide = {
 const SLIDE_COPY = [
   {
     key: 'brand',
-    eyebrow: null,
     titleLines: [
       { text: "let's clean", color: colors.fg },
       { text: 'your slate', color: colors.accentDeep },
     ] as const,
-    body: "we'll scan your social media and help find and remove posts that could hold you back.",
+    body: 'Upload an X or Reddit export. Ghostpost flags posts you may want to review.',
   },
   {
     key: 'connect',
-    eyebrow: 'connect & scan',
     titleLines: [
-      { text: 'connect your accounts,', color: colors.fg },
-      { text: "we'll scan for you.", color: colors.accentDeep },
+      { text: 'upload your archives,', color: colors.fg },
+      { text: 'we’ll scan them.', color: colors.accentDeep },
     ] as const,
-    body: 'upload supported platform exports privately. we help you review what admissions, jobs, and rush might notice.',
+    body: 'Use a ZIP export from X or Reddit. You don’t need to connect your account.',
   },
   {
     key: 'review',
-    eyebrow: 'review & wipe',
     titleLines: [
-      { text: 'keep what you love,', color: colors.fg },
-      { text: 'and clear the rest.', color: colors.accentDeep },
+      { text: 'review your', color: colors.fg },
+      { text: 'flagged posts', color: colors.accentDeep },
     ] as const,
-    body: 'review suggestions privately. actions change your Ghostpost copy only, never your live platform posts.',
+    body: 'Keep, archive, or delete posts in your Ghostpost copy. Your live posts stay unchanged.',
   },
 ] as const satisfies readonly Slide[];
 
@@ -201,60 +206,97 @@ function SlideArt({
 }
 
 export default function WelcomeScreen() {
+  const { width } = useWindowDimensions();
+  const slideWidth = Math.min(width, layout.maxContentWidth);
   const [index, setIndex] = useState(0);
-  const scrollRef = useRef<ScrollView>(null);
+  const pager = useRef<ScrollView>(null);
+  const pagerWidth = useRef(slideWidth);
 
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const next = Math.round(e.nativeEvent.contentOffset.x / slideWidth);
+    const { contentOffset, layoutMeasurement } = e.nativeEvent;
+    const pageWidth = webPagerProps ? layoutMeasurement.width : slideWidth;
+
+    const next = Math.min(
+      SLIDE_COPY.length - 1,
+      Math.max(0, Math.round(contentOffset.x / pageWidth)),
+    );
+
     setIndex(next);
   };
 
   return (
     <Screen tone="welcome" padded={false} edges={['top', 'bottom']}>
       <ScrollView
-        ref={scrollRef}
+        ref={pager}
+        {...webPagerProps}
         horizontal
-        pagingEnabled
+        pagingEnabled={!webPagerProps}
+        contentContainerStyle={webPagerProps ? styles.pagerContent : undefined}
         showsHorizontalScrollIndicator={false}
+        onLayout={({ nativeEvent }) => {
+          pagerWidth.current = nativeEvent.layout.width;
+        }}
         onScroll={onScroll}
         scrollEventThrottle={16}
         style={styles.pager}>
-        {SLIDE_COPY.map((slide) => (
-          <View key={slide.key} style={[styles.slide, { width: slideWidth }]}>
-            <SlideArt slideKey={slide.key} />
-            {slide.eyebrow ? (
+        {SLIDE_COPY.map((slide, position) => {
+          const page = (
+            <ScrollView
+              key={slide.key}
+              aria-hidden={position !== index}
+              accessibilityElementsHidden={position !== index}
+              importantForAccessibility={
+                position !== index ? 'no-hide-descendants' : 'auto'
+              }
+              {...webSlideProps}
+              style={
+                webSlideProps ? undefined : { width: slideWidth, flexGrow: 0 }
+              }
+              contentContainerStyle={styles.slide}
+              nestedScrollEnabled>
+              <SlideArt slideKey={slide.key} />
+              <View accessibilityRole="header" style={styles.headline}>
+                {slide.titleLines.map((line) => (
+                  <AppText
+                    key={line.text}
+                    variant={'display'}
+                    color={line.color}
+                    align="center">
+                    {line.text}
+                  </AppText>
+                ))}
+              </View>
               <AppText
-                variant="body"
-                color={colors.accent}
-                weight="600"
-                style={styles.eyebrow}>
-                {slide.eyebrow}
+                variant="bodyRegular"
+                color={colors.muted}
+                align="center"
+                style={styles.body}>
+                {slide.body}
               </AppText>
-            ) : null}
-            <View style={styles.headline}>
-              {slide.titleLines.map((line) => (
-                <AppText
-                  key={line.text}
-                  variant={'display'}
-                  color={line.color}
-                  align="center">
-                  {line.text}
-                </AppText>
-              ))}
+            </ScrollView>
+          );
+
+          return webSnapProps ? (
+            <View key={slide.key} {...webSnapProps} style={styles.webSnap}>
+              {page}
             </View>
-            <AppText
-              variant="bodyRegular"
-              color={colors.muted}
-              align="center"
-              style={styles.body}>
-              {slide.body}
-            </AppText>
-          </View>
-        ))}
+          ) : (
+            page
+          );
+        })}
       </ScrollView>
 
       <View style={styles.footer}>
-        <CarouselDots count={SLIDE_COPY.length} index={index} />
+        <CarouselDots
+          count={SLIDE_COPY.length}
+          index={index}
+          onSelect={(next) => {
+            pager.current?.scrollTo({
+              x: next * pagerWidth.current,
+              animated: false,
+            });
+          }}
+        />
         <Button
           label="get started"
           variant="dark"
@@ -263,17 +305,17 @@ export default function WelcomeScreen() {
         <Pressable
           accessibilityRole="link"
           onPress={() => router.push('/login')}
-          style={styles.loginRow}>
+          style={({ pressed }) => [styles.loginRow, pressed && styles.pressed]}>
           <AppText
             variant="caption"
-            color={colors.accent}
+            color={colors.muted}
             weight="500"
             style={{ fontSize: 13 }}>
             already have an account?
           </AppText>
           <AppText
             variant="caption"
-            color={colors.accent}
+            color={colors.accentDeep}
             weight="700"
             style={{ fontSize: 13 }}>
             log in

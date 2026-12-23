@@ -40,6 +40,9 @@ export interface UserProfile {
   id: string;
   name: string;
   greetingName: string;
+  /** The person's own name; null until they give it after sign-up. */
+  firstName?: string | null;
+  lastName?: string | null;
   avatarUrl?: string | null;
   email?: string;
 }

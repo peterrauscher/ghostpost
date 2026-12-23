@@ -29,10 +29,43 @@ pub struct UserRow {
     pub email: Option<String>,
     pub display_name: Option<String>,
     pub greeting_name: Option<String>,
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
     pub avatar_url: Option<String>,
     pub deleted_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+impl UserRow {
+    /// "First Last" once the person has given their name; until then the
+    /// provider's display name, which is the email for passwordless sign-ups.
+    pub fn full_name(&self) -> Option<String> {
+        match (&self.first_name, &self.last_name) {
+            (Some(first), Some(last)) => Some(format!("{first} {last}")),
+            (Some(first), None) => Some(first.clone()),
+            _ => self.display_name.clone(),
+        }
+    }
+
+    /// Lowercase first name for "hey, …" greetings.
+    pub fn greeting(&self) -> Option<String> {
+        self.first_name
+            .as_deref()
+            .map(str::to_lowercase)
+            .or_else(|| self.greeting_name.clone())
+    }
+}
+
+/// Profile fields the identity provider reports at sign-in.
+pub struct ProviderProfile<'a> {
+    pub email: &'a str,
+    pub display_name: &'a str,
+    pub greeting_name: &'a str,
+    pub avatar_url: Option<&'a str>,
+    /// Only fill Ghostpost's own name fields when they are still empty.
+    pub first_name: Option<&'a str>,
+    pub last_name: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -144,7 +177,7 @@ pub async fn find_user_by_workos_id_tx(
     sqlx::query_as::<_, UserRow>(
         r#"
 SELECT tenant_id, id, workos_user_id, email::text AS email, display_name, greeting_name,
-       avatar_url, deleted_at, created_at, updated_at
+       first_name, last_name, avatar_url, deleted_at, created_at, updated_at
 FROM users
 WHERE workos_user_id = $1
 "#,
@@ -162,7 +195,7 @@ pub async fn get_user(
     sqlx::query_as::<_, UserRow>(
         r#"
 SELECT tenant_id, id, workos_user_id, email::text AS email, display_name, greeting_name,
-       avatar_url, deleted_at, created_at, updated_at
+       first_name, last_name, avatar_url, deleted_at, created_at, updated_at
 FROM users
 WHERE tenant_id = $1 AND id = $2
 "#,
@@ -184,27 +217,27 @@ pub async fn create_user_tx(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: Uuid,
     workos_user_id: &str,
-    email: &str,
-    display_name: &str,
-    greeting_name: &str,
-    avatar_url: Option<&str>,
+    profile: &ProviderProfile<'_>,
 ) -> Result<UserRow, sqlx::Error> {
     sqlx::query_as::<_, UserRow>(
         r#"
 INSERT INTO users (
-  tenant_id, workos_user_id, email, display_name, greeting_name, avatar_url
+  tenant_id, workos_user_id, email, display_name, greeting_name, avatar_url,
+  first_name, last_name
 )
-VALUES ($1,$2,$3,$4,$5,$6)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
 RETURNING tenant_id, id, workos_user_id, email::text AS email, display_name, greeting_name,
-          avatar_url, deleted_at, created_at, updated_at
+          first_name, last_name, avatar_url, deleted_at, created_at, updated_at
 "#,
     )
     .bind(tenant_id)
     .bind(workos_user_id)
-    .bind(email)
-    .bind(display_name)
-    .bind(greeting_name)
-    .bind(avatar_url)
+    .bind(profile.email)
+    .bind(profile.display_name)
+    .bind(profile.greeting_name)
+    .bind(profile.avatar_url)
+    .bind(profile.first_name)
+    .bind(profile.last_name)
     .fetch_one(&mut **tx)
     .await
 }
@@ -213,10 +246,7 @@ pub async fn update_user_profile_tx(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: Uuid,
     user_id: Uuid,
-    email: &str,
-    display_name: &str,
-    greeting_name: &str,
-    avatar_url: Option<&str>,
+    profile: &ProviderProfile<'_>,
 ) -> Result<UserRow, sqlx::Error> {
     sqlx::query_as::<_, UserRow>(
         r#"
@@ -225,19 +255,50 @@ SET email = $3,
     display_name = $4,
     greeting_name = $5,
     avatar_url = $6,
+    first_name = COALESCE(first_name, $7),
+    last_name = COALESCE(last_name, $8),
     updated_at = now()
 WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
 RETURNING tenant_id, id, workos_user_id, email::text AS email, display_name, greeting_name,
-          avatar_url, deleted_at, created_at, updated_at
+          first_name, last_name, avatar_url, deleted_at, created_at, updated_at
 "#,
     )
     .bind(tenant_id)
     .bind(user_id)
-    .bind(email)
-    .bind(display_name)
-    .bind(greeting_name)
-    .bind(avatar_url)
+    .bind(profile.email)
+    .bind(profile.display_name)
+    .bind(profile.greeting_name)
+    .bind(profile.avatar_url)
+    .bind(profile.first_name)
+    .bind(profile.last_name)
     .fetch_one(&mut **tx)
+    .await
+}
+
+/// The name the person typed in; returns None when the account is gone.
+pub async fn set_user_name(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    user_id: Uuid,
+    first_name: &str,
+    last_name: &str,
+) -> Result<Option<UserRow>, sqlx::Error> {
+    sqlx::query_as::<_, UserRow>(
+        r#"
+UPDATE users
+SET first_name = $3,
+    last_name = $4,
+    updated_at = now()
+WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
+RETURNING tenant_id, id, workos_user_id, email::text AS email, display_name, greeting_name,
+          first_name, last_name, avatar_url, deleted_at, created_at, updated_at
+"#,
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .bind(first_name)
+    .bind(last_name)
+    .fetch_optional(pool)
     .await
 }
 
@@ -761,6 +822,8 @@ UPDATE users
 SET email = NULL,
     display_name = NULL,
     greeting_name = NULL,
+    first_name = NULL,
+    last_name = NULL,
     avatar_url = NULL,
     updated_at = now()
 WHERE tenant_id = $1 AND id = $2

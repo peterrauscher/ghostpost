@@ -1,7 +1,18 @@
 import { File as ExpoFile, UploadType } from 'expo-file-system';
 import { Platform } from 'react-native';
 import type * as DocumentPicker from 'expo-document-picker';
+import { NetworkError } from './problem';
 import type { SignedPut } from './types';
+
+/** Storage is a separate host from the API; an unreachable bucket is the same
+ * transient condition for the user as an unreachable API. */
+async function reach<T>(request: Promise<T>): Promise<T> {
+  try {
+    return await request;
+  } catch (cause) {
+    throw new NetworkError({ cause });
+  }
+}
 
 export type ArchiveUploadBody = ExpoFile | Blob;
 
@@ -32,11 +43,13 @@ export async function putArchiveBytes(
     if (!(body instanceof ExpoFile))
       throw new Error('Native archive upload requires an ExpoFile');
 
-    const result = await body.upload(upload.url, {
-      httpMethod: 'PUT',
-      uploadType: UploadType.BINARY_CONTENT,
-      headers: upload.headers,
-    });
+    const result = await reach(
+      body.upload(upload.url, {
+        httpMethod: 'PUT',
+        uploadType: UploadType.BINARY_CONTENT,
+        headers: upload.headers,
+      }),
+    );
 
     if (result.status < 200 || result.status >= 300)
       throw new Error(`Archive upload failed: ${result.status}`);
@@ -44,11 +57,13 @@ export async function putArchiveBytes(
     return;
   }
 
-  const response = await fetch(upload.url, {
-    method: 'PUT',
-    headers: upload.headers,
-    body,
-  });
+  const response = await reach(
+    fetch(upload.url, {
+      method: 'PUT',
+      headers: upload.headers,
+      body,
+    }),
+  );
 
   if (!response.ok)
     throw new Error(`Archive upload failed: ${response.status}`);

@@ -459,6 +459,73 @@ async fn reserve_re_signs_an_expired_upload_reservation_and_refuses_a_closed_one
 }
 
 #[tokio::test]
+async fn archive_cursor_preserves_date_and_uuid_order_across_pages() {
+    ensure_migrated().await;
+    let pool = app_pool().await;
+    let mock = Arc::new(MockWorkos::new());
+    let app = build_app(pool.clone(), mock.clone(), KEY_K1_JSON);
+    let (session, token) = login_native(&app, &mock, &unique_workos_id("archive-cursor")).await;
+    let user = Uuid::parse_str(session["user"]["id"].as_str().unwrap()).unwrap();
+    let oldest = Uuid::from_u128(4);
+    let tied_first = Uuid::from_u128(1);
+    let tied_second = Uuid::from_u128(2);
+    let newest = Uuid::from_u128(3);
+    let now = Utc::now();
+    for (id, date, status) in [
+        (oldest, now - ChronoDuration::days(1), "deleted"),
+        (tied_second, now, "parsing"),
+        (tied_first, now, "ready"),
+        (newest, now + ChronoDuration::days(1), "rejected"),
+    ] {
+        sqlx::query(
+            "INSERT INTO archive_imports (tenant_id, user_id, id, platform, created_at, status, raw_storage_key)
+             SELECT tenant_id, id, $2, 'x', $3, $4, $2::uuid::text FROM users WHERE id=$1",
+        )
+        .bind(user)
+        .bind(id)
+        .bind(date)
+        .bind(status)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let headers = bearer_headers(&token);
+    for (filter, expected) in [
+        ("", vec![oldest, tied_first, tied_second, newest]),
+        ("&scanRelevant=true", vec![tied_first, tied_second, newest]),
+    ] {
+        let mut cursor = String::new();
+        let mut actual = Vec::new();
+        loop {
+            let page = call(
+                &app,
+                Method::GET,
+                &format!("/v1/archive-imports?limit=1{filter}{cursor}"),
+                None,
+                &headers,
+                None,
+            )
+            .await;
+            assert_eq!(page.status, StatusCode::OK, "{}", page.text());
+            let body = page.json();
+            let items = body["items"].as_array().unwrap();
+            assert_eq!(items.len(), 1);
+            actual.push(Uuid::parse_str(items[0]["id"].as_str().unwrap()).unwrap());
+            let Some(next) = body["nextCursor"].as_str() else {
+                break;
+            };
+            assert!(
+                actual.len() < expected.len(),
+                "pagination did not terminate"
+            );
+            cursor = format!("&cursor={next}");
+        }
+        assert_eq!(actual, expected);
+    }
+}
+
+#[tokio::test]
 async fn list_get_and_delete_are_tenant_scoped_sanitized_and_preserve_shared_content() {
     ensure_migrated().await;
     let pool = app_pool().await;

@@ -53,7 +53,9 @@ pub fn build_with_blob_store(state: AppState, blob_store: Arc<dyn BlobStore>) ->
         .route("/v1/auth/csrf", get(auth_routes::csrf))
         .route(
             "/v1/me",
-            get(auth_routes::me).delete(auth_routes::delete_me),
+            get(auth_routes::me)
+                .patch(auth_routes::update_me)
+                .delete(auth_routes::delete_me),
         )
         .route(
             "/v1/me/onboarding",

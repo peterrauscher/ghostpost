@@ -15,7 +15,6 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
   ChoiceRow,
-  errorMessage,
   OnboardingFrame,
   OnboardingTitle,
   TitleAccent,
@@ -29,6 +28,8 @@ import {
   useOnboardingQuery,
   useSubmitOnboardingMutation,
 } from '@/features/hooks';
+import { useFailureToast } from '@/features/failure-toast';
+import { errorMessage } from '@/services/api/problem';
 
 const ICONS: Record<ComingUpOption, LucideIcon> = {
   job_interviews: Briefcase,
@@ -62,6 +63,7 @@ const OPTIONS = [...COMING_UP_OPTIONS].sort(
 export default function ComingUpScreen() {
   const query = useOnboardingQuery();
   const save = useSubmitOnboardingMutation();
+  const reportFailure = useFailureToast();
   const [selection, setSelection] = useState<ComingUpOption[] | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const onboarding = query.data;
@@ -88,12 +90,10 @@ export default function ComingUpScreen() {
       );
       router.push('/onboarding/concerns');
     } catch (cause: unknown) {
-      setSaveError(
-        errorMessage(
-          cause instanceof Error ? cause : null,
-          'Could not save your answers. Please try again.',
-        ),
-      );
+      if (!reportFailure(cause))
+        setSaveError(
+          errorMessage(cause, 'Could not save your answers. Please try again.'),
+        );
     }
   };
 
@@ -102,8 +102,7 @@ export default function ComingUpScreen() {
       step={1}
       title={
         <OnboardingTitle>
-          what’s <TitleAccent>coming up</TitleAccent>
-          {'\n'}for you?
+          what’s <TitleAccent>coming up</TitleAccent> for you?
         </OnboardingTitle>
       }
       subtitle="Tell us what’s on the horizon so we can prioritize what matters most."

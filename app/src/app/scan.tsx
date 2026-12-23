@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText, Button, Screen } from '@/components';
+import { ScanProgressFill } from '@/components/primitives/ScanProgressFill';
 import { useScanStatusQuery } from '@/features/hooks';
 import { useLifecycle } from '@/providers/lifecycle-provider';
 import { colors, radii } from '@/theme';
@@ -25,24 +26,45 @@ export default function ScanScreen() {
   const terminalFailure =
     data?.status === 'failed' || data?.status === 'cancelled';
 
+  const progress = data?.progress ?? 0;
+  const percent = Math.round(progress * 100);
+
   return (
     <Screen tone="welcome">
       <View style={styles.content}>
         <Image
-          source={require('@/assets/images/logo-transparent.png')}
+          source={require('@/assets/images/logo-trim.png')}
           style={styles.mascot}
           contentFit="contain"
         />
-        <AppText variant="headline" color={colors.accentDeep} align="center">
+        <AppText
+          accessibilityRole="header"
+          variant="headline"
+          color={colors.accentDeep}
+          align="center"
+          style={styles.message}>
           {terminalFailure ? 'scan stopped' : (data?.message ?? 'connecting…')}
         </AppText>
-        <View style={styles.track}>
+        <View style={styles.progress}>
           <View
-            style={[
-              styles.fill,
-              { width: `${Math.max(8, (data?.progress ?? 0.05) * 100)}%` },
-            ]}
-          />
+            style={styles.track}
+            accessibilityRole="progressbar"
+            accessibilityLabel="Scan progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}>
+            <ScanProgressFill
+              style={styles.fill}
+              offset={`${(progress - 1) * 100}%`}
+            />
+          </View>
+          <AppText
+            aria-hidden
+            variant="caption"
+            color={colors.muted}
+            style={styles.percent}>
+            {percent}%
+          </AppText>
         </View>
         {terminalFailure ? (
           <>
@@ -69,13 +91,20 @@ const styles = StyleSheet.create({
     gap: 24,
     paddingHorizontal: 28,
   },
-  mascot: { width: 120, height: 120 },
+  mascot: { width: 88, height: 120 },
+  message: { alignSelf: 'stretch' },
+  progress: { width: '100%', maxWidth: 200, gap: 6 },
+  percent: { textAlign: 'center', fontVariant: ['tabular-nums'] },
   track: {
-    width: 200,
     height: 6,
     borderRadius: radii.full,
     backgroundColor: colors.progressTrack,
     overflow: 'hidden',
   },
-  fill: { height: 6, borderRadius: radii.full, backgroundColor: colors.accent },
+  fill: {
+    width: '100%',
+    height: '100%',
+    borderRadius: radii.full,
+    backgroundColor: colors.accent,
+  },
 });

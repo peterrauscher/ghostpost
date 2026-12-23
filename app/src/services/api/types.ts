@@ -68,6 +68,15 @@ export const ARCHIVE_IMPORT_STATUSES = [
 
 export type ArchiveImportStatus = (typeof ARCHIVE_IMPORT_STATUSES)[number];
 
+export function isArchiveProcessing(status: ArchiveImportStatus) {
+  return (
+    status === 'uploaded' ||
+    status === 'queued' ||
+    status === 'parsing' ||
+    status === 'normalizing'
+  );
+}
+
 export interface ArchiveImport {
   id: string;
   platform: PlatformId;
@@ -120,6 +129,7 @@ export interface GhostpostApi {
   ): Promise<NativeExchangeResponse>;
   logout(): Promise<void>;
   getProfile(): Promise<UserProfile>;
+  updateName(firstName: string, lastName: string): Promise<UserProfile>;
   getOnboarding(): Promise<OnboardingState>;
   putOnboarding(
     state: OnboardingState,
@@ -127,7 +137,10 @@ export interface GhostpostApi {
   ): Promise<OnboardingState>;
   getPlatforms(): Promise<PlatformCatalog>;
   getEntitlement(): Promise<Entitlement>;
-  listArchiveImports(): Promise<ArchiveImportList>;
+  listArchiveImports(
+    cursor?: string,
+    signal?: AbortSignal,
+  ): Promise<ArchiveImportList>;
   reserveArchiveImport(
     input: { platform: PlatformId; contentLength: number; contentType: string },
     idempotencyKey: string,
@@ -143,7 +156,10 @@ export interface GhostpostApi {
   getCurrentScan(): Promise<ScanStatus>;
   getScan(id: string): Promise<ScanStatus>;
   getDashboard(scanId?: string): Promise<DashboardData>;
-  getReviewList(query?: ReviewListQuery): Promise<ReviewListData>;
+  getReviewList(
+    query?: ReviewListQuery,
+    signal?: AbortSignal,
+  ): Promise<ReviewListData>;
   getFlaggedPost(id: string): Promise<FlaggedPost>;
   applyReviewAction(
     id: string,

@@ -9,7 +9,13 @@
  */
 
 import { createApiClient } from './client-core';
-import { ApiError, ProblemError } from './problem';
+import {
+  ApiError,
+  errorMessage,
+  isUnexpectedFailure,
+  NetworkError,
+  ProblemError,
+} from './problem';
 
 const API_URL = 'https://api.test.ghostpost.local';
 
@@ -217,5 +223,67 @@ describe('api client transport', () => {
     ]);
 
     expect(refreshCalls).toBe(1);
+  });
+});
+
+describe('api client unreachable server', () => {
+  it('turns a rejected fetch into NetworkError and keeps the transport cause', async () => {
+    const refused = new TypeError(
+      'fetch failed: Could not connect to the server.',
+    );
+
+    const { apiRequest } = loadClient('ios', async () => {
+      throw refused;
+    });
+
+    const failure = apiRequest('/v1/me').catch((cause: unknown) => cause);
+
+    await expect(failure).resolves.toBeInstanceOf(NetworkError);
+    await expect(failure).resolves.toMatchObject({ cause: refused });
+  });
+
+  it('lets a caller abort through unchanged rather than reporting it offline', async () => {
+    const controller = new AbortController();
+    const aborted = new DOMException('Aborted', 'AbortError');
+
+    const { apiRequest } = loadClient('ios', async () => {
+      controller.abort();
+      throw aborted;
+    });
+
+    await expect(
+      apiRequest('/v1/me', { signal: controller.signal }),
+    ).rejects.toBe(aborted);
+  });
+
+  it('hides server failures behind the caller copy but keeps 4xx problem detail', async () => {
+    const fallback = 'Could not save your answers. Please try again.';
+
+    const { apiRequest, fetchMock } = loadClient();
+
+    fetchMock.mockResolvedValueOnce(
+      textResponse(502, '<html>upstream connect error</html>'),
+    );
+
+    const broken = await apiRequest('/v1/me').catch((cause: unknown) => cause);
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        409,
+        { status: 409, detail: 'Your answers changed on another device.' },
+        { 'Content-Type': 'application/problem+json' },
+      ),
+    );
+
+    const conflict = await apiRequest('/v1/me').catch(
+      (cause: unknown) => cause,
+    );
+
+    expect(isUnexpectedFailure(broken)).toBe(true);
+    expect(errorMessage(broken, fallback)).toBe(fallback);
+    expect(isUnexpectedFailure(conflict)).toBe(false);
+    expect(errorMessage(conflict, fallback)).toBe(
+      'Your answers changed on another device.',
+    );
   });
 });

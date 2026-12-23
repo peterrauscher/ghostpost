@@ -121,6 +121,8 @@ pub struct ListQuery {
     status: Option<String>,
     cursor: Option<Uuid>,
     limit: Option<i64>,
+    #[serde(rename = "scanRelevant")]
+    scan_relevant: Option<bool>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -232,7 +234,7 @@ fn reserve_body(id: Uuid, p: PresignedPut) -> ReserveResponse {
     }
 }
 
-const DTO_SELECT:&str="id,platform,status,item_count,error_code,parser_version,format_family,format_confidence,created_at,finished_at,duplicate_of_import_id";
+const DTO_SELECT: &str = "id,platform,status,item_count,error_code,parser_version,format_family,format_confidence,created_at,finished_at,duplicate_of_import_id";
 pub async fn get_one(
     State(state): State<AppState>,
     AuthSession(s): AuthSession,
@@ -257,7 +259,22 @@ pub async fn list(
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<ListResponse>> {
     let limit = q.limit.unwrap_or(50).clamp(1, 100);
-    let sql=format!("SELECT {DTO_SELECT} FROM archive_imports WHERE tenant_id=$1 AND user_id=$2 AND raw_storage_key IS NOT NULL AND ($3::text IS NULL OR platform=$3) AND ($4::text IS NULL OR status=$4) AND ($5::uuid IS NULL OR id>$5) ORDER BY created_at ASC,id ASC LIMIT $6");
+    // Keep the existing UUID cursor on the wire. Resolve its timestamp in the
+    // same account so the predicate follows the list's (created_at, id) order.
+    let sql = format!(
+        r#"SELECT {DTO_SELECT}
+           FROM archive_imports
+           WHERE tenant_id=$1 AND user_id=$2 AND raw_storage_key IS NOT NULL
+             AND ($3::text IS NULL OR platform=$3)
+             AND ($4::text IS NULL OR status=$4)
+             AND ($5::uuid IS NULL OR (created_at, id) > (
+               SELECT cursor_row.created_at, cursor_row.id
+               FROM archive_imports cursor_row
+               WHERE cursor_row.tenant_id=$1 AND cursor_row.user_id=$2 AND cursor_row.id=$5
+             ))
+             AND (NOT $7 OR status IN ('uploaded', 'queued', 'parsing', 'normalizing', 'ready', 'failed', 'rejected'))
+           ORDER BY created_at ASC, id ASC LIMIT $6"#
+    );
     let mut items: Vec<ArchiveDto> = sqlx::query_as(&sql)
         .bind(s.tenant_id)
         .bind(s.user_id)
@@ -265,6 +282,7 @@ pub async fn list(
         .bind(q.status)
         .bind(q.cursor)
         .bind(limit + 1)
+        .bind(q.scan_relevant.unwrap_or(false))
         .fetch_all(&state.pool)
         .await
         .map_err(db_problem)?;

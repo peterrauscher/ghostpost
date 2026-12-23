@@ -17,6 +17,7 @@ const resources: [
   ['first scan', (g, u) => identityKeys.scan(g, u, 'id-1')],
   ['second scan', (g, u) => identityKeys.scan(g, u, 'id-2')],
   ['entitlement', identityKeys.entitlement],
+  ['seen notifications', identityKeys.notificationsSeen],
   ['latest dashboard', identityKeys.dashboard],
   ['first scan dashboard', (g, u) => identityKeys.dashboard(g, u, 'id-1')],
   ['second scan dashboard', (g, u) => identityKeys.dashboard(g, u, 'id-2')],
