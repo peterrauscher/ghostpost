@@ -2,7 +2,7 @@
 
 How production is built, deployed, verified, backed up, restored, and moved.
 
-Production is split across three places:
+Production is split across four places:
 
 - **OVH VPS** (Debian, Docker Compose): the backend (`serve --role all`, API and
   worker), PostgreSQL, Caddy for TLS, and the backup job. SSH target:
@@ -12,6 +12,8 @@ Production is split across three places:
 - **Cloudflare**: the Expo web app at `app.getghostpost.com` and the landing site
   at `getghostpost.com` (Workers static assets), the landing D1 waitlist, DNS,
   and two R2 buckets.
+- **GitHub**: Actions builds the backend and backup images and publishes them to
+  the GitHub Container Registry (GHCR). See [Images and CI](#images-and-ci).
 - **External services**: WorkOS (sign-in) and the scan classifier (Jev).
 
 Every piece is a Docker image or an S3-compatible bucket. The only thing a
@@ -19,7 +21,7 @@ client sees change when the VPS moves is where `api.getghostpost.com` resolves.
 
 Initial provisioning was verified on 2026-11-13: Debian 13.4 amd64, 2 vCPU,
 3.8 GiB RAM, a 40 GiB root filesystem and 2 GiB swap. Re-measure with `nproc`,
-`free -h` and `df -h /var/lib/docker` before future builds.
+`free -h` and `df -h /var/lib/docker` before resizing or adding services.
 
 ## Topology
 
@@ -56,8 +58,9 @@ after a day.
 
 Compose project `ghostpost`, file `docker-compose.prod.yml`. It differs from the
 local `docker-compose.yml`: there is no MinIO (storage is R2), Postgres has no
-published port, and `restart: unless-stopped` applies everywhere except
-`migrate`. JSON logs go to the local Docker driver with rotation.
+published port, the backend and backup images are pulled from GHCR instead of
+built, and `restart: unless-stopped` applies everywhere except `migrate`. JSON
+logs go to the local Docker driver with rotation.
 
 | Service | Role | Exposure |
 |---|---|---|
@@ -77,9 +80,85 @@ Docker publishes ports through its own netfilter rules, which bypass simple
 keeps 5432 and 8080 closed. The control is the compose file: do not add
 `ports:` to any service except `caddy`.
 
+## Images and CI
+
+### Production images
+
+`.github/workflows/images.yml` builds both images for `linux/amd64`. The VPS
+only pulls them; no deploy path builds anything there.
+
+| Image | Source |
+|---|---|
+| `ghcr.io/peterrauscher/ghostpost-backend` | `backend/Dockerfile`, target `runtime` |
+| `ghcr.io/peterrauscher/ghostpost-backup` | `docker/backup/Dockerfile` |
+
+- **Tags.** The first 12 characters of the commit SHA, which is the release name
+  `deploy-vps.sh` uses and exports as `GHOSTPOST_RELEASE`, plus the full SHA.
+  There is no `latest`.
+- **When it publishes.** On every push to `master`, whatever files changed, and
+  on a manual run on `master`. GitHub runs it once per push, for the pushed head:
+  in a push of several commits, only the last one gets images. Pull requests that
+  touch the images and manual runs on other refs build without pushing.
+- **What can be deployed.** Only a commit with published images. Push it to
+  `master` and wait for the `images` run to pass, then deploy:
+  `gh run list --workflow images.yml --commit <full-sha>`. To retry a failed run,
+  use `gh run rerun <run-id>`.
+- **Provenance.** Each image carries its commit in the
+  `org.opencontainers.image.revision` label. The deploy refuses a pulled image
+  whose label is not the commit being released.
+- **Secrets.** None are passed to the build. Runtime configuration comes only
+  from `/opt/ghostpost/.env.production`.
+- **Build cache.** Image layers are cached in the Actions cache, written only by
+  `master`. The Dockerfile's Cargo cache mounts are not part of that, so any
+  backend source change recompiles the whole release binary.
+- **Retention.** Do not delete GHCR tags for releases you may roll back to.
+
+**Package visibility.** GHCR creates a package as private even when the
+repository is public. After the first `images` run on `master`, set both packages
+to public (GitHub profile → Packages → the package → Package settings → Change
+visibility). The VPS then pulls anonymously and holds no registry credential.
+Check from any machine that is not logged in to GHCR:
+
+```bash
+docker manifest inspect ghcr.io/peterrauscher/ghostpost-backend:<short-sha>
+docker manifest inspect ghcr.io/peterrauscher/ghostpost-backup:<short-sha>
+```
+
+**If the packages become private**, log the deploy user in once on the VPS with
+a classic personal access token that has only `read:packages`. Docker stores it
+in that user's `~/.docker/config.json`, and the deploy script needs no change:
+
+```bash
+read -rs GHCR_TOKEN   # paste the token; it stays out of shell history
+printf '%s' "$GHCR_TOKEN" | ssh "$GHOSTPOST_HOST" 'docker login ghcr.io -u peterrauscher --password-stdin'
+unset GHCR_TOKEN
+```
+
+### CI runners
+
+Every workflow runs on GitHub-hosted `ubuntu-latest` runners. Standard runner
+minutes are free for this public repository. Moving CI to Luxor Agent Cloud is
+deferred and tracked as CRO-46 (it requires the repository to live under a
+GitHub organization).
+
+| Workflow | Runs on |
+|---|---|
+| `images` | push to `master`, ready PRs, manual |
+| `backend` | push to `master`, ready PRs, merge queue, manual |
+| `app` | push to `master`, ready PRs, merge queue, manual |
+| `landing` | push to `master`, PRs, manual |
+| `app-auth-e2e` | daily, web app release, manual |
+| `Heimdall` | ready same-repository PRs |
+
+All except the `images` push, the end-to-end suite and Heimdall are limited to
+the paths they check. Push triggers cover `master` only. A push to a branch with
+a ready PR already runs CI through the PR, so a trigger on all branches would run
+every job twice; pushes to drafts and to branches without a PR run nothing.
+
 ## One-time setup
 
-Order for a new environment: SSH key, bootstrap, R2, DNS, WorkOS, secrets, then
+Order for a new environment: SSH key, bootstrap, R2, DNS, WorkOS, secrets,
+[published images](#production-images), then
 [`--prepare`](#bash-scriptsdeploy-vpssh---prepare-sha).
 
 ### SSH key access (verified, private)
@@ -239,20 +318,21 @@ All scripts run from a laptop checkout. Inputs:
 | Remote root | `/opt/ghostpost` |
 
 Scripts deploy a selected immutable Git SHA (`git archive`), never the working
-tree. Release directories live in `/opt/ghostpost/releases/<short-sha>`. The
+tree, and pull the [images](#production-images) published for that SHA. Release
+directories live in `/opt/ghostpost/releases/<short-sha>`. The
 release commit must contain the tested feature and all its callers, while
 leaving unrelated unfinished work out.
 
 | Command | Does | Never does |
 |---|---|---|
-| `bash scripts/deploy-vps.sh --prepare <sha>` | Ships the release and allowlisted secrets, builds the backend and backup images, starts PostgreSQL until healthy | Application migrations, API, workers, Caddy, backups, DNS, any claim of being live |
+| `bash scripts/deploy-vps.sh --prepare <sha>` | Ships the release and allowlisted secrets, pulls the backend and backup images, starts PostgreSQL until healthy | Application migrations, API, workers, Caddy, backups, DNS, any claim of being live |
 | `bash scripts/restore-production.sh --release <sha> --backup <age dump> --restore-point <RFC3339> [--identity <age key>]` | Decrypts locally, streams into the fresh database, runs the release's migrations, seeds the restore guard, runs `deletion replay`, then atomically writes `/opt/ghostpost/.database-restored` | Copies the key or plaintext to the server, restores into a non-empty database or while the API, worker or Caddy runs, has reset/drop/force flags |
-| `bash scripts/deploy-vps.sh <sha>` | Builds, takes the deploy lock, migrates, starts `api` (waits for internal readiness), then `caddy` and `backup`; smokes the public API; only after the smoke passes, updates `/opt/ghostpost/current` and `deploys.jsonl` | Runs on a fresh target before `.database-restored` exists; silently skips public verification; marks a release current before the smoke passes; rolls back automatically |
-| `bash scripts/deploy-vps.sh --rollback <sha>` | Restarts a retained release that was deployed successfully before, if the database has every migration it contains; same public smoke before marking it current | Runs migrations, downgrades the database, overwrites secrets or data, switches back to a stale host, or proves an older binary works on the newer schema |
+| `bash scripts/deploy-vps.sh <sha>` | Takes the deploy lock, pulls the images, migrates, starts `api` (waits for internal readiness), then `caddy` and `backup`; smokes the public API; only after the smoke passes, updates `/opt/ghostpost/current` and `deploys.jsonl` | Runs on a fresh target before `.database-restored` exists; silently skips public verification; marks a release current before the smoke passes; rolls back automatically |
+| `bash scripts/deploy-vps.sh --rollback <sha>` | Restarts a retained release that was deployed successfully before, pulling its images if they are no longer local, if the database has every migration it contains; same public smoke before marking it current | Runs migrations, downgrades the database, overwrites secrets or data, switches back to a stale host, or proves an older binary works on the newer schema |
 
 ### `bash scripts/deploy-vps.sh --prepare <sha>`
 
-Stages a host without going live. It ships the release and secrets, builds the
+Stages a host without going live. It ships the release and secrets, pulls the
 backend and backup images, and starts PostgreSQL until healthy. That is all.
 
 It does **not** run application migrations, start the API or worker, start
@@ -310,11 +390,15 @@ state file.
 ### `bash scripts/deploy-vps.sh <sha>`
 
 Normal deployment. On a fresh target it **refuses** unless
-`/opt/ghostpost/.database-restored` exists. Otherwise it builds, then:
+`/opt/ghostpost/.database-restored` exists. It also refuses a commit older than
+the GHCR images. Otherwise it ships the release, then:
 
-1. takes `/opt/ghostpost/.deploy.lock`,
+1. takes `/opt/ghostpost/.deploy.lock` and pulls the release's backend and
+   backup images from GHCR. If either is missing or was built from another
+   commit, it stops here: the installed env file and all running services are
+   untouched,
 2. starts PostgreSQL, stops the API/worker, and runs `migrate` with
-   `--interactive=false`; builds finish before this short maintenance window.
+   `--interactive=false`; pulls finish before this short maintenance window.
    A migration failure leaves the old writer stopped rather than letting it
    write against a partially changed schema,
 3. starts `api`, waits for its internal `/health/ready`, then starts `caddy`
@@ -343,9 +427,18 @@ around the refusal.
 ### `bash scripts/deploy-vps.sh --rollback <sha>`
 
 Restarts a release that is already on the host and was previously deployed
-successfully (listed in `deploys.jsonl` as a deploy or rollback), with its
-images still present. It runs no migrations, never downgrades the database,
-never overwrites secrets or data, and never switches back to a stale host.
+successfully (listed in `deploys.jsonl` as a deploy or rollback). It uses the
+release's local images and pulls any that are missing from GHCR, before touching
+a running service. It runs no migrations, never downgrades the database, never
+overwrites secrets or data, and never switches back to a stale host.
+
+Releases deployed before images moved to GHCR (`4232ecd44083`, `16f99f8b5463`
+and `5778e5be69f8`) were built on the VPS and exist only there, as
+`ghostpost-backend:<short-sha>` and `ghostpost-backup:<short-sha>`. They can be
+rolled back to only while those local images remain, so do not prune them until
+newer releases have replaced them. Their commits are not on `master`; if the
+script reports `unknown commit`, run `git fetch origin <full-sha>` first (the
+full SHAs are in `/opt/ghostpost/deploys.jsonl`).
 
 It refuses if the target release contains migrations that the database has not
 applied. Beyond that, the script does **not** prove an older binary works on
@@ -578,6 +671,7 @@ the first write, and only if the old database was untouched.
 | Failure | Action |
 |---|---|
 | Migration fails | The API isn't restarted. Fix forward with a new migration. |
+| `cannot pull ghcr.io/…` during a deploy | Nothing running was changed. Check the `images` run for that commit and the package visibility ([Production images](#production-images)), then re-run the deploy. |
 | API unhealthy after deploy | `scripts/deploy-vps.sh --rollback <previous-sha>`, only for a retained release that was deployed successfully and whose migrations are all applied (see [Release notes](#release-notes) for releases that cannot be rolled back to). Otherwise fix forward. |
 | VPS down | The API is unavailable (clients see errors) until it returns; the durable queue resumes on boot. Do not fail over to the stale old database. |
 | Leaked secret | Rotate it in the production env file, redeploy, then confirm `api` restarts. Rotating an encryption/session/fingerprint/HMAC key is a data decision; follow its own key-versioning rules rather than replacing it. |
@@ -608,12 +702,11 @@ the first write, and only if the old database was untouched.
 - **PostgreSQL.** The container sets `shm_size: 256mb`. Size disk for the data
   directory, WAL and one extra copy of a dump during restore. Do not guess
   memory settings; measure after real imports.
-- **Native Rust build.** The backend image compiles on the VPS (`dc build`),
-  which needs CPU time, RAM for the linker and disk for build cache and image
-  layers. The initial `--prepare` completed in 337 seconds, including the native
-  build and PostgreSQL startup; peak RAM was not measured. Measure resources for
-  later builds. If one is killed or the disk fills, resize the VPS or prune
-  build cache; do not change the release to hide it.
+- **Images.** The VPS compiles nothing and accumulates no build cache. It needs
+  disk for the images of the retained releases (about 176 MB per backend and
+  635 MB per backup image, with most backup layers shared with PostgreSQL and
+  between releases). `deploy-vps.sh` removes a release's images together with its
+  directory.
 
 ## Launch blockers outside infrastructure
 

@@ -1,0 +1,83 @@
+name: images
+
+# Builds the production backend and backup images. scripts/deploy-vps.sh pulls
+# them by release tag; nothing is ever built on the VPS. Every push to master
+# publishes, with no path filter, because the tag is the commit being deployed.
+# Pull requests and manual runs on other refs only prove the images build.
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'backend/**'
+      - 'docker/backup/**'
+      - '.github/workflows/images.yml'
+  # On master this republishes the current head, e.g. after a failed run.
+  workflow_dispatch:
+
+# Master groups by commit so a later push never cancels or replaces the run that
+# publishes an earlier release.
+concurrency:
+  group: images-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # A pull request's ref is refs/pull/<n>/merge, so PR code is never pushed.
+      PUBLISH: ${{ github.ref == 'refs/heads/master' }}
+      REGISTRY: ghcr.io/peterrauscher
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Must match `short` in scripts/deploy-vps.sh.
+      - name: Compute the release tag
+        id: release
+        run: echo "short=${GITHUB_SHA:0:12}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        if: env.PUBLISH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # The deploy script checks the revision label against the commit it ships.
+      # Only master writes the layer cache; other refs read it.
+      - name: Backup image
+        uses: docker/build-push-action@v7
+        with:
+          context: docker/backup
+          platforms: linux/amd64
+          push: ${{ env.PUBLISH }}
+          tags: |
+            ${{ env.REGISTRY }}/ghostpost-backup:${{ steps.release.outputs.short }}
+            ${{ env.REGISTRY }}/ghostpost-backup:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=ghostpost-backup
+          cache-to: ${{ env.PUBLISH == 'true' && 'type=gha,mode=max,scope=ghostpost-backup,ignore-error=true' || '' }}
+      - name: Backend image
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          target: runtime
+          platforms: linux/amd64
+          push: ${{ env.PUBLISH }}
+          tags: |
+            ${{ env.REGISTRY }}/ghostpost-backend:${{ steps.release.outputs.short }}
+            ${{ env.REGISTRY }}/ghostpost-backend:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=ghostpost-backend
+          cache-to: ${{ env.PUBLISH == 'true' && 'type=gha,mode=max,scope=ghostpost-backend,ignore-error=true' || '' }}

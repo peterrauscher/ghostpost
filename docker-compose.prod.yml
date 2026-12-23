@@ -1,6 +1,8 @@
 # Production stack on the ghostpost VPS (see docs/operations.md).
 # Deployed by scripts/deploy-vps.sh into /opt/ghostpost/releases/<sha> with
 # secrets in /opt/ghostpost/.env.production (keys: .env.production.example).
+# The backend and backup images are built by .github/workflows/images.yml and
+# pulled from GHCR by release tag. Do not add `build:` here.
 # Only Caddy publishes host ports (TCP 80/443, TLS for api.getghostpost.com);
 # Postgres and the API are reachable only on the internal compose network.
 name: ghostpost
@@ -8,11 +10,6 @@ name: ghostpost
 x-logging: &logging
   driver: json-file
   options: { max-size: "20m", max-file: "5" }
-
-x-backend-build: &backend-build
-  context: ./backend
-  dockerfile: Dockerfile
-  target: runtime
 
 services:
   postgres:
@@ -38,8 +35,7 @@ services:
     logging: *logging
 
   migrate:
-    build: *backend-build
-    image: ghostpost-backend:${GHOSTPOST_RELEASE:-local}
+    image: ghcr.io/peterrauscher/ghostpost-backend:${GHOSTPOST_RELEASE:?}
     command: ["migrate"]
     environment:
       DATABASE_URL: postgres://ghostpost_migrator:${POSTGRES_MIGRATOR_PASSWORD:?}@postgres:5432/ghostpost
@@ -54,7 +50,7 @@ services:
     logging: *logging
 
   api:
-    image: ghostpost-backend:${GHOSTPOST_RELEASE:-local}
+    image: ghcr.io/peterrauscher/ghostpost-backend:${GHOSTPOST_RELEASE:?}
     command: ["serve", "--role", "all"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -118,8 +114,7 @@ services:
     logging: *logging
 
   backup:
-    build: ./docker/backup
-    image: ghostpost-backup:${GHOSTPOST_RELEASE:-local}
+    image: ghcr.io/peterrauscher/ghostpost-backup:${GHOSTPOST_RELEASE:?}
     command: ["loop"]
     environment:
       PGHOST: postgres

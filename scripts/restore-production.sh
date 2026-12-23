@@ -250,7 +250,7 @@ check_release() {
   [ -d "$REL" ] && [ -f "$REL/docker-compose.prod.yml" ] || die "release $short is not staged in $REL; run deploy-vps.sh --prepare $short first"
   [ -f "$APP/.env.production" ] || die "$APP/.env.production is missing; run --prepare"
   grep -Fxq "GHOSTPOST_RELEASE=$short" "$APP/.env.production" || die "$APP/.env.production is not for release $short; re-run --prepare"
-  local out key want line got bad=""
+  local out key want line got image bad=""
   if ! out="$(cd "$REL" && printf '%s\n' "$tree_hashes" | sha256sum -c --quiet - 2>&1)"; then
     die "staged release differs from the selected commit: $(printf '%s' "$out" | head -5 | tr '\n' ';')"
   fi
@@ -264,7 +264,8 @@ check_release() {
 $env_hashes
 EOF
   [ -z "$bad" ] || die "remote .env.production differs from the local env file for:$bad; re-run --prepare"
-  docker image inspect "ghostpost-backend:$short" >/dev/null 2>&1 || die "image ghostpost-backend:$short is missing; run --prepare"
+  image="$(dc config --images migrate | grep -F "ghostpost-backend:$short")" || die "release $short does not name a ghostpost-backend:$short image"
+  docker image inspect "$image" >/dev/null 2>&1 || die "image $image is missing; run --prepare"
 }
 
 check_runtime_stopped() {

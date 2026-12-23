@@ -1,10 +1,16 @@
 name: backend
 
-# Cheap by design: runs on PRs that touch backend files and are marked ready
-# for review (draft pushes stay silent), plus the merge queue when enabled.
-# The pre-commit hook (scripts/check.sh) runs the fast subset locally; this
-# adds clippy and the full test suite.
+# Cheap by design: runs on pushes to master and on PRs marked ready for review
+# (draft pushes stay silent) that touch backend files, plus the merge queue when
+# enabled. The pre-commit hook (scripts/check.sh) runs the fast subset locally;
+# this adds clippy and the full test suite.
 on:
+  push:
+    branches: [master]
+    paths:
+      - 'backend/**'
+      - 'scripts/check.sh'
+      - '.github/workflows/backend.yml'
   pull_request:
     branches: [master]
     paths:
@@ -16,7 +22,7 @@ on:
 
 concurrency:
   group: backend-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   SQLX_OFFLINE: 'true'

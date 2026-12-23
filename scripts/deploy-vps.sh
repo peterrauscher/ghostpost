@@ -2,7 +2,7 @@
 # Deploy an immutable Git SHA of the Ghostpost backend/worker + PostgreSQL to the
 # OVH VPS. Frontends (Cloudflare Pages/Workers), DNS, D1 and R2 are never touched.
 #
-#   scripts/deploy-vps.sh --prepare <sha>   ship release + secrets, build images,
+#   scripts/deploy-vps.sh --prepare <sha>   ship release + secrets, pull images,
 #                                           start healthy Postgres ONLY. No
 #                                           migrations, API, workers, Caddy or
 #                                           backups; `current` is left untouched;
@@ -34,6 +34,12 @@
 #   GHOSTPOST_DEPLOY_RECORD  set to 0 to skip recording the release in the
 #                       repository's GitHub Deployments section (the `api`
 #                       environment, as the operator's gh login).
+#
+# The backend and backup images are never built here: .github/workflows/images.yml
+# publishes them to GHCR for every push to master, tagged with the same 12-char
+# SHA, and this script pulls them before it touches the env file or a running
+# service. A release whose images are not published cannot be deployed. Rollback
+# uses the retained local images and pulls only what is missing.
 #
 # Only `git archive <sha>` is shipped (never the working tree; there is no
 # --worktree mode). Secrets are the allowlisted keys of .env.production.example
@@ -79,6 +85,11 @@ git -C "$ROOT" cat-file -e "$sha:docker/Caddyfile" 2>/dev/null || die "$short ha
 compose_src="$(git -C "$ROOT" show "$sha:docker-compose.prod.yml")"
 grep -qE '^  caddy:' <<<"$compose_src" || die "$short docker-compose.prod.yml has no caddy service"
 ! grep -qE '^  cloudflared:' <<<"$compose_src" || die "$short still defines cloudflared; refusing to ship the tunnel"
+if [[ "$mode" != rollback ]]; then
+  for image in ghostpost-backend ghostpost-backup; do
+    grep -qF "image: ghcr.io/peterrauscher/$image:" <<<"$compose_src" || die "$short predates registry images ($image is not pulled from GHCR); it can only be a --rollback target"
+  done
+fi
 
 env_tmp=""
 run=""
@@ -213,9 +224,27 @@ validate_marker() {
   command -v jq >/dev/null || die "jq missing on this host (rerun host bootstrap); cannot validate $marker"
   jq -es -e "$marker_filter" "$marker" >/dev/null 2>&1 || die "$marker is not a valid restore marker (expected {release,restorePoint,restoredAt} as written by scripts/restore-production.sh)"
 }
-dc() { docker compose -f docker-compose.prod.yml --env-file "$APP/.env.production" "$@"; }
+# Until install_env runs, a deploy or prepare reads the shipped env, so a release
+# that cannot be pulled leaves the installed one untouched.
+env_file="$APP/.env.production"
+[[ "$run" == - ]] || env_file="$APP/incoming/$run/env"
+[[ -f "$env_file" ]] || die "missing $env_file"
+dc() { docker compose -f docker-compose.prod.yml --env-file "$env_file" "$@"; }
 cd "$rel"
 export GHOSTPOST_RELEASE="$short"
+dc config -q || die "docker compose config invalid for $short"
+# The image refs come from the release itself: GHCR names, or the unqualified
+# names of images built on this host before the registry existed.
+backend_image="$(dc config --images migrate api | grep -E "(^|/)ghostpost-backend:$short\$" | sort -u)" || die "release $short names no ghostpost-backend:$short image"
+backup_image="$(dc config --images backup | grep -E "(^|/)ghostpost-backup:$short\$" | sort -u)" || die "release $short names no ghostpost-backup:$short image"
+
+pull_image() {
+  local ref="$1" revision
+  [[ "$ref" == ghcr.io/* ]] || die "$ref is no longer on this host and was never published to a registry; rollback unavailable"
+  docker pull --quiet "$ref" || die "cannot pull $ref. Check that the images workflow succeeded for $sha on master and that the package is public (or this host is logged in to ghcr.io). No running service was changed"
+  revision="$(docker image inspect -f "{{index .Config.Labels \"org.opencontainers.image.revision\"}}" "$ref")"
+  [[ "$revision" == "$sha" ]] || die "$ref was built from ${revision:-an unknown commit}, not $sha"
+}
 
 keep_releases() {
   # Keep the 5 newest releases, the current one and this one.
@@ -225,7 +254,10 @@ keep_releases() {
     old="${old%/}"
     [[ "$old" != "$cur" && "$old" != "$rel" ]] || continue
     rm -rf "$old"
-    docker image rm "ghostpost-backend:$(basename "$old")" "ghostpost-backup:$(basename "$old")" >/dev/null 2>&1 || true
+    old="$(basename "$old")"
+    # Unqualified names: releases built on this host before GHCR.
+    docker image rm "ghcr.io/peterrauscher/ghostpost-backend:$old" "ghcr.io/peterrauscher/ghostpost-backup:$old" \
+      "ghostpost-backend:$old" "ghostpost-backup:$old" >/dev/null 2>&1 || true
   done
   find "$APP/incoming" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
 }
@@ -234,17 +266,16 @@ log_deploy() {
     "$short" "$1" "$sha" "$2" "$(date -u +%FT%TZ)" >>"$APP/deploys.jsonl"
 }
 install_env() {
-  [[ -f "$APP/incoming/$run/env" ]] || die "no shipped env for $short"
-  install -m 600 "$APP/incoming/$run/env" "$APP/.env.production.new"
+  install -m 600 "$env_file" "$APP/.env.production.new"
   mv -f "$APP/.env.production.new" "$APP/.env.production"
+  env_file="$APP/.env.production"
 }
-[[ -f "$APP/.env.production" || "$phase$mode" == applyprepare || "$phase$mode" == applydeploy ]] || die "missing $APP/.env.production"
 
 if [[ "$phase" == finalize ]]; then
   validate_marker
   cid="$(dc ps -q api)"
   [[ -n "$cid" ]] || die "api is not running; not switching current"
-  [[ "$(docker inspect -f "{{.Config.Image}}" "$cid")" == "ghostpost-backend:$short" ]] || die "api is not running release $short; not switching current"
+  [[ "$(docker inspect -f "{{.Config.Image}}" "$cid")" == "$backend_image" ]] || die "api is not running release $short; not switching current"
   dc exec -T api curl -fsS http://127.0.0.1:8080/health/ready >/dev/null || die "api not ready; not switching current"
   ln -sfn "$rel" "$APP/current.new" && mv -T "$APP/current.new" "$APP/current"
   log_deploy "$mode" "$url"
@@ -262,20 +293,21 @@ else
   validate_marker
 fi
 
-if [[ "$mode" != rollback ]]; then install_env; fi
-
-dc config -q || die "docker compose config invalid for $short"
 svcs="$(dc config --services)"
 grep -qx caddy <<<"$svcs" || die "release $short has no caddy service"
 ! grep -qx cloudflared <<<"$svcs" || die "release $short still defines cloudflared"
 
 if [[ "$mode" == rollback ]]; then
   grep -Eq "\"release\":\"$short\",\"mode\":\"(deploy|rollback)\"" "$APP/deploys.jsonl" 2>/dev/null || die "$short was never successfully deployed on this host; rollback only targets known releases"
-  docker image inspect "ghostpost-backend:$short" "ghostpost-backup:$short" >/dev/null 2>&1 || die "images for $short are no longer on this host; rollback unavailable"
+  for image in "$backend_image" "$backup_image"; do
+    docker image inspect "$image" >/dev/null 2>&1 || pull_image "$image"
+  done
 else
-  echo "==> build ($short)"
-  dc build --pull migrate backup
+  echo "==> pull ($short)"
+  pull_image "$backend_image"
+  pull_image "$backup_image"
   if [[ "$mode" == deploy ]]; then dc pull --quiet caddy; fi
+  install_env
 fi
 
 echo "==> postgres"
@@ -302,9 +334,9 @@ else
 fi
 
 echo "==> api, caddy, backup"
-dc up -d --wait --no-deps --remove-orphans api
+dc up -d --wait --no-deps --no-build --remove-orphans api
 dc exec -T api curl -fsS http://127.0.0.1:8080/health/ready >/dev/null || die "api not ready"
-dc up -d --wait --no-deps caddy backup
+dc up -d --wait --no-deps --no-build caddy backup
 dc ps --format "{{.Service}} {{.Status}}"
 '
 

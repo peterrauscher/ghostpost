@@ -518,7 +518,8 @@ moving hosts). In brief:
 - **Deploy** (`scripts/deploy-vps.sh <sha>`, run from your laptop):
   1. `git archive` the commit and copy it over SSH.
   2. Copy the env file.
-  3. Build the images on the VPS.
+  3. Pull the commit's backend and backup images from GHCR. The deploy stops
+     here, before touching anything running, if they are not published.
   4. Stop the API and run migrations.
   5. Start the API and wait for readiness.
   6. Run the health smoke against the public URL, confirming that the
@@ -542,8 +543,12 @@ moving hosts). In brief:
   mode 600), `/opt/ghostpost/.env.production` (VPS), GitHub secrets
   (`CLOUDFLARE_API_TOKEN`, `WORKOS_E2E_API_KEY`), and the WorkOS and
   Cloudflare dashboards.
-- **CI:** landing build and deploy, plus app E2E against production. No CI job
-  builds or tests the backend.
+- **CI** (`.github/workflows/`): backend, app and landing checks run on ready PRs
+  and on pushes to `master`. Each push to `master` also publishes the production
+  images to GHCR (`images.yml`), and landing changes deploy. The app E2E suite
+  runs against production. Jobs use GitHub-hosted `ubuntu-latest` runners
+  (switching to Luxor Agent Cloud is tracked as CRO-46); see "Images and CI" in
+  the runbook.
 
 ---
 

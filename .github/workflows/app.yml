@@ -1,9 +1,15 @@
 name: app
 
-# Cheap by design: runs on PRs that touch app files and are marked ready for
-# review (draft pushes stay silent), plus the merge queue when enabled.
-# Mirrors the pre-commit hook's fast checks and adds the jest suite.
+# Cheap by design: runs on pushes to master and on PRs marked ready for review
+# (draft pushes stay silent) that touch app files, plus the merge queue when
+# enabled. Mirrors the pre-commit hook's fast checks and adds the jest suite.
 on:
+  push:
+    branches: [master]
+    paths:
+      - 'app/**'
+      - 'scripts/check.sh'
+      - '.github/workflows/app.yml'
   pull_request:
     branches: [master]
     paths:
@@ -15,7 +21,7 @@ on:
 
 concurrency:
   group: app-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
