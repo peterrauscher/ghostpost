@@ -5,6 +5,7 @@ use crate::config::Config;
 use crate::error::{AppError, AppResult};
 use crate::jobs::{archive_import, cancel, purge_retention, queue, sweeper};
 use crate::repository::work_items::WorkItem;
+use crate::telemetry::{capture_error, ErrorCategory};
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
@@ -105,7 +106,10 @@ pub async fn run(
                                 let mut guard = heartbeat_owned.lock().await;
                                 guard.retain(|(t, i)| !(*t == tenant_id && *i == id));
                             }
-                            Err(err) => warn!(error = %err, "heartbeat error"),
+                            Err(err) => {
+                                warn!(error = %err, "heartbeat error");
+                                capture_error(ErrorCategory::WorkerHeartbeatError);
+                            }
                         }
                     }
                 }
@@ -125,15 +129,19 @@ pub async fn run(
                 _ = tokio::time::sleep(sweeper_every) => {
                     if let Err(err) = sweeper::sweep_once(&sweeper_pool).await {
                         warn!(error = %err, "sweeper error");
+                        capture_error(ErrorCategory::WorkerSweeperError);
                     }
                     if let Err(err) = cancel::recover_once(&sweeper_pool).await {
                         warn!(error = %err, "cancel recovery error");
+                        capture_error(ErrorCategory::WorkerCancelRecoveryError);
                     }
                     if let Err(err) = archive_import::sweep_due(&sweeper_pool, sweeper_blob.clone()).await {
                         warn!(error = %err, "archive raw sweeper error");
+                        capture_error(ErrorCategory::WorkerArchiveSweeperError);
                     }
                     if let Err(err) = purge_retention::sweep_once(&sweeper_pool).await {
                         warn!(error = %err, "retention sweeper error");
+                        capture_error(ErrorCategory::WorkerRetentionSweeperError);
                     }
                 }
             }
@@ -159,6 +167,7 @@ pub async fn run(
                         error = %err,
                         "work item processing error; continuing claim loop"
                     );
+                    capture_error(ErrorCategory::WorkerProcessError);
                 }
                 // Every item exit removes owned lease state (success or error).
                 {
@@ -174,6 +183,7 @@ pub async fn run(
             }
             Err(err) => {
                 warn!(error = %err, "claim error");
+                capture_error(ErrorCategory::WorkerClaimError);
                 tokio::select! {
                     _ = token.cancelled() => break,
                     _ = tokio::time::sleep(Duration::from_secs(1)) => {}
@@ -271,6 +281,7 @@ WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'running'
                 if rejected {
                     queue::commit_success(pool, item.tenant_id, item.id, lease_owner).await?;
                 } else {
+                    capture_error(ErrorCategory::WorkerImportFailed);
                     let status = queue::commit_failure(
                         pool,
                         item.tenant_id,
@@ -294,6 +305,7 @@ WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'running'
             Ok(p) => p,
             Err(err) => {
                 let msg = err.to_string();
+                capture_error(ErrorCategory::WorkerScanFailed);
                 let status = queue::commit_failure(
                     pool,
                     item.tenant_id,
@@ -319,6 +331,7 @@ WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'running'
             }
             Err(err) => {
                 let message = err.to_string();
+                capture_error(ErrorCategory::WorkerScanFailed);
                 let status = queue::commit_failure(
                     pool,
                     item.tenant_id,
@@ -348,6 +361,7 @@ WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'running'
             }
             Err(err) => {
                 let message = err.to_string();
+                capture_error(ErrorCategory::WorkerPurgeContentFailed);
                 queue::commit_failure(
                     pool,
                     item.tenant_id,
@@ -373,6 +387,7 @@ WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'running'
             }
             Err(err) => {
                 let message = err.to_string();
+                capture_error(ErrorCategory::WorkerPurgeRetentionFailed);
                 queue::commit_failure(
                     pool,
                     item.tenant_id,
@@ -413,6 +428,7 @@ WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'running'
             }
             Err(err) => {
                 let msg = err.to_string();
+                capture_error(ErrorCategory::WorkerAccountPurgeFailed);
                 let status = queue::commit_failure(
                     pool,
                     item.tenant_id,
@@ -449,6 +465,7 @@ WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'running'
             }
         }
         Err(err) => {
+            capture_error(ErrorCategory::WorkerItemFailed);
             let status = queue::commit_failure(
                 pool,
                 item.tenant_id,

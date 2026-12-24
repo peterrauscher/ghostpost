@@ -12,6 +12,8 @@ export default defineConfig({
     schema: {
       // Canonical origin of this landing page, used for canonical + Open Graph URLs.
       PUBLIC_SITE_URL: envField.string({ context: 'client', access: 'public', url: true }),
+      // Opt-in browser error reporting; absent disables Sentry entirely.
+      PUBLIC_SENTRY_DSN: envField.string({ context: 'client', access: 'public', optional: true }),
     },
   },
   vite: {

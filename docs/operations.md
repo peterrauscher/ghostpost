@@ -89,7 +89,7 @@ only pulls them; no deploy path builds anything there.
 
 | Image | Source |
 |---|---|
-| `ghcr.io/peterrauscher/ghostpost-backend` | `backend/Dockerfile`, target `runtime` |
+| `ghcr.io/peterrauscher/ghostpost-backend` | `backend/Dockerfile`, target `runtime-ci` |
 | `ghcr.io/peterrauscher/ghostpost-backup` | `docker/backup/Dockerfile` |
 
 - **Tags.** The first 12 characters of the commit SHA, which is the release name
@@ -108,9 +108,13 @@ only pulls them; no deploy path builds anything there.
   whose label is not the commit being released.
 - **Secrets.** None are passed to the build. Runtime configuration comes only
   from `/opt/ghostpost/.env.production`.
-- **Build cache.** Image layers are cached in the Actions cache, written only by
-  `master`. The Dockerfile's Cargo cache mounts are not part of that, so any
-  backend source change recompiles the whole release binary.
+- **Build cache.** Local Docker and Compose builds use `runtime` by default.
+  They reuse Cargo's registry and compiled crates on the same builder, even
+  across dependency updates. Actions uses `runtime-ci` because cache mounts
+  don't travel between runners. Only `master` writes the layer cache. Source
+  and migration changes reuse the dependency layer when the builder base,
+  toolchain, manifests and lockfile are unchanged. When adding a workspace
+  crate, include its manifest and package name in the `dependencies` stage.
 - **Retention.** Do not delete GHCR tags for releases you may roll back to.
 
 **Package visibility.** GHCR creates a package as private even when the
@@ -286,7 +290,7 @@ needs:
 The source of truth is `~/.config/ghostpost/production.env` on your laptop
 (mode 600). The deploy scripts ship only the keys listed in
 `.env.production.example` to `/opt/ghostpost/.env.production` (mode 600,
-gitignored); all must be non-empty. `scripts/generate-production-secrets.sh`
+gitignored). Only `SENTRY_DSN` is optional. `scripts/generate-production-secrets.sh`
 fills the generated ones. Keep an `age`-encrypted copy in your password manager.
 
 - Database: `POSTGRES_SUPERUSER_PASSWORD`, `POSTGRES_MIGRATOR_PASSWORD`,
@@ -305,6 +309,30 @@ fills the generated ones. Keep an `age`-encrypted copy in your password manager.
 - `CLOUDFLARE_TUNNEL_TOKEN` is no longer an allowed key.
 - The backup private key `~/.config/ghostpost/backup-age.key` stays on your
   laptop and is never shipped.
+
+## Sentry error reporting
+
+Use separate Sentry projects. A public DSN routes events to one project. Omit
+it and rebuild or redeploy that surface to turn reporting off.
+
+| Project | Where to set its DSN |
+|---|---|
+| `ghostpost-backend` (Rust) | `SENTRY_DSN` in the private production env file above, for the API and background worker |
+| `ghostpost-app` (React Native) | Export `EXPO_PUBLIC_SENTRY_DSN` in the app build environment |
+| `ghostpost-landing` (browser and Cloudflare Worker) | GitHub Actions variable `LANDING_SENTRY_DSN` in the `landing` environment |
+
+Enable **Prevent Storing of IP Addresses** in Sentry. Keep replay, request
+capture and user identification off. For external uptime, monitor
+`https://api.getghostpost.com/health/ready` for a 200 response. It checks
+Postgres, not worker progress. The backup already pings Healthchecks.io.
+
+`npm run deploy:web` tags errors with the first 12 characters of the commit,
+as does the API. To upload app source maps, export `SENTRY_ORG` (organization
+slug) and `SENTRY_AUTH_TOKEN` (organization build token) alongside the app DSN
+in the build shell. For native builds, set these before Expo prebuild. Never
+put the token in a public variable, the VPS env file or source control.
+Expo reports JavaScript exceptions on web, Android and iOS. Native OS crash
+reports bypass the JavaScript filter and are disabled.
 
 ## Scripts and interfaces
 

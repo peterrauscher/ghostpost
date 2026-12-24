@@ -116,14 +116,15 @@ if [[ "$mode" != rollback ]]; then
   [[ -f "$ENV_SRC" ]] || die "missing $ENV_SRC (run scripts/generate-production-secrets.sh)"
   [[ "$(stat -f %Lp "$ENV_SRC" 2>/dev/null || stat -c %a "$ENV_SRC")" == 600 ]] || die "$ENV_SRC must be mode 600"
 
-  # Allowlist: only keys named in .env.production.example at <sha>, all non-empty.
+  # Allowlist: only keys named in .env.production.example at <sha>.
   env_tmp="$(mktemp)"
   chmod 600 "$env_tmp"
   missing=()
   while IFS= read -r key; do
     [[ "$key" != CLOUDFLARE_TUNNEL_TOKEN ]] || die "$short still allowlists CLOUDFLARE_TUNNEL_TOKEN; refusing to ship it"
     line="$(grep -E "^${key}=" "$ENV_SRC" | tail -1 || true)"
-    [[ -n "${line#*=}" ]] || { missing+=("$key"); continue; }
+    [[ "$key" == SENTRY_DSN || -n "${line#*=}" ]] || { missing+=("$key"); continue; }
+    [[ -n "$line" ]] || continue
     printf '%s\n' "$line" >>"$env_tmp"
   done < <(git -C "$ROOT" show "$sha:.env.production.example" | sed -nE 's/^([A-Z0-9_]+)=.*/\1/p')
   ((${#missing[@]} == 0)) || die "missing values in $ENV_SRC: ${missing[*]}"

@@ -8,7 +8,7 @@
     "build": "astro build",
     "db:migrate:local": "wrangler d1 migrations apply ghostpost-waitlist --local",
     "preview": "astro build && bun run db:migrate:local && wrangler dev --port 8788",
-    "deploy": "wrangler d1 migrations apply ghostpost-waitlist --remote && astro build && wrangler deploy",
+    "deploy": "wrangler d1 migrations apply ghostpost-waitlist --remote && astro build && wrangler deploy --var SENTRY_DSN:\"${PUBLIC_SENTRY_DSN:-}\"",
     "types": "wrangler types worker/worker-configuration.d.ts",
     "test:e2e": "playwright test",
     "og": "bun scripts/og-card.ts",
@@ -24,5 +24,9 @@
     "sharp": "^0.35.5",
     "typescript": "~6.0.3",
     "wrangler": "^4.142.0"
+  },
+  "dependencies": {
+    "@sentry/browser": "^11.29.0",
+    "@sentry/cloudflare": "^11.29.0"
   }
 }

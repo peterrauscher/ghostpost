@@ -30,6 +30,7 @@ fn problem(status: StatusCode, detail: &str, code: Option<&str>) -> Problem {
 
 fn db_problem(err: sqlx::Error) -> Problem {
     tracing::error!(error = %err, "product profile db error");
+    crate::telemetry::capture_error(crate::telemetry::ErrorCategory::ApiProfileDatabase);
     problem(StatusCode::INTERNAL_SERVER_ERROR, "Operation failed", None)
 }
 

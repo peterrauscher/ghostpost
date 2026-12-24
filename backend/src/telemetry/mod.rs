@@ -1,3 +1,7 @@
+mod sentry;
+
+pub use sentry::{capture_error, init_sentry_from_env, ErrorCategory};
+
 use crate::config::LogFormat;
 use crate::error::AppResult;
 use std::env;

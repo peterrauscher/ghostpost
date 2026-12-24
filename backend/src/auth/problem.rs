@@ -67,6 +67,7 @@ impl AuthProblem {
     }
 
     pub fn internal(detail: impl Into<String>) -> Self {
+        crate::telemetry::capture_error(crate::telemetry::ErrorCategory::AuthInternal);
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "INTERNAL",
@@ -84,7 +85,13 @@ impl AuthProblem {
     /// Provider outage/failure: log full error; never echo provider/secret strings.
     pub fn provider_error(err: impl std::fmt::Display) -> Self {
         tracing::error!(error = %err, "authentication provider error");
-        Self::internal("authentication provider error")
+        crate::telemetry::capture_error(crate::telemetry::ErrorCategory::AuthProviderError);
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "INTERNAL",
+            "Internal Server Error",
+            "authentication provider error",
+        )
     }
 
     /// Provider refresh failure surfaced as unauthorized (session cannot be renewed).

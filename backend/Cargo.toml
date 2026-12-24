@@ -83,6 +83,11 @@ scan-text = { path = "crates/scan-text" }
 scan-jev = { path = "crates/scan-jev" }
 scan-policy = { path = "crates/scan-policy" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# Minimal privacy-preserving Sentry SDK: no default features (which would pull
+# in panic payloads, contexts, debug images, tracing/logs, or release-health).
+# Only backtrace + rustls reqwest transport are enabled; events are built and
+# scrubbed explicitly in telemetry::sentry.
+sentry = { version = "0.46", default-features = false, features = ["backtrace", "reqwest", "rustls"] }
 hex = "0.4"
 tempfile = { version = "3", default-features = false }
 

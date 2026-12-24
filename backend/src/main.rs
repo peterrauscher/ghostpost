@@ -10,7 +10,7 @@ use ghostpost_backend::db::{migrate, pool};
 use ghostpost_backend::error::AppError;
 use ghostpost_backend::jobs::runner;
 use ghostpost_backend::shutdown::{self, Shutdown};
-use ghostpost_backend::telemetry;
+use ghostpost_backend::telemetry::{self, ErrorCategory};
 use sqlx::postgres::PgPoolOptions;
 use std::sync::Arc;
 use tracing::{error, info};
@@ -35,11 +35,19 @@ async fn run() -> anyhow::Result<()> {
         }
         Command::Serve { role, bind } => {
             telemetry::init_from_env()?;
-            let mut config = Config::load_for_serve()?;
-            if let Some(bind) = bind {
-                config.bind_addr = bind;
+            let _sentry = telemetry::init_sentry_from_env();
+            let result = async {
+                let mut config = Config::load_for_serve()?;
+                if let Some(bind) = bind {
+                    config.bind_addr = bind;
+                }
+                run_serve(config, role).await
             }
-            run_serve(config, role).await
+            .await;
+            if let Err(err) = &result {
+                report_serve_error(err);
+            }
+            result
         }
         Command::Deletion { command } => {
             telemetry::init_from_env()?;
@@ -114,6 +122,19 @@ async fn run() -> anyhow::Result<()> {
     }
 }
 
+fn report_serve_error(err: &anyhow::Error) {
+    let category = match err.downcast_ref::<AppError>() {
+        Some(AppError::Config(_)) => ErrorCategory::ServeConfigError,
+        Some(AppError::Database(_)) => ErrorCategory::ServeDatabaseError,
+        Some(AppError::Migration(_)) => ErrorCategory::ServeMigrationError,
+        Some(AppError::Worker(_)) => ErrorCategory::ServeWorkerError,
+        // API/worker task exits and drain failures are captured where they occur.
+        Some(AppError::Shutdown(_)) => return,
+        _ => ErrorCategory::ServeFatal,
+    };
+    telemetry::capture_error(category);
+}
+
 fn build_auth_service(pool: sqlx::PgPool, config: &Config) -> anyhow::Result<Arc<AuthService>> {
     let auth_config = AuthConfig::load_from_env(config.is_development)?;
     let provider: Arc<dyn WorkosIdentityProvider> = Arc::new(
@@ -186,12 +207,18 @@ async fn run_serve(config: Config, role: ServeRole) -> anyhow::Result<()> {
         }
         res = join_optional(&mut api_handle) => {
             unexpected = Some("api");
+            if !matches!(&res, Err(err) if err.is_panic()) {
+                telemetry::capture_error(ErrorCategory::ServeApiTaskExited);
+            }
             error!(?res, "api task exited unexpectedly; initiating shutdown");
             shutdown.cancel();
             shutdown::log_join_result("api", res);
         }
         res = join_optional(&mut worker_handle) => {
             unexpected = Some("worker");
+            if !matches!(&res, Err(err) if err.is_panic()) {
+                telemetry::capture_error(ErrorCategory::ServeWorkerTaskExited);
+            }
             error!(?res, "worker task exited unexpectedly; initiating shutdown");
             shutdown.cancel();
             shutdown::log_join_result("worker", res);
@@ -230,6 +257,7 @@ async fn run_serve(config: Config, role: ServeRole) -> anyhow::Result<()> {
         }
         Err(err) => {
             error!(error = %err, "shutdown drain failed");
+            telemetry::capture_error(ErrorCategory::ServeShutdownDrainFailed);
             Err(err.into())
         }
     }

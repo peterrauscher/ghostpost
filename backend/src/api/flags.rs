@@ -37,6 +37,7 @@ fn problem(status: StatusCode, detail: &str, code: Option<&str>) -> Problem {
 
 fn db_problem(err: sqlx::Error) -> Problem {
     tracing::error!(error = %err, "product flags db error");
+    crate::telemetry::capture_error(crate::telemetry::ErrorCategory::ApiFlagsDatabase);
     problem(
         StatusCode::INTERNAL_SERVER_ERROR,
         "Flag operation failed",

@@ -32,6 +32,7 @@ fn problem(status: StatusCode, detail: &str, code: Option<&str>) -> Problem {
 
 fn db_problem(err: sqlx::Error) -> Problem {
     tracing::error!(error = %err, "product scan db error");
+    crate::telemetry::capture_error(crate::telemetry::ErrorCategory::ApiScansDatabase);
     problem(
         StatusCode::INTERNAL_SERVER_ERROR,
         "Scan operation failed",

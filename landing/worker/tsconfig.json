@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["./**/*.ts", "../src/lib/contact.ts"]
+  "include": ["./**/*.ts", "../src/lib/contact.ts", "../../app/src/services/sentry-scrub.ts"]
 }

@@ -70,7 +70,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: backend
-          target: runtime
+          target: runtime-ci
           platforms: linux/amd64
           push: ${{ env.PUBLISH }}
           tags: |

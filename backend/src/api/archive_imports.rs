@@ -29,6 +29,7 @@ fn problem(status: StatusCode, detail: &str, code: Option<&str>) -> Problem {
     }
 }
 fn db_problem(_: sqlx::Error) -> Problem {
+    crate::telemetry::capture_error(crate::telemetry::ErrorCategory::ApiArchiveImportsDatabase);
     problem(
         StatusCode::INTERNAL_SERVER_ERROR,
         "Archive import operation failed",

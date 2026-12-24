@@ -7,12 +7,14 @@ on:
       - landing/**
       - scripts/check.sh
       - app/assets/** # mascots, icons and the font are imported from the app
+      - app/src/services/sentry-scrub.ts
       - .github/workflows/landing.yml
   pull_request:
     paths:
       - landing/**
       - scripts/check.sh
       - app/assets/**
+      - app/src/services/sentry-scrub.ts
       - .github/workflows/landing.yml
   workflow_dispatch:
 
@@ -68,3 +70,4 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           PUBLIC_SITE_URL: https://getghostpost.com
+          PUBLIC_SENTRY_DSN: ${{ vars.LANDING_SENTRY_DSN }}
