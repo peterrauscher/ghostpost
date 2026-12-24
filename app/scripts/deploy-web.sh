@@ -57,15 +57,25 @@ upload_maps="$(NODE_ENV=production node -e '
   }
 ')"
 
+# Metro's cache ignores EXPO_PUBLIC_* changes, so a cached module can carry
+# another build's API URL or DSN. Always rebuild, and check before publishing.
 rm -rf dist
 if [[ "$upload_maps" == yes ]]; then
-  expo export --platform web --source-maps
+  expo export --platform web --clear --source-maps
+  if ! grep -rqF --include='*.js' -- "$EXPO_PUBLIC_SENTRY_RELEASE" dist/_expo/static/js/web; then
+    echo "Bundle is missing release $EXPO_PUBLIC_SENTRY_RELEASE; refusing to publish" >&2
+    exit 1
+  fi
   NODE_ENV=production SENTRY_PROJECT=ghostpost-app SENTRY_RELEASE="$EXPO_PUBLIC_SENTRY_RELEASE" \
     sentry-expo-upload-sourcemaps dist
   # Never publish source maps with the static assets.
   find dist -type f -name '*.map' -delete
 else
-  expo export --platform web
+  expo export --platform web --clear
+fi
+if ! grep -rqF --include='*.js' -- "$EXPO_PUBLIC_API_URL" dist/_expo/static/js/web; then
+  echo "Bundle does not target $EXPO_PUBLIC_API_URL; refusing to publish" >&2
+  exit 1
 fi
 node scripts/prepare-web-dist.mjs
 wrangler deploy
