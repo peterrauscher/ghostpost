@@ -17,6 +17,9 @@ export default defineConfig({
     },
   },
   vite: {
+    // Shared modules under ../app (the Sentry scrubber) would otherwise pick up app/tsconfig.json,
+    // which extends expo/tsconfig.base from app/node_modules; CI installs only the landing's packages.
+    tsconfig: fileURLToPath(new URL('./tsconfig.json', import.meta.url)),
     resolve: {
       // Mascots and platform icons live with the Expo app; the landing page reuses them as the single source.
       alias: { '@app-assets': fileURLToPath(new URL('../app/assets', import.meta.url)) },
