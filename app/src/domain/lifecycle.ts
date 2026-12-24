@@ -1,6 +1,6 @@
 import type { OnboardingState } from '@/domain/onboarding';
 import type { ArchiveImport, Entitlement } from '@/services/api/types';
-import type { ScanStatus } from '@/domain/types';
+import { isArchivePlatformId, type ScanStatus } from '@/domain/types';
 
 export type LifecycleGate =
   | 'welcome'
@@ -23,9 +23,8 @@ export function deriveLifecycleGate(input: LifecycleInputs): LifecycleGate {
   if (!input.onboarding || input.onboarding.status !== 'completed')
     return 'onboarding';
 
-  const required = input.onboarding.answers.platforms.filter(
-    (platform) => platform === 'reddit' || platform === 'x',
-  );
+  const required =
+    input.onboarding.answers.platforms.filter(isArchivePlatformId);
 
   const ready = new Set(
     (input.imports ?? [])

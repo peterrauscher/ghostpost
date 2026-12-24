@@ -4,6 +4,19 @@ export type OverallRiskLevel = RiskLevel | 'none';
 
 export type PlatformId = 'facebook' | 'reddit' | 'instagram' | 'tiktok' | 'x';
 
+export const ARCHIVE_PLATFORM_IDS = [
+  'instagram',
+  'reddit',
+  'tiktok',
+  'x',
+] as const satisfies readonly PlatformId[];
+
+export type ArchivePlatformId = (typeof ARCHIVE_PLATFORM_IDS)[number];
+
+export function isArchivePlatformId(id: PlatformId): id is ArchivePlatformId {
+  return ARCHIVE_PLATFORM_IDS.some((platform) => platform === id);
+}
+
 export type ComingUpOption =
   | 'rush'
   | 'college_apps'

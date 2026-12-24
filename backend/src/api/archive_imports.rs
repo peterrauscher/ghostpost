@@ -140,7 +140,7 @@ pub async fn reserve(
     Mutation { session, key: idem }: Mutation,
     Json(req): Json<ReserveRequest>,
 ) -> ApiResult<impl IntoResponse> {
-    if req.platform != "reddit" && req.platform != "x" {
+    if !crate::auth::catalog::is_archive_enabled_platform(&req.platform) {
         return Err(problem(
             StatusCode::UNPROCESSABLE_ENTITY,
             "This platform is not available for archive import",

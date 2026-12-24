@@ -15,6 +15,7 @@ import {
 import { AppText, Button, Screen, SurfaceCard } from '@/components';
 import { DisclosureConsent } from '@/components/DisclosureConsent';
 import { PlatformIcon } from '@/components/PlatformIcon';
+import { isArchivePlatformId, type ArchivePlatformId } from '@/domain/types';
 import {
   useOnboardingQuery,
   useStartScanMutation,
@@ -28,18 +29,16 @@ import {
 } from '@/services/api/archive-upload';
 import { colors, radii } from '@/theme';
 
-type SupportedPlatform = 'reddit' | 'x';
+type SupportedPlatform = ArchivePlatformId;
 
 const supported: { id: SupportedPlatform; label: string }[] = [
   { id: 'x', label: 'X (Twitter)' },
   { id: 'reddit', label: 'Reddit' },
-];
-
-const upcoming = [
   { id: 'instagram', label: 'Instagram' },
   { id: 'tiktok', label: 'TikTok' },
-  { id: 'facebook', label: 'Facebook' },
-] as const;
+];
+
+const upcoming = [{ id: 'facebook', label: 'Facebook' }] as const;
 
 type PillTone = 'ready' | 'error' | 'pending' | 'busy' | 'idle';
 
@@ -95,9 +94,7 @@ export default function ScanTabScreen() {
   const operation = useRef(false);
 
   const selected =
-    onboarding.data?.answers.platforms.filter(
-      (id): id is SupportedPlatform => id === 'reddit' || id === 'x',
-    ) ?? [];
+    onboarding.data?.answers.platforms.filter(isArchivePlatformId) ?? [];
 
   const consented =
     onboarding.data?.answers.disclosureConsent.accepted === true;
@@ -140,7 +137,7 @@ export default function ScanTabScreen() {
   let hint = 'Your selected archives are ready.';
 
   if (selected.length === 0) {
-    hint = 'Add X or Reddit to include a platform in your scan.';
+    hint = 'Add a platform below to include it in your scan.';
   } else if (!consented) {
     hint = 'Accept the privacy consent to continue.';
   } else if (selectedProcessing || pendingUploads.length > 0) {
