@@ -140,7 +140,7 @@ backup_sha="$(shasum -a 256 "$work/backup.age" | cut -d' ' -f1)"
 missing=()
 while IFS= read -r key; do
   line="$(grep -E "^${key}=" "$ENV_SRC" | tail -1 || true)"
-  if [[ -z "${line#*=}" ]]; then missing+=("$key"); continue; fi
+  if [[ "$key" != SENTRY_DSN && -z "${line#*=}" ]]; then missing+=("$key"); continue; fi
   printf '%s %s\n' "$key" "$(printf '%s\n' "$line" | shasum -a 256 | cut -d' ' -f1)" >>"$work/env-hashes"
 done < <(git -C "$ROOT" show "$sha:.env.production.example" | sed -nE 's/^([A-Z0-9_]+)=.*/\1/p')
 ((${#missing[@]} == 0)) || die "missing values in $ENV_SRC: ${missing[*]}"

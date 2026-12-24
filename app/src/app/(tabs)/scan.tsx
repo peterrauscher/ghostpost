@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { ArrowRight, FileUp, Plus, ShieldCheck } from 'lucide-react-native';
 import { useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -14,19 +14,24 @@ import {
 
 import { AppText, Button, Screen, SurfaceCard } from '@/components';
 import { DisclosureConsent } from '@/components/DisclosureConsent';
+import { InlineError } from '@/components/primitives/InlineError';
+import { PendingMark } from '@/components/primitives/PendingMark';
 import { PlatformIcon } from '@/components/PlatformIcon';
 import {
   useOnboardingQuery,
   useStartScanMutation,
   useSubmitOnboardingMutation,
 } from '@/features/hooks';
+import { useFailureToast } from '@/features/failure-toast';
 import { useLifecycle } from '@/providers/lifecycle-provider';
 import { api } from '@/services/api';
 import {
   bodyFromPickerAsset,
   putArchiveBytes,
 } from '@/services/api/archive-upload';
-import { colors, radii } from '@/theme';
+import { errorMessage } from '@/services/api/problem';
+import { isArchiveProcessing } from '@/services/api/types';
+import { colors, radii, typography } from '@/theme';
 
 type SupportedPlatform = 'reddit' | 'x';
 
@@ -68,14 +73,17 @@ function StatusPill({ label, tone }: { label: string; tone: PillTone }) {
 }
 
 export default function ScanTabScreen() {
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const wide = width >= 720;
   const tight = width < 360;
+  const dropzoneTitleSlot = typography.body.lineHeight * 2 * fontScale;
+  const dropzoneCaptionSlot = typography.caption.lineHeight * 2 * fontScale;
 
   const onboarding = useOnboardingQuery();
   const lifecycle = useLifecycle();
   const startScan = useStartScanMutation();
   const save = useSubmitOnboardingMutation();
+  const reportFailure = useFailureToast();
   const [busy, setBusy] = useState<SupportedPlatform | null>(null);
 
   const [messages, setMessages] = useState<
@@ -119,31 +127,26 @@ export default function ScanTabScreen() {
     save.isPending ||
     startScan.isPending ||
     onboarding.isPending ||
-    lifecycle.loading;
+    lifecycle.loading ||
+    lifecycle.archiveLoadFailed;
 
   const missing = selected.filter((id) => !readyPlatforms.has(id));
 
   const selectedProcessing = lifecycle.imports.some(
     (item) =>
       selected.some((id) => id === item.platform) &&
-      ['uploaded', 'queued', 'normalizing'].includes(item.status),
-  );
-
-  const pendingUploads = missing.filter((id) =>
-    lifecycle.imports.some(
-      (item) =>
-        item.platform === id &&
-        ['uploaded', 'queued', 'normalizing'].includes(item.status),
-    ),
+      isArchiveProcessing(item.status),
   );
 
   let hint = 'Your selected archives are ready.';
 
-  if (selected.length === 0) {
+  if (lifecycle.archiveLoadFailed) {
+    hint = 'Retry loading archives to check whether they are ready.';
+  } else if (selected.length === 0) {
     hint = 'Add X or Reddit to include a platform in your scan.';
   } else if (!consented) {
     hint = 'Accept the privacy consent to continue.';
-  } else if (selectedProcessing || pendingUploads.length > 0) {
+  } else if (selectedProcessing) {
     hint = 'Waiting for your archives to finish processing.';
   } else if (missing.length > 0) {
     const labels = missing.map(
@@ -211,13 +214,14 @@ export default function ScanTabScreen() {
         );
       }
     } catch (cause: unknown) {
-      setErrors((current) => ({
-        ...current,
-        [platform]:
-          cause instanceof Error
-            ? cause.message
-            : 'Upload failed. Choose your ZIP to retry.',
-      }));
+      if (!reportFailure(cause))
+        setErrors((current) => ({
+          ...current,
+          [platform]: errorMessage(
+            cause,
+            'Upload failed. Choose your ZIP to retry.',
+          ),
+        }));
     } finally {
       setMessages((current) => ({ ...current, [platform]: undefined }));
       setBusy(null);
@@ -243,11 +247,10 @@ export default function ScanTabScreen() {
       });
       await lifecycle.refetch();
     } catch (cause: unknown) {
-      setActionError(
-        cause instanceof Error
-          ? cause.message
-          : 'Could not add the platform. Please try again.',
-      );
+      if (!reportFailure(cause))
+        setActionError(
+          errorMessage(cause, 'Could not add the platform. Please try again.'),
+        );
     } finally {
       setSavingPlatform(null);
       operation.current = false;
@@ -272,11 +275,10 @@ export default function ScanTabScreen() {
       });
       await lifecycle.refetch();
     } catch (cause: unknown) {
-      setActionError(
-        cause instanceof Error
-          ? cause.message
-          : 'Could not save consent. Please try again.',
-      );
+      if (!reportFailure(cause))
+        setActionError(
+          errorMessage(cause, 'Could not save consent. Please try again.'),
+        );
     } finally {
       operation.current = false;
     }
@@ -306,18 +308,20 @@ export default function ScanTabScreen() {
       const scan = await startScan.mutateAsync(ids);
       router.replace({ pathname: '/scan', params: { scanId: scan.id } });
     } catch (cause: unknown) {
-      setActionError(
-        cause instanceof Error
-          ? cause.message
-          : 'Could not start your scan. Please try again.',
-      );
+      if (!reportFailure(cause))
+        setActionError(
+          errorMessage(cause, 'Could not start your scan. Please try again.'),
+        );
     } finally {
       operation.current = false;
     }
   };
 
   return (
-    <Screen tone="welcome" scroll>
+    <Screen
+      tone="welcome"
+      scroll
+      edges={Platform.OS === 'web' ? ['top'] : undefined}>
       <View style={[styles.page, wide && styles.pageWide]}>
         <View style={styles.header}>
           <View style={[styles.hero, wide && styles.heroWide]}>
@@ -364,7 +368,7 @@ export default function ScanTabScreen() {
 
         {onboarding.isPending || lifecycle.loading ? (
           <View style={styles.loading}>
-            <ActivityIndicator color={colors.accent} />
+            <PendingMark />
             <AppText color={colors.muted}>Loading your archives…</AppText>
           </View>
         ) : null}
@@ -379,6 +383,17 @@ export default function ScanTabScreen() {
             />
           </SurfaceCard>
         ) : null}
+        {lifecycle.archiveLoadFailed ? (
+          <SurfaceCard style={[styles.card, wide && styles.cardWide]}>
+            <AppText accessibilityRole="alert">
+              Could not load your archives.
+            </AppText>
+            <Button
+              label="Retry loading archives"
+              onPress={() => void lifecycle.refetch()}
+            />
+          </SurfaceCard>
+        ) : null}
 
         {platformCards.map(({ id, label }) => {
           const isSelected = selected.includes(id);
@@ -390,17 +405,20 @@ export default function ScanTabScreen() {
           const ready = imports.some((item) => item.status === 'ready');
 
           const processing = imports.some((item) =>
-            ['uploaded', 'queued', 'normalizing'].includes(item.status),
+            isArchiveProcessing(item.status),
           );
 
           const failed =
             !ready &&
             !processing &&
-            imports.some((item) => item.status === 'failed');
+            imports.some(
+              (item) => item.status === 'failed' || item.status === 'rejected',
+            );
 
           const error = errors[id];
           const uploading = busy === id;
-          const disabled = locked || processing || !consented;
+          const adding = savingPlatform === id;
+          const disabled = locked || (isSelected && (processing || !consented));
 
           const status = (
             uploading
@@ -420,9 +438,9 @@ export default function ScanTabScreen() {
                           : { label: 'Not selected', tone: 'idle' }
           ) satisfies { label: string; tone: PillTone };
 
-          let dropzoneTitle = 'Choose file';
-          let dropzoneHint = 'or tap to browse';
-          let dropzoneCaption = `${label} data export (ZIP)`;
+          let dropzoneTitle = 'Choose a ZIP file';
+          let dropzoneHint = `Select your ${label} export.`;
+          let dropzoneCaption = 'Only ZIP files are accepted.';
 
           if (uploading) {
             dropzoneTitle = messages[id] ?? 'Preparing your upload…';
@@ -433,23 +451,21 @@ export default function ScanTabScreen() {
             dropzoneHint = 'This usually takes a couple of minutes.';
             dropzoneCaption = `${label} ZIP`;
           } else if (error || failed) {
-            dropzoneTitle = 'Choose ZIP to retry';
-            dropzoneCaption = `Try a fresh ${label} export.`;
+            dropzoneTitle = 'Retry upload';
+            dropzoneHint = `Choose a fresh ${label} export.`;
           } else if (ready) {
-            dropzoneTitle = 'Choose a replacement ZIP';
-            dropzoneCaption = 'Your archive is ready for a private scan.';
+            dropzoneTitle = 'Replace ZIP';
+            dropzoneHint = `Choose a newer ${label} export.`;
+            dropzoneCaption =
+              'You can scan the uploaded archive without replacing it.';
+          } else if (!isSelected) {
+            dropzoneTitle = adding ? `Adding ${label}…` : `Add ${label}`;
+            dropzoneHint = 'Include this platform in your scan.';
+            dropzoneCaption = 'You’ll need a ZIP export.';
           } else if (!consented) {
             dropzoneTitle = 'Consent required to upload';
             dropzoneHint = 'Use the privacy consent below.';
           }
-
-          const showBrowseLine =
-            !uploading &&
-            !processing &&
-            !error &&
-            !failed &&
-            !ready &&
-            consented;
 
           return (
             <SurfaceCard
@@ -464,95 +480,89 @@ export default function ScanTabScreen() {
                     <StatusPill label={status.label} tone={status.tone} />
                   </View>
                   <AppText color={colors.muted} style={styles.platformNote}>
-                    {isSelected
-                      ? 'Upload your data export (ZIP file)'
-                      : 'Add this platform to your private scan'}
+                    Data archive (ZIP)
                   </AppText>
                 </View>
               </View>
 
-              {isSelected ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${ready ? 'Replace' : 'Choose'} ${label} ZIP export`}
-                  accessibilityHint={
-                    !consented
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isSelected
+                    ? `${ready ? 'Replace' : 'Choose'} ${label} ZIP export`
+                    : `Add ${label}`
+                }
+                accessibilityHint={
+                  !isSelected
+                    ? undefined
+                    : !consented
                       ? 'Accept the privacy consent below to enable uploads'
                       : processing
                         ? 'Wait until the current archive finishes processing'
                         : 'Opens the file picker; the archive uploads directly to private storage'
-                  }
-                  accessibilityState={{
-                    disabled,
-                    busy: uploading || processing,
-                  }}
-                  disabled={disabled}
-                  onFocus={() => setFocused(id)}
-                  onBlur={() => setFocused(null)}
-                  onPress={() => void upload(id)}
-                  style={({ pressed }) => [
-                    styles.dropzone,
-                    wide && styles.dropzoneWide,
-                    focused === id && styles.focused,
-                    pressed && styles.pressed,
-                    disabled && styles.disabled,
-                  ]}>
-                  <View style={styles.dropzoneIcon}>
-                    {uploading || processing ? (
-                      <ActivityIndicator color={colors.accent} />
-                    ) : (
-                      <FileUp size={24} color={colors.accent} />
-                    )}
-                  </View>
-                  {showBrowseLine ? (
-                    <View style={styles.dropzoneRow}>
-                      <AppText variant="body" color={colors.accentDeep}>
-                        Choose file
-                      </AppText>
-                      <AppText variant="caption" color={colors.muted}>
-                        or tap to browse
-                      </AppText>
-                    </View>
+                }
+                accessibilityState={{
+                  disabled,
+                  busy: uploading || processing || adding,
+                }}
+                disabled={disabled}
+                onFocus={
+                  Platform.OS !== 'web' ? () => setFocused(id) : undefined
+                }
+                onBlur={
+                  Platform.OS !== 'web' ? () => setFocused(null) : undefined
+                }
+                onPress={() => void (isSelected ? upload(id) : addPlatform(id))}
+                style={({ pressed }) => [
+                  styles.dropzone,
+                  wide && styles.dropzoneWide,
+                  focused === id && styles.focused,
+                  pressed && styles.pressed,
+                  disabled && styles.disabled,
+                ]}>
+                <View style={styles.dropzoneIcon}>
+                  {uploading || processing || adding ? (
+                    <PendingMark />
+                  ) : isSelected ? (
+                    <FileUp size={24} color={colors.accent} />
                   ) : (
-                    <>
-                      <AppText
-                        variant="body"
-                        color={colors.accentDeep}
-                        align="center"
-                        accessibilityLiveRegion="polite">
-                        {dropzoneTitle}
-                      </AppText>
-                      <AppText
-                        variant="caption"
-                        color={colors.muted}
-                        align="center">
-                        {dropzoneHint}
-                      </AppText>
-                    </>
+                    <Plus size={24} color={colors.accent} />
                   )}
+                </View>
+                <View
+                  style={[
+                    styles.dropzoneText,
+                    { minHeight: dropzoneTitleSlot + dropzoneCaptionSlot },
+                  ]}>
+                  <AppText
+                    variant="body"
+                    color={colors.accentDeep}
+                    accessibilityLiveRegion="polite">
+                    {dropzoneTitle}
+                  </AppText>
                   <AppText
                     variant="caption"
-                    color={colors.muted}
-                    align="center">
+                    color={disabled ? colors.inactiveInk : colors.muted}>
+                    {dropzoneHint}
+                  </AppText>
+                </View>
+              </Pressable>
+
+              <View style={{ minHeight: dropzoneCaptionSlot }}>
+                {error || failed ? (
+                  <AppText
+                    accessibilityRole="alert"
+                    variant="caption"
+                    color={colors.riskHighText}>
+                    {error ??
+                      `This archive could not be processed. Choose a fresh ${label} export to retry.`}
+                  </AppText>
+                ) : (
+                  <AppText variant="caption" color={colors.muted}>
                     {dropzoneCaption}
                   </AppText>
-                </Pressable>
-              ) : (
-                <Button
-                  label={`Add ${label}`}
-                  icon={Plus}
-                  disabled={locked || !onboarding.data}
-                  loading={savingPlatform === id}
-                  onPress={() => void addPlatform(id)}
-                />
-              )}
-
-              {!uploading && (error || failed) ? (
-                <AppText accessibilityRole="alert" color={colors.riskHighText}>
-                  {error ??
-                    `This archive could not be processed. Choose a fresh ${label} export to retry.`}
-                </AppText>
-              ) : null}
+                )}
+              </View>
             </SurfaceCard>
           );
         })}
@@ -563,16 +573,10 @@ export default function ScanTabScreen() {
             elevated={false}
             style={[styles.compactCard, wide && styles.cardWide]}>
             <PlatformIcon platform={id} size={32} />
-            <View style={styles.moreCopy}>
-              <View style={styles.nameRow}>
-                <AppText variant="headline">{label}</AppText>
-                <StatusPill label="Not connected" tone="busy" />
-              </View>
-              <AppText color={colors.muted} style={styles.platformNote}>
-                Archive support is on the way
-              </AppText>
+            <View style={[styles.nameRow, styles.moreCopy]}>
+              <AppText variant="headline">{label}</AppText>
+              <StatusPill label="Coming soon" tone="pending" />
             </View>
-            <StatusPill label="Coming soon" tone="pending" />
           </SurfaceCard>
         ))}
 
@@ -598,11 +602,7 @@ export default function ScanTabScreen() {
               />
             </View>
           ) : null}
-          {actionError ? (
-            <AppText accessibilityRole="alert" color={colors.riskHighText}>
-              {actionError}
-            </AppText>
-          ) : null}
+          {onboarding.data ? <InlineError message={actionError} /> : null}
           <Button
             label="Start private scan"
             icon={ArrowRight}
@@ -629,8 +629,8 @@ const styles = StyleSheet.create({
   title: { fontSize: 34, lineHeight: 37, letterSpacing: -1.2 },
   titleTight: { fontSize: 31, lineHeight: 34 },
   titleWide: { fontSize: 38, lineHeight: 42 },
-  art: { width: 104, height: 118, marginLeft: 4 },
-  artWide: { width: 124, height: 132 },
+  art: { width: '36%', maxWidth: 104, height: 118, marginLeft: 4 },
+  artWide: { maxWidth: 124, height: 132 },
   ghost: { width: '100%', height: '100%' },
   subtitle: { fontSize: 15, lineHeight: 22, maxWidth: 276 },
   card: { borderWidth: 0, borderRadius: 20, padding: 14, gap: 12 },
@@ -648,32 +648,31 @@ const styles = StyleSheet.create({
   dropzone: {
     borderWidth: 1.5,
     borderStyle: 'dashed',
-    borderColor: colors.carouselInactive,
-    borderRadius: 12,
+    borderColor: colors.controlBorder,
+    borderRadius: radii.lg,
     backgroundColor: colors.bg,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  dropzoneWide: { paddingVertical: 16 },
-  dropzoneIcon: { height: 24, justifyContent: 'center', marginBottom: 2 },
-  dropzoneRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    flexWrap: 'wrap',
-    gap: 5,
+    gap: 12,
   },
+  dropzoneWide: { paddingVertical: 16 },
+  dropzoneIcon: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dropzoneText: { flex: 1, minWidth: 0, gap: 4, justifyContent: 'center' },
   focused: {
     borderStyle: 'solid',
-    borderWidth: 2,
     borderColor: colors.accentDeep,
   },
   pressed: { backgroundColor: colors.progressTrack },
-  disabled: { opacity: 0.65 },
+  disabled: { backgroundColor: colors.inactiveSurface },
   compactCard: {
+    minHeight: 64,
     borderWidth: 0,
     borderRadius: 20,
     paddingHorizontal: 14,
@@ -682,7 +681,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  moreCopy: { flex: 1, minWidth: 0, gap: 2 },
+  moreCopy: { flex: 1, minWidth: 0 },
   scanAction: { gap: 12, paddingHorizontal: 4, paddingTop: 6 },
   privacyTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   consentLocked: { opacity: 0.6 },

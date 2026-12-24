@@ -7,7 +7,7 @@ use crate::auth::cookies::{
 use crate::auth::extract::{enforce_web_mutation_guards, AuthSession};
 use crate::auth::problem::AuthProblem;
 use crate::auth::types::{
-    AuthClient, OnboardingState, SendCodeRequest, VerifyCodeRequest, WebhookOk,
+    AuthClient, OnboardingState, SendCodeRequest, UpdateNameRequest, VerifyCodeRequest, WebhookOk,
 };
 use axum::body::Bytes;
 use axum::extract::State;
@@ -133,6 +133,16 @@ pub async fn me(
     AuthSession(session): AuthSession,
 ) -> Result<impl IntoResponse, AuthProblem> {
     Ok(Json(state.auth.me(&session).await?))
+}
+
+pub async fn update_me(
+    State(state): State<AppState>,
+    parts: Parts,
+    AuthSession(session): AuthSession,
+    Json(body): Json<UpdateNameRequest>,
+) -> Result<impl IntoResponse, AuthProblem> {
+    enforce_web_mutation_guards(&parts, &state, &session).await?;
+    Ok(Json(state.auth.update_name(&session, body).await?))
 }
 
 pub async fn get_onboarding(

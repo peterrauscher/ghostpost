@@ -18,7 +18,7 @@ import { SITE } from '../lib/site';
         <header class="prose__header">
           <span class="prose__badge">privacy</span>
           <h1 class="prose__title">privacy policy</h1>
-          <p class="prose__date">Last updated: September 28, 2026</p>
+          <p class="prose__date">Last updated: December 24, 2026</p>
         </header>
 
         <div class="prose__callout">
@@ -63,6 +63,11 @@ import { SITE } from '../lib/site';
             We collect basic, privacy-preserving technical logs (such as IP address, browser type, and response latency) strictly
             to prevent abuse, rate-limit waitlist spam, and maintain the security and availability of our edge infrastructure.
           </p>
+          <p>
+            When something breaks, we use error reports to find and fix the problem. Reports can include the type of error,
+            the software version, and where the error occurred in our code. We exclude archive contents, contact details,
+            and sign-in credentials from these reports. We don’t record your screen.
+          </p>
         </section>
 
         <section>
@@ -98,6 +103,7 @@ import { SITE } from '../lib/site';
           </p>
           <ul>
             <li><strong>Cloudflare, Inc.:</strong> Edge hosting, DDoS mitigation, and serverless compute (Workers & D1 database). All traffic is encrypted in transit via TLS 1.3.</li>
+            <li><strong>Sentry:</strong> Processes error reports from our website, app, and servers.</li>
           </ul>
         </section>
 

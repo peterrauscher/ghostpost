@@ -21,6 +21,7 @@ export PATH
 record() { bash "$ROOT/scripts/github-deployment.sh" "$@"; }
 
 sha="$(git rev-parse HEAD)"
+export EXPO_PUBLIC_SENTRY_RELEASE="${sha:0:12}"
 desc="Release ${sha:0:7}"
 start=(start app "$sha")
 if [[ -n "$(git status --porcelain)" ]]; then
@@ -46,6 +47,15 @@ trap finish EXIT
 dep_id="$(record "${start[@]}")"
 
 rm -rf dist
-expo export --platform web
+if [[ -n "${EXPO_PUBLIC_SENTRY_DSN:-}" && -n "${SENTRY_AUTH_TOKEN:-}" ]]; then
+  : "${SENTRY_ORG:?Set SENTRY_ORG to upload Expo source maps}"
+  export SENTRY_PROJECT=ghostpost-app
+  expo export --platform web --source-maps
+  SENTRY_RELEASE="$EXPO_PUBLIC_SENTRY_RELEASE" sentry-expo-upload-sourcemaps dist
+  # Never publish source maps with the static assets.
+  find dist -type f -name '*.map' -delete
+else
+  expo export --platform web
+fi
 node scripts/prepare-web-dist.mjs
 wrangler deploy

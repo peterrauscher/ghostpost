@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
+import { ArrowRight } from 'lucide-react-native';
+import { useMemo, useRef, useState } from 'react';
+import { FlatList, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import {
   AppText,
@@ -10,41 +11,58 @@ import {
   NavHeader,
   Screen,
 } from '@/components';
+import { FlaggedPostSkeleton } from '@/components/FlaggedContent';
+import { InlineError } from '@/components/primitives/InlineError';
+import { webScrollProps } from '@/components/primitives/mobileWeb';
 import { useReviewQuery } from '@/features/hooks';
-import { colors } from '@/theme';
-import type { RiskLevel } from '@/domain/types';
+import { colors, layout } from '@/theme';
+import type { FlaggedPost, RiskLevel } from '@/domain/types';
 
 type FilterKey = 'all' | RiskLevel;
+
+const FILTER_INSET = 12;
+const FILTER_GAP = 8;
+const LOADING_ROWS = [0, 1, 2, 3] as const;
 
 export default function ReviewScreen() {
   const [filter, setFilter] = useState<FilterKey>('all');
   const review = useReviewQuery(filter);
-  const data = review.data;
+  const totals = review.data?.pages[0]?.filters;
+  const list = useRef<FlatList<FlaggedPost>>(null);
+  const { width, fontScale } = useWindowDimensions();
+
+  const filterWidth =
+    Math.min(width, layout.maxContentWidth) - 2 * FILTER_INSET;
+
+  const usableWidth = filterWidth / fontScale;
+  const columns = usableWidth >= 410 ? 4 : usableWidth >= 210 ? 2 : 1;
+  const chipWidth = (filterWidth - (columns - 1) * FILTER_GAP) / columns;
 
   const filters = useMemo(
     () =>
       [
-        { key: 'all' as const, label: 'all', count: data?.filters.all ?? 0 },
-        { key: 'high' as const, label: 'high', count: data?.filters.high ?? 0 },
-        {
-          key: 'medium' as const,
-          label: 'medium',
-          count: data?.filters.medium ?? 0,
-        },
-        { key: 'low' as const, label: 'low', count: data?.filters.low ?? 0 },
+        { key: 'all' as const, label: 'all', count: totals?.all },
+        { key: 'high' as const, label: 'high', count: totals?.high },
+        { key: 'medium' as const, label: 'medium', count: totals?.medium },
+        { key: 'low' as const, label: 'low', count: totals?.low },
       ] as const,
-    [data?.filters],
+    [totals],
   );
 
-  const posts = data?.posts ?? [];
+  const posts = useMemo(
+    () => review.data?.pages.flatMap((page) => page.posts) ?? [],
+    [review.data],
+  );
 
   return (
     <Screen tone="tint" padded={false} edges={['top', 'bottom']}>
       <View style={styles.header}>
         <NavHeader
           title="review flagged content"
-          count={data?.filters.all ?? 0}
-          onBack={() => router.back()}
+          count={totals?.all}
+          onBack={() =>
+            router.canGoBack() ? router.back() : router.replace('/(tabs)')
+          }
         />
       </View>
 
@@ -56,17 +74,37 @@ export default function ReviewScreen() {
             count={item.count}
             risk={item.key}
             active={filter === item.key}
-            onPress={() => setFilter(item.key)}
+            style={{ width: chipWidth }}
+            onPress={() => {
+              if (item.key !== filter) {
+                list.current?.scrollToOffset({ offset: 0, animated: false });
+                setFilter(item.key);
+              }
+            }}
           />
         ))}
       </View>
 
-      {review.isLoading && !data ? (
+      {review.isPending ? (
+        <View
+          accessibilityRole="progressbar"
+          accessibilityLabel="Loading flagged posts"
+          style={styles.skeletons}>
+          {LOADING_ROWS.map((slot) => (
+            <FlaggedPostSkeleton key={slot} />
+          ))}
+        </View>
+      ) : review.isError && !review.data ? (
         <View style={styles.center}>
-          <ActivityIndicator color={colors.accent} />
+          <AppText color={colors.riskHighText}>
+            Could not load flagged posts.
+          </AppText>
+          <Button label="Try again" onPress={() => void review.refetch()} />
         </View>
       ) : (
         <FlatList
+          {...webScrollProps}
+          ref={list}
           data={posts}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.list}
@@ -79,19 +117,49 @@ export default function ReviewScreen() {
           renderItem={({ item }) => (
             <FlaggedPostCard
               post={item}
-              onPress={() => router.push(`/review/${item.id}`)}
+              onPress={
+                review.isPlaceholderData
+                  ? undefined
+                  : () => router.push(`/review/${item.id}`)
+              }
             />
           )}
         />
       )}
 
       <View style={styles.footer}>
+        <View>
+          <InlineError
+            message={
+              review.isFetchNextPageError ? 'Could not load more posts.' : null
+            }
+          />
+          {review.hasNextPage ? (
+            <Button
+              label="Load more posts"
+              variant="dark"
+              loading={review.isFetchingNextPage}
+              disabled={review.isFetching || review.isPlaceholderData}
+              onPress={() => void review.fetchNextPage()}
+            />
+          ) : (
+            <View style={styles.paginationStatus}>
+              {posts.length > 0 ? (
+                <AppText variant="caption" color={colors.muted} align="center">
+                  All posts loaded
+                </AppText>
+              ) : null}
+            </View>
+          )}
+        </View>
         <Button
-          label={`continue (${posts.length}) →`}
+          label="Review first post"
+          icon={ArrowRight}
           onPress={() => {
             if (posts[0]) router.push(`/review/${posts[0].id}`);
           }}
           disabled={posts.length === 0}
+          loading={review.isPlaceholderData}
           variant={posts.length === 0 ? 'disabled' : 'primary'}
         />
       </View>
@@ -105,8 +173,9 @@ const styles = StyleSheet.create({
   },
   filters: {
     flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 12,
+    flexWrap: 'wrap',
+    gap: FILTER_GAP,
+    paddingHorizontal: FILTER_INSET,
     paddingBottom: 8,
     paddingTop: 2,
   },
@@ -119,10 +188,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 12,
     paddingTop: 10,
+    gap: 8,
   },
+  paginationStatus: {
+    minHeight: layout.darkButtonHeight,
+    justifyContent: 'center',
+  },
+  skeletons: { flex: 1, gap: 10, overflow: 'hidden', paddingHorizontal: 12 },
   center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    padding: 12,
+    gap: 8,
   },
 });

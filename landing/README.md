@@ -50,6 +50,7 @@ bunx wrangler d1 execute ghostpost-waitlist --remote --command "SELECT contact, 
 | Variable | Used for |
 | --- | --- |
 | `PUBLIC_SITE_URL` | This site's public origin. Used for the canonical and Open Graph URLs. Required at build time; `astro dev` reads it from `.env.development`. |
+| `PUBLIC_SENTRY_DSN` | Optional public DSN for browser and waitlist Worker errors. The deploy workflow takes it from the `LANDING_SENTRY_DSN` GitHub variable. |
 
 Bindings (`wrangler.jsonc`): `DB` (D1), `WAITLIST_LIMITER` (rate limit), and `ASSETS`. After changing bindings, run `bun run types` to regenerate `worker/worker-configuration.d.ts`.
 
@@ -66,7 +67,7 @@ bun run check      # astro check + worker typecheck
 
 Deploys happen in CI (`.github/workflows/landing.yml`):
 
-- **Every PR and push** that touches `landing/`, `app/assets/`, or the workflow file runs the checks and the E2E suite.
+- **Every PR and push** that touches `landing/`, `app/assets/`, the shared Sentry filter in `app/src/services/sentry-scrub.ts`, or the workflow file runs the checks and the E2E suite.
 - **Pushes to `master`** then run `bun run deploy`. That applies any pending D1 migrations, builds the site, and runs `wrangler deploy`. The Worker is attached to the `getghostpost.com` custom domain.
 
 The deploy needs one repository secret, **`CLOUDFLARE_API_TOKEN`**. Create it from the "Edit Cloudflare Workers" template with these permissions:

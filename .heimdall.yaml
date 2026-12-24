@@ -1,0 +1,25 @@
+# Set HEIMDALL_OPENCODE_API_KEY in Actions secrets; all Heimdall user-defined secrets use the HEIMDALL_ prefix. Changes here take effect on master.
+model: opencode-go/deepseek-v4.1-flash:low
+max_findings: 4 # 1–10 per PR revision
+
+# Bun globs, relative to the repository root. All matching instructions apply.
+ignore:
+  - '**/node_modules/**'
+  - '**/.expo/**'
+  - '**/dist/**'
+  - '**/package-lock.json'
+  - '**/bun.lock'
+  - '**/Cargo.lock'
+
+path_instructions:
+  'app/**': >-
+    Distinguish native bearer tokens and SecureStore from browser cookies and CSRF.
+    Check query cache isolation, safe areas, and actions hidden by the keyboard on small screens.
+  'app/app.json': >-
+    Check Expo permissions, deep links and platform identifiers against the affected flows.
+  'backend/**': >-
+    Check tenant boundaries, archive retention and idempotency on worker retries.
+    Flag API changes that break the Expo client or need a migration.
+  'landing/**': >-
+    Check the Worker and no-JavaScript signup path as well as the browser path.
+    Keep duplicate signups indistinguishable and private contact data out of logs.

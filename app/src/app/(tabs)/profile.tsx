@@ -1,10 +1,114 @@
-import { Alert, Platform, StyleSheet, View } from 'react-native';
-import { AppText, Button, Screen, SurfaceCard } from '@/components';
+import { useRouter } from 'expo-router';
+import {
+  FileArchive,
+  FileText,
+  LogOut,
+  MessageCircle,
+  Settings,
+  ShieldCheck,
+  Zap,
+} from 'lucide-react-native';
+import { useState } from 'react';
+import { Alert, Linking, Platform, StyleSheet, View } from 'react-native';
+
+import { AppText, Screen } from '@/components';
+import { GhostAvatar } from '@/components/HomeHeader';
+import { ListGroup, ListRow } from '@/components/ListRow';
+import { toggleValue } from '@/components/onboarding/OnboardingKit';
+import {
+  ConnectionPills,
+  selectablePlatforms,
+} from '@/components/PlatformPills';
+import type { PlatformId } from '@/domain/types';
+import { useFailureToast } from '@/features/failure-toast';
+import {
+  useOnboardingQuery,
+  usePlatformCatalogQuery,
+  useSubmitOnboardingMutation,
+} from '@/features/hooks';
 import { useAuth } from '@/providers/auth-provider';
+import { useLifecycle } from '@/providers/lifecycle-provider';
+import { useToast } from '@/providers/toast-provider';
+import { errorMessage } from '@/services/api/problem';
+import type { Entitlement } from '@/services/api/types';
 import { colors } from '@/theme';
 
+const SITE = 'https://getghostpost.com';
+const SUPPORT_EMAIL = 'hello@getghostpost.com';
+
+const mail = (subject: string) =>
+  `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}`;
+
+function planSummary(entitlement: Entitlement | undefined) {
+  if (!entitlement) return { title: 'Your plan', detail: 'Loading…' };
+
+  const left = entitlement.capabilities.rescansRemaining;
+
+  return {
+    title: entitlement.productId === 'free_beta' ? 'Free beta' : 'Your plan',
+    detail:
+      left === null
+        ? 'Unlimited scans'
+        : `${left} ${left === 1 ? 'scan' : 'scans'} left`,
+  };
+}
+
 export default function ProfileScreen() {
+  const router = useRouter();
   const auth = useAuth();
+  const lifecycle = useLifecycle();
+  const onboarding = useOnboardingQuery();
+  const catalog = usePlatformCatalogQuery();
+  const save = useSubmitOnboardingMutation();
+  const showToast = useToast();
+  const reportFailure = useFailureToast();
+  // The selection being saved, shown until the server confirms or refuses it.
+  const [pending, setPending] = useState<PlatformId[] | null>(null);
+
+  const platforms = catalog.data?.platforms;
+
+  const selected = selectablePlatforms(
+    platforms,
+    pending ?? onboarding.data?.answers.platforms ?? [],
+  );
+
+  const plan = planSummary(lifecycle.entitlement);
+
+  const toggle = async (id: PlatformId) => {
+    const current = onboarding.data;
+
+    if (!current || save.isPending) return;
+    const next = toggleValue(selected, id);
+
+    if (next.length === 0) {
+      showToast({
+        tone: 'error',
+        title: 'Keep at least one account',
+        message: 'Ghostpost needs an account to scan.',
+      });
+
+      return;
+    }
+
+    setPending(next);
+
+    try {
+      await save.mutateAsync({
+        ...current,
+        answers: { ...current.answers, platforms: next },
+      });
+      showToast({ tone: 'success', title: 'Accounts updated' });
+    } catch (cause: unknown) {
+      if (!reportFailure(cause))
+        showToast({
+          tone: 'error',
+          title: 'Couldn’t update accounts',
+          message: errorMessage(cause, 'Please try again.'),
+        });
+    } finally {
+      setPending(null);
+    }
+  };
 
   const confirmLogout = () => {
     if (Platform.OS === 'web') {
@@ -51,87 +155,101 @@ export default function ProfileScreen() {
     );
   };
 
-  const confirmDelete = () => {
-    if (Platform.OS === 'web') {
-      if (
-        globalThis.confirm(
-          'Delete Ghostpost account? Access is revoked immediately and Ghostpost-held content is purged asynchronously.',
-        )
-      )
-        void auth
-          .deleteAccount()
-          .catch((cause: unknown) =>
-            globalThis.alert(
-              `Deletion failed: ${cause instanceof Error ? cause.message : 'Please retry.'}`,
-            ),
-          );
-
-      return;
-    }
-
-    Alert.alert(
-      'Delete Ghostpost account?',
-      'Access is revoked immediately. Ghostpost-held content is purged asynchronously.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete account',
-          style: 'destructive',
-          onPress: () =>
-            void auth
-              .deleteAccount()
-              .catch((cause: unknown) =>
-                Alert.alert(
-                  'Deletion failed',
-                  cause instanceof Error ? cause.message : 'Please retry.',
-                ),
-              ),
-        },
-      ],
-    );
-  };
+  const open = (url: string) => void Linking.openURL(url);
 
   return (
-    <Screen tone="tint" scroll>
-      <View style={styles.content}>
-        <AppText variant="title">profile</AppText>
-        <SurfaceCard style={styles.card}>
-          <AppText variant="caption" color={colors.muted}>
-            User
-          </AppText>
-          <AppText variant="body" weight="700">
-            {auth.user?.name ?? '—'}
+    <Screen
+      tone="welcome"
+      scroll
+      edges={Platform.OS === 'web' ? ['top'] : undefined}>
+      <View style={styles.identity}>
+        <GhostAvatar size={96} />
+        <View style={styles.names}>
+          <AppText accessibilityRole="header" variant="title" align="center">
+            {auth.user?.firstName ?? auth.user?.name ?? 'Your profile'}
           </AppText>
           {auth.user?.email ? (
-            <AppText variant="caption" color={colors.muted}>
+            <AppText variant="bodyRegular" color={colors.muted} align="center">
               {auth.user.email}
             </AppText>
           ) : null}
-          <AppText variant="caption" color={colors.muted}>
-            id: {auth.user?.id ?? '—'}
-          </AppText>
-        </SurfaceCard>
-        <SurfaceCard style={styles.card}>
-          <AppText variant="bodyRegular">
-            Review actions affect your Ghostpost copy only. Ghostpost never
-            edits or deletes live platform content.
-          </AppText>
-        </SurfaceCard>
-      </View>
-      <View style={styles.footer}>
-        <Button label="log out" onPress={confirmLogout} />
-        <Button
-          label="delete Ghostpost account"
-          variant="dark"
-          onPress={confirmDelete}
+        </View>
+        <ConnectionPills
+          catalog={platforms}
+          selected={selected}
+          disabled={save.isPending || !onboarding.data}
+          onToggle={(id) => void toggle(id)}
         />
+      </View>
+
+      <View style={styles.divider} />
+
+      <View style={styles.sections}>
+        <ListGroup title="Subscription">
+          <ListRow
+            icon={Zap}
+            tone="accent"
+            title={plan.title}
+            subtitle={plan.detail}
+            accessibilityLabel={`Manage subscription, ${plan.title}`}
+            onPress={() => open(mail('Manage my Ghostpost subscription'))}
+          />
+        </ListGroup>
+
+        <ListGroup>
+          <ListRow
+            icon={FileArchive}
+            title="Your archives"
+            subtitle="Upload or replace ZIP exports"
+            onPress={() => router.navigate('/(tabs)/scan')}
+          />
+          <ListRow
+            icon={Settings}
+            title="Settings"
+            onPress={() => router.push('/settings')}
+          />
+          <ListRow
+            icon={MessageCircle}
+            title="Support"
+            subtitle={SUPPORT_EMAIL}
+            onPress={() => open(mail('Ghostpost support'))}
+          />
+        </ListGroup>
+
+        <ListGroup>
+          <ListRow
+            icon={ShieldCheck}
+            title="Privacy policy"
+            onPress={() => open(`${SITE}/privacy`)}
+          />
+          <ListRow
+            icon={FileText}
+            title="Terms of service"
+            onPress={() => open(`${SITE}/terms`)}
+          />
+        </ListGroup>
+
+        <ListGroup>
+          <ListRow
+            icon={LogOut}
+            tone="danger"
+            title="Sign out"
+            onPress={confirmLogout}
+          />
+        </ListGroup>
       </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { gap: 14, paddingTop: 8, flex: 1 },
-  card: { gap: 6 },
-  footer: { paddingBottom: 12, paddingTop: 10, gap: 10 },
+  identity: { alignItems: 'center', gap: 16, paddingTop: 16 },
+  names: { alignItems: 'center', gap: 2 },
+  divider: {
+    height: 1,
+    backgroundColor: colors.separator,
+    marginTop: 28,
+    marginBottom: 20,
+  },
+  sections: { gap: 20, paddingBottom: 24 },
 });

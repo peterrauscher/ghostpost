@@ -70,6 +70,23 @@ describe('deriveLifecycleGate', () => {
       expected: 'onboarding',
     },
     {
+      name: 'authenticated without a name → name, before onboarding',
+      input: { authenticated: true, needsName: true },
+      expected: 'name',
+    },
+    {
+      name: 'finished account without a name → name',
+      input: {
+        authenticated: true,
+        needsName: true,
+        onboarding: onboarding('completed', ['reddit']),
+        imports: [archive('ready', 'reddit')],
+        scan: scan('succeeded'),
+        entitlement: entitlement(true),
+      },
+      expected: 'name',
+    },
+    {
       name: 'authenticated with not_started onboarding → onboarding',
       input: {
         authenticated: true,

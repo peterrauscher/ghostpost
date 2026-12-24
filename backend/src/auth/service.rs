@@ -14,7 +14,7 @@ use crate::auth::store::{self, OnboardingRow, UserRow};
 use crate::auth::types::{
     AppSession, AuthClient, CsrfResponse, DeletionScheduled, DisclosureConsent, MeResponse,
     NativeExchangeResponse, NativeRefreshResponse, OnboardingAnswersDto, OnboardingState,
-    SendCodeResponse, SessionDto, UserDto,
+    SendCodeResponse, SessionDto, UpdateNameRequest, UserDto,
 };
 use chrono::{Duration as ChronoDuration, Utc};
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,17 @@ fn greeting_name(display_name: &str, email: &str) -> String {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| email.split('@').next().unwrap_or("user"));
     token.to_ascii_lowercase()
+}
+
+/// Longest first or last name accepted (matches the `users` column checks).
+const MAX_NAME_CHARS: usize = 100;
+
+/// A person's name part: trimmed, inner whitespace collapsed, no control
+/// characters, 1..=MAX_NAME_CHARS characters. None when it is not usable.
+fn clean_name(raw: &str) -> Option<String> {
+    let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let chars = name.chars().count();
+    ((1..=MAX_NAME_CHARS).contains(&chars) && !name.chars().any(char::is_control)).then_some(name)
 }
 
 /// Normalize a sign-in email: trim + lowercase, with a minimal shape check.
@@ -93,13 +104,13 @@ fn user_dto(row: &UserRow) -> Result<UserDto, AuthProblem> {
             .clone()
             .ok_or_else(|| AuthProblem::unauthorized("profile incomplete"))?,
         name: row
-            .display_name
-            .clone()
+            .full_name()
             .ok_or_else(|| AuthProblem::unauthorized("profile incomplete"))?,
         greeting_name: row
-            .greeting_name
-            .clone()
+            .greeting()
             .ok_or_else(|| AuthProblem::unauthorized("profile incomplete"))?,
+        first_name: row.first_name.clone(),
+        last_name: row.last_name.clone(),
         avatar_url: row.avatar_url.clone(),
     })
 }
@@ -307,6 +318,24 @@ impl AuthService {
         let display_name = provider_session.user.display_name.clone();
         let greeting = greeting_name(&display_name, &email);
         let avatar = provider_session.user.avatar_url.clone();
+        let first_name = provider_session
+            .user
+            .first_name
+            .as_deref()
+            .and_then(clean_name);
+        let last_name = provider_session
+            .user
+            .last_name
+            .as_deref()
+            .and_then(clean_name);
+        let profile = store::ProviderProfile {
+            email: &email,
+            display_name: &display_name,
+            greeting_name: &greeting,
+            avatar_url: avatar.as_deref(),
+            first_name: first_name.as_deref(),
+            last_name: last_name.as_deref(),
+        };
 
         let mut tx = self
             .pool
@@ -325,32 +354,14 @@ impl AuthService {
                     "Account deletion is pending",
                 ));
             }
-            store::update_user_profile_tx(
-                &mut tx,
-                user.tenant_id,
-                user.id,
-                &email,
-                &display_name,
-                &greeting,
-                avatar.as_deref(),
-            )
-            .await
-            .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?
+            store::update_user_profile_tx(&mut tx, user.tenant_id, user.id, &profile)
+                .await
+                .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?
         } else {
             let tenant_id = store::create_tenant_tx(&mut tx)
                 .await
                 .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?;
-            match store::create_user_tx(
-                &mut tx,
-                tenant_id,
-                &workos_user_id,
-                &email,
-                &display_name,
-                &greeting,
-                avatar.as_deref(),
-            )
-            .await
-            {
+            match store::create_user_tx(&mut tx, tenant_id, &workos_user_id, &profile).await {
                 Ok(user) => {
                     crate::domain::entitlements::EntitlementService::seed_free_beta_tx(
                         &mut tx,
@@ -387,10 +398,7 @@ impl AuthService {
                         &mut tx2,
                         winner.tenant_id,
                         winner.id,
-                        &email,
-                        &display_name,
-                        &greeting,
-                        avatar.as_deref(),
+                        &profile,
                     )
                     .await
                     .map_err(|e| AuthProblem::internal_sanitized(e, "database or crypto error"))?;
@@ -762,6 +770,34 @@ impl AuthService {
         if user.deleted_at.is_some() {
             return Err(AuthProblem::unauthorized("account deleted"));
         }
+        Ok(MeResponse {
+            user: user_dto(&user)?,
+        })
+    }
+
+    pub async fn update_name(
+        &self,
+        session: &AppSession,
+        body: UpdateNameRequest,
+    ) -> Result<MeResponse, AuthProblem> {
+        let invalid = |field: &str| {
+            AuthProblem::unprocessable(
+                "PROFILE_NAME_INVALID",
+                format!("{field} must be 1 to {MAX_NAME_CHARS} characters"),
+            )
+        };
+        let first = clean_name(&body.first_name).ok_or_else(|| invalid("firstName"))?;
+        let last = clean_name(&body.last_name).ok_or_else(|| invalid("lastName"))?;
+        let user = store::set_user_name(
+            &self.pool,
+            session.tenant_id,
+            session.user_id,
+            &first,
+            &last,
+        )
+        .await
+        .map_err(|err| AuthProblem::internal_sanitized(err, "database or crypto error"))?
+        .ok_or_else(|| AuthProblem::unauthorized("account deleted"))?;
         Ok(MeResponse {
             user: user_dto(&user)?,
         })

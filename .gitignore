@@ -4,3 +4,14 @@ node_modules/
 !.env.example
 !.env.production.example
 .DS_Store
+
+# Share the ship workflow, not local OMP state or MCP configuration.
+!/.omp/
+/.omp/**
+!/.omp/commands/
+!/.omp/commands/ship.md
+!/.omp/skills/
+!/.omp/skills/ship/
+!/.omp/skills/ship/SKILL.md
+!/.omp/skills/ship/pipeline.py
+!/.omp/skills/ship/review.sh

@@ -4,6 +4,7 @@ import type { ScanStatus } from '@/domain/types';
 
 export type LifecycleGate =
   | 'welcome'
+  | 'name'
   | 'onboarding'
   | 'awaiting_import'
   | 'scanning'
@@ -11,6 +12,8 @@ export type LifecycleGate =
 
 export interface LifecycleInputs {
   authenticated: boolean;
+  /** Signed in without a first name yet (passwordless sign-up gives none). */
+  needsName?: boolean;
   onboarding?: OnboardingState;
   imports?: ArchiveImport[];
   scan?: ScanStatus | null;
@@ -19,6 +22,8 @@ export interface LifecycleInputs {
 
 export function deriveLifecycleGate(input: LifecycleInputs): LifecycleGate {
   if (!input.authenticated) return 'welcome';
+
+  if (input.needsName) return 'name';
 
   if (!input.onboarding || input.onboarding.status !== 'completed')
     return 'onboarding';

@@ -7,7 +7,9 @@
     "types": ["node"],
     "strict": true,
     "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "paths": { "@/*": ["../src/*"] },
     "noEmit": true
   },
-  "include": ["*.ts", "../playwright.config.ts"]
+  "include": ["*.ts", "stress/*.mts", "../playwright.config.ts"]
 }

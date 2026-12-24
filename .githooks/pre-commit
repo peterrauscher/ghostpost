@@ -4,14 +4,24 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
-staged=$(git diff --cached --name-only --diff-filter=ACMR)
+check_staged() {
+  local path app=false backend=false evals=false landing=false
+  while IFS= read -r -d '' path; do
+    case "$path" in
+      app/assets/*|app/src/services/sentry-scrub.ts) app=true; landing=true ;;
+      app/*) app=true ;;
+      landing/*) landing=true ;;
+      backend/*.rs|backend/*Cargo.toml|backend/rust-toolchain.toml) backend=true ;;
+      evals/*.rs|evals/Cargo.toml) evals=true ;;
+    esac
+  done
 
-if grep -qE '^backend/.*\.rs$' <<<"$staged"; then
-  echo "pre-commit: backend"
-  ./scripts/check.sh backend
-fi
+  if $backend; then ./scripts/check.sh backend; fi
+  if $evals; then ./scripts/check.sh evals; fi
+  if $app; then ./scripts/check.sh app; fi
+  if $landing; then ./scripts/check.sh landing; fi
+}
 
-if grep -qE '^app/' <<<"$staged"; then
-  echo "pre-commit: app"
-  ./scripts/check.sh app
-fi
+git diff --cached --check
+# Include deletions and both sides of cross-package moves, even for unusual filenames.
+git diff --cached --name-only --no-renames -z | check_staged

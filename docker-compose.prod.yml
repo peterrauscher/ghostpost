@@ -59,6 +59,8 @@ services:
       DATABASE_URL: postgres://ghostpost_app:${POSTGRES_APP_PASSWORD:?}@postgres:5432/ghostpost
       DATABASE_URL_APP: postgres://ghostpost_app:${POSTGRES_APP_PASSWORD:?}@postgres:5432/ghostpost
       GHOSTPOST_ENV: production
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_RELEASE: ${GHOSTPOST_RELEASE:?}
       BIND_ADDR: 0.0.0.0:8080
       RUST_LOG: info,sqlx=warn
       LOG_FORMAT: json

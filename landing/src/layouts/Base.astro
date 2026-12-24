@@ -56,6 +56,10 @@ const shareImageUrl = absoluteUrl(SITE.shareImage.path);
     <meta name="twitter:image" content={shareImageUrl} />
     <meta name="twitter:image:alt" content={SITE.shareImage.alt} />
 
+    <script>
+      import { initBrowserSentry } from '../lib/sentry';
+      initBrowserSentry();
+    </script>
     <slot name="head" />
     <script is:inline>document.documentElement.classList.add('js');</script>
   </head>

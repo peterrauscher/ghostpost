@@ -7,6 +7,7 @@ import { AppText } from '@/components/primitives/AppText';
 import { SurfaceCard } from '@/components/primitives/SurfaceCard';
 import { colors, riskColors } from '@/theme';
 import type { OverallRiskLevel } from '@/domain/types';
+import { formatCount } from '@/domain/format';
 
 type Props = {
   level: OverallRiskLevel;
@@ -51,7 +52,8 @@ export function RiskSummaryCard({
             {label}
           </AppText>
           <AppText variant="caption" color={colors.muted} weight="400">
-            {flaggedCount} flagged items
+            {formatCount(flaggedCount)} flagged{' '}
+            {flaggedCount === 1 ? 'item' : 'items'}
           </AppText>
         </View>
         <View style={styles.gauge}>
@@ -64,18 +66,19 @@ export function RiskSummaryCard({
               strokeWidth={8}
               fill="none"
             />
-            <Circle
-              cx={36}
-              cy={36}
-              r={radius}
-              stroke={stroke}
-              strokeWidth={8}
-              fill="none"
-              strokeDasharray={`${dash} ${circumference}`}
-              strokeLinecap="round"
-              rotation={-90}
-              origin="36, 36"
-            />
+            {dash > 0 ? (
+              <Circle
+                cx={36}
+                cy={36}
+                r={radius}
+                stroke={stroke}
+                strokeWidth={8}
+                fill="none"
+                strokeDasharray={`${dash} ${circumference}`}
+                strokeLinecap="round"
+                transform="rotate(-90 36 36)"
+              />
+            ) : null}
           </Svg>
           <Image
             source={require('@/assets/images/ghosts/gauge-ghost.png')}
@@ -121,14 +124,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    height: 72,
+    minHeight: 72,
+    gap: 8,
   },
   copy: {
     gap: 2,
+    flex: 1,
+    minWidth: 0,
   },
   gauge: {
     width: 72,
     height: 72,
+    flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },

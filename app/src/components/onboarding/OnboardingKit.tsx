@@ -7,23 +7,39 @@ import {
 } from 'lucide-react-native';
 import { Children, Fragment, type ReactNode } from 'react';
 import {
-  ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/primitives/AppText';
 import { Button } from '@/components/primitives/Button';
+import {
+  useWebThemeColor,
+  webScrollProps,
+} from '@/components/primitives/mobileWeb';
+import { InlineError } from '@/components/primitives/InlineError';
+import { PendingMark } from '@/components/primitives/PendingMark';
+import { SkeletonBar } from '@/components/primitives/SkeletonBar';
 import { colors, layout, shadows } from '@/theme';
 
 export const ONBOARDING_STEPS = 3;
 
 const ICON_BG = '#F1EBFD';
-const UNCHECKED = '#C9C3D4';
+const FRAME_GRADIENT = ['#FBF9FF', '#F5F0FF', '#F1EAFE'] as const;
+
+const webFrameProps = Platform.select({
+  web: { dataSet: { safeArea: 'onboarding' } },
+});
+
+const webFooterProps = Platform.select({
+  web: { dataSet: { safeOnboardingFooter: '' } },
+});
 
 export function toggleValue<T>(values: readonly T[], value: T): T[] {
   return values.includes(value)
@@ -31,13 +47,13 @@ export function toggleValue<T>(values: readonly T[], value: T): T[] {
     : [...values, value];
 }
 
-export function errorMessage(error: Error | null, fallback: string): string {
-  return error?.message ? error.message : fallback;
-}
-
 export function OnboardingTitle({ children }: { children: ReactNode }) {
+  const webTitleProps = Platform.select({
+    web: { dataSet: { onboardingTitle: '' } },
+  });
+
   return (
-    <Text accessibilityRole="header" style={styles.title}>
+    <Text {...webTitleProps} accessibilityRole="header" style={styles.title}>
       {children}
     </Text>
   );
@@ -59,6 +75,7 @@ type FrameProps = {
   onBack?: () => void;
   /** When set, replaces the body (query loading / failure) instead of rendering options. */
   status?: OnboardingStatusView | null;
+  loadingContent?: ReactNode;
   onContinue: () => void;
   continueDisabled?: boolean;
   continueLoading?: boolean;
@@ -72,6 +89,7 @@ export function OnboardingFrame({
   subtitle,
   onBack,
   status,
+  loadingContent,
   onContinue,
   continueDisabled,
   continueLoading,
@@ -80,12 +98,13 @@ export function OnboardingFrame({
 }: FrameProps) {
   const insets = useSafeAreaInsets();
   const blocked = status != null;
+  useWebThemeColor(FRAME_GRADIENT[0]);
 
   return (
-    <LinearGradient
-      colors={['#FBF9FF', '#F5F0FF', '#F1EAFE']}
-      style={styles.root}>
-      <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
+    <LinearGradient colors={FRAME_GRADIENT} style={styles.root}>
+      <View
+        {...webFrameProps}
+        style={[styles.root, !webFrameProps && { paddingTop: insets.top + 8 }]}>
         <View style={styles.column}>
           <View style={styles.header}>
             {onBack ? (
@@ -120,6 +139,7 @@ export function OnboardingFrame({
           </View>
 
           <ScrollView
+            {...webScrollProps}
             style={styles.scroll}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
@@ -132,14 +152,18 @@ export function OnboardingFrame({
               style={styles.subtitle}>
               {subtitle}
             </AppText>
-            {status?.kind === 'loading' ? (
-              <View style={styles.statusBox} accessibilityLiveRegion="polite">
-                <ActivityIndicator color={colors.accent} />
-                <AppText variant="bodyRegular" color={colors.muted}>
-                  {status.label}
-                </AppText>
-              </View>
-            ) : null}
+            {status?.kind === 'loading'
+              ? (loadingContent ?? (
+                  <View
+                    style={styles.statusBox}
+                    accessibilityLiveRegion="polite">
+                    <PendingMark />
+                    <AppText variant="bodyRegular" color={colors.muted}>
+                      {status.label}
+                    </AppText>
+                  </View>
+                ))
+              : null}
             {status?.kind === 'error' ? (
               <View style={styles.statusBox} accessibilityLiveRegion="polite">
                 <AppText
@@ -159,20 +183,14 @@ export function OnboardingFrame({
           </ScrollView>
 
           <View
+            {...webFooterProps}
             style={[
               styles.footer,
-              { paddingBottom: Math.max(insets.bottom, 12) + 4 },
+              !webFooterProps && {
+                paddingBottom: Math.max(insets.bottom, 12) + 4,
+              },
             ]}>
-            {actionError ? (
-              <View style={styles.errorBox} accessibilityLiveRegion="assertive">
-                <AppText
-                  variant="caption"
-                  color={colors.riskHighText}
-                  weight="600">
-                  {actionError}
-                </AppText>
-              </View>
-            ) : null}
+            <InlineError message={actionError} />
             <Button
               label="continue"
               accessibilityLabel="continue"
@@ -302,12 +320,27 @@ export function ChoiceTile({
   );
 }
 
-/** Lays tiles out two per row; an odd last tile keeps half width. */
+export function ChoiceTileSkeleton() {
+  return (
+    <View style={[styles.card, styles.tile]}>
+      <View style={styles.tileTop}>
+        <SkeletonBar width={44} height={44} />
+        <SkeletonBar width={28} height={28} />
+      </View>
+      <SkeletonBar width="58%" height={38} />
+    </View>
+  );
+}
+
+/** Keep two columns only when the label and its icon have room. */
 export function TileGrid({ children }: { children: ReactNode }) {
+  const { width, fontScale } = useWindowDimensions();
+  const columns = width / fontScale < 280 ? 1 : 2;
   const items = Children.toArray(children);
   const rows: ReactNode[][] = [];
 
-  for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2));
+  for (let i = 0; i < items.length; i += columns)
+    rows.push(items.slice(i, i + columns));
 
   return (
     <View style={styles.grid}>
@@ -316,7 +349,7 @@ export function TileGrid({ children }: { children: ReactNode }) {
           {row.map((item, col) => (
             <Fragment key={col}>{item}</Fragment>
           ))}
-          {row.length === 1 ? <View style={styles.gridSpacer} /> : null}
+          {row.length < columns ? <View style={styles.gridSpacer} /> : null}
         </View>
       ))}
     </View>
@@ -353,7 +386,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: colors.accent,
   },
-  progressTotal: { fontWeight: '600', color: colors.carouselInactive },
+  progressTotal: { fontWeight: '600', color: colors.muted },
   track: {
     alignSelf: 'stretch',
     height: 7,
@@ -383,12 +416,6 @@ const styles = StyleSheet.create({
   retry: { minWidth: 160 },
   footer: { paddingHorizontal: layout.screenPadding, paddingTop: 10, gap: 10 },
   continue: { alignSelf: 'stretch' },
-  errorBox: {
-    borderRadius: 14,
-    backgroundColor: colors.riskHighBg,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
   card: {
     backgroundColor: colors.white,
     borderRadius: 22,
@@ -398,7 +425,7 @@ const styles = StyleSheet.create({
   },
   cardOn: { borderColor: colors.accent },
   pressed: { opacity: 0.9 },
-  disabled: { opacity: 0.55 },
+  disabled: { backgroundColor: colors.screenTint, borderColor: colors.border },
   plainCard: { padding: 14 },
   row: {
     flexDirection: 'row',
@@ -425,7 +452,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   checkOn: { backgroundColor: colors.accent },
-  checkOff: { borderWidth: 1.5, borderColor: UNCHECKED },
+  checkOff: { borderWidth: 1.5, borderColor: colors.controlBorder },
   tile: {
     flex: 1,
     minHeight: 104,

@@ -12,8 +12,10 @@ on:
       - '.github/workflows/app.yml'
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'app/**'
+      - 'scripts/check.sh'
       - '.github/workflows/app.yml'
   merge_group:
   # Lets you smoke-test the gate on any ref without opening a PR.
@@ -39,7 +41,5 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci
-      - run: npm run format:check
-      - run: npm run lint
-      - run: npm run typecheck
+      - run: ../scripts/check.sh app
       - run: npm test

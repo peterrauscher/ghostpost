@@ -1,6 +1,13 @@
+import { wrapRequestHandler } from '@sentry/cloudflare/request';
+import { sentryOptions } from '../src/lib/sentry-options';
 import { parseContact } from '../src/lib/contact';
 
 const SOURCES: Record<string, true> = { hero: true, cta: true };
+
+interface WorkerEnv extends Env {
+  /** Opt-in runtime variable; absent in local/dev deployments. */
+  SENTRY_DSN?: string;
+}
 
 type Outcome = { status: 200 } | { status: 400 | 429; error: string };
 
@@ -8,7 +15,7 @@ type Outcome = { status: 200 } | { status: 400 | 429; error: string };
  * Only `/api/*` reaches this Worker (see `assets.run_worker_first`); everything else is served by the
  * static-assets layer without invoking it.
  */
-export default {
+const handler = {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname !== '/api/waitlist') return env.ASSETS.fetch(request);
@@ -24,9 +31,28 @@ export default {
     }
     return Response.redirect(new URL(outcome.status === 200 ? '/joined/' : '/oops/', url).href, 303);
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<WorkerEnv>;
 
-async function joinWaitlist(request: Request, env: Env): Promise<Outcome> {
+export default {
+  async fetch(request, env, ctx) {
+    if (!env.SENTRY_DSN) return handler.fetch(request, env);
+
+    return wrapRequestHandler(
+      {
+        options: {
+          ...sentryOptions,
+          dsn: env.SENTRY_DSN,
+          traceLifecycle: 'static',
+        },
+        request,
+        context: ctx,
+      },
+      () => handler.fetch(request, env),
+    );
+  },
+} satisfies ExportedHandler<WorkerEnv>;
+
+async function joinWaitlist(request: Request, env: WorkerEnv): Promise<Outcome> {
   // CF-Connecting-IP is set by Cloudflare's edge and cannot be forged by clients in production.
   const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
   if (!(await env.WAITLIST_LIMITER.limit({ key: ip })).success) {

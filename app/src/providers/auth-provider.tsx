@@ -42,6 +42,7 @@ interface AuthContextValue {
   localOnlySignOut(): Promise<void>;
   deleteAccount(): Promise<void>;
   refreshProfile(): Promise<void>;
+  updateName(firstName: string, lastName: string): Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -172,8 +173,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       magicFlow.current = null;
-      setPendingEmail(null);
       const profile = await api.getProfile();
+      setPendingEmail(null);
       setUser(profile);
       setStatus('authenticated');
       setGeneration((value) => value + 1);
@@ -210,6 +211,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await finishLocalLogout();
   }, [finishLocalLogout]);
 
+  const updateName = useCallback(
+    async (firstName: string, lastName: string) => {
+      setUser(await api.updateName(firstName, lastName));
+    },
+    [],
+  );
+
   const value = useMemo(
     () => ({
       status,
@@ -223,6 +231,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localOnlySignOut,
       deleteAccount,
       refreshProfile,
+      updateName,
     }),
     [
       status,
@@ -236,6 +245,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localOnlySignOut,
       deleteAccount,
       refreshProfile,
+      updateName,
     ],
   );
 

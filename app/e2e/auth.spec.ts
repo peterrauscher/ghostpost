@@ -270,6 +270,20 @@ async function authenticate(
   await page.waitForURL(
     (url) => url.origin === appOrigin && !url.pathname.startsWith('/login'),
   );
+
+  // A passwordless sign-up has no name yet; the app asks for one first.
+  if (kind === 'sign-up') {
+    await expect(page).toHaveURL(/\/name$/);
+    await page
+      .getByRole('textbox', { name: 'First name', exact: true })
+      .fill('Ghost');
+    await page
+      .getByRole('textbox', { name: 'Last name', exact: true })
+      .fill('Tester');
+    await page.getByRole('button', { name: 'continue', exact: true }).click();
+    await page.waitForURL((url) => !url.pathname.startsWith('/name'));
+  }
+
   await expect
     .poll(async () => (await browserMe(page, account)).status)
     .toBe(200);
@@ -305,6 +319,14 @@ async function completeOnboarding(page: Page) {
 
 async function openProfile(page: Page) {
   await page.goto('/profile');
+  await expect(
+    page.getByRole('button', { name: 'Sign out', exact: true }),
+  ).toBeVisible();
+}
+
+async function openSettings(page: Page) {
+  await openProfile(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'delete Ghostpost account', exact: true }),
   ).toBeVisible();
@@ -633,7 +655,7 @@ test('log out revokes the server session and stays logged out after reload', asy
       r.request().method() === 'POST',
   );
 
-  await page.getByRole('button', { name: 'log out', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   expect((await response).status()).toBe(204);
   await expect(
     page.getByRole('button', { name: 'get started', exact: true }),
@@ -672,7 +694,7 @@ test('sign up then delete account revokes every session and purges WorkOS', asyn
   );
 
   expect(otherUser.id).toBe(account.profile.id);
-  await openProfile(page);
+  await openSettings(page);
   page.once('dialog', (dialog) => dialog.accept());
 
   const response = page.waitForResponse(

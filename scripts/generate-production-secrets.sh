@@ -52,7 +52,7 @@ set_if_missing BACKUP_AGE_RECIPIENT "$(age-keygen -y "$AGE_KEY")"
 
 missing=()
 while IFS= read -r key; do
-  has "$key" || missing+=("$key")
+  [[ "$key" == SENTRY_DSN ]] || has "$key" || missing+=("$key")
 done < <(sed -nE 's/^([A-Z0-9_]+)=.*/\1/p' "$(cd "$(dirname "$0")/.." && pwd)/.env.production.example")
 if ((${#missing[@]})); then
   printf 'still missing (fill these in %s):\n' "$ENV_FILE"

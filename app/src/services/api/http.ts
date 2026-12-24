@@ -57,6 +57,13 @@ export const httpApi: GhostpostApi = {
   logout: () => apiRequest<void>('/v1/auth/logout', { method: 'POST' }),
   getProfile: async () =>
     (await apiRequest<{ user: UserProfile }>('/v1/me')).user,
+  updateName: async (firstName, lastName) =>
+    (
+      await apiRequest<{ user: UserProfile }>('/v1/me', {
+        method: 'PATCH',
+        body: JSON.stringify({ firstName, lastName }),
+      })
+    ).user,
   getOnboarding: () => apiRequest<OnboardingState>('/v1/me/onboarding'),
   putOnboarding: (state, idempotencyKey) =>
     apiRequest<OnboardingState>('/v1/me/onboarding', {
@@ -66,8 +73,15 @@ export const httpApi: GhostpostApi = {
     }),
   getPlatforms: () => apiRequest<PlatformCatalog>('/v1/platforms'),
   getEntitlement: () => apiRequest<Entitlement>('/v1/me/entitlement'),
-  listArchiveImports: () =>
-    apiRequest<ArchiveImportList>('/v1/archive-imports'),
+  listArchiveImports: (cursor, signal) => {
+    const params = new URLSearchParams({ scanRelevant: 'true' });
+
+    if (cursor) params.set('cursor', cursor);
+
+    return apiRequest<ArchiveImportList>(`/v1/archive-imports?${params}`, {
+      signal,
+    });
+  },
   reserveArchiveImport: (input, idempotencyKey) =>
     apiRequest<ReserveArchiveResponse>('/v1/archive-imports', {
       method: 'POST',
@@ -90,8 +104,8 @@ export const httpApi: GhostpostApi = {
     apiRequest<ScanStatus>(`/v1/scans/${encodeURIComponent(id)}`),
   getDashboard: (scanId) =>
     apiRequest<DashboardData>(`/v1/dashboard${query({ scanId })}`),
-  getReviewList: (values: ReviewListQuery = {}) =>
-    apiRequest<ReviewListData>(`/v1/flags${query(values)}`),
+  getReviewList: (values: ReviewListQuery = {}, signal) =>
+    apiRequest<ReviewListData>(`/v1/flags${query(values)}`, { signal }),
   getFlaggedPost: (id) =>
     apiRequest<FlaggedPost>(`/v1/flags/${encodeURIComponent(id)}`),
   applyReviewAction: (id, action, expectedStatus, idempotencyKey) =>

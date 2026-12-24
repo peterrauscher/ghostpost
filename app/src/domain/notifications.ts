@@ -1,0 +1,96 @@
+import type { LifecycleGate } from '@/domain/lifecycle';
+import type { ScanStatus } from '@/domain/types';
+import type { Entitlement } from '@/services/api/types';
+
+export type NotificationKind = 'scan' | 'scan-stopped' | 'usage' | 'news';
+
+export type NotificationHref =
+  | '/review'
+  | '/(tabs)'
+  | '/(tabs)/scan'
+  | '/profile';
+
+export interface AppNotification {
+  /** Stable: read state is stored by id, so a new id means a new notification. */
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  /** When it happened; current-state nudges have none and sort first. */
+  at?: string;
+  href?: NotificationHref;
+}
+
+/** Product news shipped with the app, newest first. */
+export const ANNOUNCEMENTS: AppNotification[] = [
+  {
+    id: 'news:2026-12-profile',
+    kind: 'news',
+    title: 'Choose which accounts to scan',
+    body: 'Add or remove X and Reddit from your profile at any time.',
+    // Noon UTC keeps the announced calendar date in every user's time zone.
+    at: '2026-12-21T12:00:00Z',
+    href: '/profile',
+  },
+  {
+    id: 'news:2026-12-more-platforms',
+    kind: 'news',
+    title: 'More networks are on the way',
+    body: 'Instagram, TikTok and Facebook support is coming soon.',
+    at: '2026-12-12T12:00:00Z',
+  },
+];
+
+/** Nudge once the plan is down to its last scan. */
+const USAGE_NUDGE_AT = 1;
+
+/** The feed, derived from the account's current scan and plan plus shipped news. */
+export function buildNotifications({
+  scan,
+  entitlement,
+  gate,
+}: {
+  scan?: ScanStatus | null;
+  entitlement?: Entitlement;
+  gate: LifecycleGate;
+}): AppNotification[] {
+  const items: AppNotification[] = [];
+  const left = entitlement?.capabilities.rescansRemaining;
+
+  if (left != null && left <= USAGE_NUDGE_AT)
+    items.push({
+      id: `usage:${left}`,
+      kind: 'usage',
+      title: left === 0 ? 'You’re out of scans' : '1 scan left',
+      body:
+        left === 0
+          ? 'Upgrade to keep scanning new posts.'
+          : 'Upgrade for unlimited scans before you run out.',
+      href: '/profile',
+    });
+
+  if (scan?.status === 'succeeded')
+    items.push({
+      id: `scan:${scan.id}:succeeded`,
+      kind: 'scan',
+      title: 'Scan complete',
+      body: 'Your results are ready to review.',
+      at: scan.finishedAt ?? scan.createdAt,
+      href: gate === 'app' ? '/review' : '/(tabs)',
+    });
+  else if (scan?.status === 'failed' || scan?.status === 'cancelled')
+    items.push({
+      id: `scan:${scan.id}:${scan.status}`,
+      kind: 'scan-stopped',
+      title: 'Your scan stopped',
+      body: 'Start it again from the Scan tab.',
+      at: scan.finishedAt ?? scan.createdAt,
+      href: '/(tabs)/scan',
+    });
+
+  const dated = [...items.filter((item) => item.at), ...ANNOUNCEMENTS].sort(
+    (a, b) => (b.at ?? '').localeCompare(a.at ?? ''),
+  );
+
+  return [...items.filter((item) => !item.at), ...dated];
+}

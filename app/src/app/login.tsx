@@ -1,9 +1,16 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { AppText, BackButton, Button, Screen } from '@/components';
 import { useAuth } from '@/providers/auth-provider';
-import { errorMessage } from '@/components/onboarding/OnboardingKit';
+import { InlineError } from '@/components/primitives/InlineError';
+import { TextField } from '@/components/primitives/TextField';
+import {
+  useWebAuthViewport,
+  webAuthScreenProps,
+} from '@/components/primitives/mobileWeb';
+import { useFailureToast } from '@/features/failure-toast';
+import { errorMessage } from '@/services/api/problem';
 import { colors } from '@/theme';
 
 export default function LoginScreen() {
@@ -11,6 +18,9 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const reportFailure = useFailureToast();
+
+  useWebAuthViewport();
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
@@ -23,48 +33,46 @@ export default function LoginScreen() {
       await auth.requestCode(email);
       router.push('/login/code');
     } catch (cause: unknown) {
-      setError(
-        errorMessage(
-          cause instanceof Error ? cause : null,
-          'Could not send a sign-in code. Please try again.',
-        ),
-      );
+      if (!reportFailure(cause))
+        setError(
+          errorMessage(
+            cause,
+            'Could not send a sign-in code. Please try again.',
+          ),
+        );
     } finally {
       setSending(false);
     }
   };
 
   return (
-    <Screen tone="welcome">
+    <Screen tone="welcome" {...webAuthScreenProps}>
       <View style={styles.header}>
         <BackButton onPress={() => router.back()} />
       </View>
       <View style={styles.content}>
-        <AppText variant="title" align="center">
+        <AppText accessibilityRole="header" variant="title" align="center">
           log in
         </AppText>
         <AppText variant="bodyRegular" color={colors.muted} align="center">
-          Enter your email and we&apos;ll send a six-digit code. Signing in and
-          signing up work the same way.
+          We’ll email you a six-digit code to sign in or create an account.
         </AppText>
-        <TextInput
-          accessibilityLabel="Email address"
+        <TextField
+          label="Email address"
           autoCapitalize="none"
           autoComplete="email"
           autoCorrect={false}
+          {...(Platform.OS === 'web' && {
+            enterKeyHint: 'send' as const,
+            onSubmitEditing: () => void continueToCode(),
+          })}
           inputMode="email"
           keyboardType="email-address"
           onChangeText={setEmail}
           placeholder="you@example.com"
-          placeholderTextColor={colors.chevronMuted}
-          style={styles.input}
           value={email}
         />
-        {error ? (
-          <AppText variant="caption" color={colors.accentDeep} align="center">
-            {error}
-          </AppText>
-        ) : null}
+        <InlineError message={error} align="center" />
       </View>
       <View style={styles.footer}>
         <Button
@@ -80,17 +88,6 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   header: { paddingTop: 8 },
-  content: { flex: 1, justifyContent: 'center', gap: 14, paddingHorizontal: 8 },
-  input: {
-    alignSelf: 'stretch',
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderRadius: 16,
-    borderWidth: 1,
-    color: colors.fg,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    fontSize: 16,
-  },
+  content: { flex: 1, justifyContent: 'center', gap: 14 },
   footer: { paddingBottom: 12 },
 });

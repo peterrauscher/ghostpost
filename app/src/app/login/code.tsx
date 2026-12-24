@@ -1,8 +1,14 @@
-import { ProblemError } from '@/services/api/problem';
+import { errorMessage, ProblemError } from '@/services/api/problem';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, TextInput, View } from 'react-native';
 import { AppText, BackButton, Button, Screen } from '@/components';
+import { InlineError } from '@/components/primitives/InlineError';
+import {
+  useWebAuthViewport,
+  webAuthScreenProps,
+} from '@/components/primitives/mobileWeb';
+import { useFailureToast } from '@/features/failure-toast';
 import { useAuth } from '@/providers/auth-provider';
 import { colors } from '@/theme';
 
@@ -38,12 +44,13 @@ function verifyFailure(cause: unknown): VerifyFailure {
     }
   }
 
-  const message =
-    cause instanceof Error && cause.message
-      ? cause.message
-      : 'Could not verify the code. Please try again.';
-
-  return { message, flowAlive: true };
+  return {
+    message: errorMessage(
+      cause,
+      'Could not verify the code. Please try again.',
+    ),
+    flowAlive: true,
+  };
 }
 
 export default function LoginCodeScreen() {
@@ -51,8 +58,12 @@ export default function LoginCodeScreen() {
   const [code, setCode] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const reportFailure = useFailureToast();
   const [resendIn, setResendIn] = useState(RESEND_COOLDOWN_SECS);
+  const [resending, setResending] = useState(false);
   const inputRef = useRef<TextInput>(null);
+
+  useWebAuthViewport();
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -76,18 +87,22 @@ export default function LoginCodeScreen() {
       await auth.verifyCode(code);
       router.replace('/');
     } catch (cause: unknown) {
-      const failure = verifyFailure(cause);
-      setError(failure.message);
-      setCode('');
+      // Server trouble: keep the typed code so the user can retry it as-is.
+      if (!reportFailure(cause)) {
+        const failure = verifyFailure(cause);
+        setError(failure.message);
+        setCode('');
 
-      if (!failure.flowAlive) router.replace('/login');
+        if (!failure.flowAlive) router.replace('/login');
+      }
     } finally {
       setVerifying(false);
     }
   };
 
   const resend = async () => {
-    if (resendIn > 0 || !email) return;
+    if (resendIn > 0 || !email || resending) return;
+    setResending(true);
     setError(null);
 
     try {
@@ -96,11 +111,12 @@ export default function LoginCodeScreen() {
       setCode('');
       setError(null);
     } catch (cause: unknown) {
-      setError(
-        cause instanceof Error && cause.message
-          ? cause.message
-          : 'Could not resend the code. Please try again.',
-      );
+      if (!reportFailure(cause))
+        setError(
+          errorMessage(cause, 'Could not resend the code. Please try again.'),
+        );
+    } finally {
+      setResending(false);
     }
   };
 
@@ -109,40 +125,42 @@ export default function LoginCodeScreen() {
     : 'your email';
 
   return (
-    <Screen tone="welcome">
+    <Screen tone="welcome" {...webAuthScreenProps}>
       <View style={styles.header}>
         <BackButton onPress={() => router.back()} />
       </View>
       <View style={styles.content}>
-        <AppText variant="title" align="center">
+        <AppText accessibilityRole="header" variant="title" align="center">
           check your email
         </AppText>
         <AppText variant="bodyRegular" color={colors.muted} align="center">
           We sent a six-digit code to {maskedEmail}. It expires in ten minutes.
         </AppText>
-        <TextInput
-          accessibilityLabel="Sign-in code"
-          keyboardType="number-pad"
-          inputMode="numeric"
-          maxLength={6}
-          onChangeText={setCode}
-          placeholder="••••••"
-          placeholderTextColor={colors.chevronMuted}
-          ref={inputRef}
-          style={styles.input}
-          value={code}
-        />
-        {error ? (
-          <AppText variant="caption" color={colors.accentDeep} align="center">
-            {error}
+        <View style={styles.field}>
+          <AppText aria-hidden variant="caption" weight="600">
+            Sign-in code
           </AppText>
-        ) : null}
-        <AppText
-          align="center"
-          color={resendIn > 0 ? colors.chevronMuted : colors.accentDeep}
-          variant="caption">
-          {resendIn > 0 ? `resend code in ${resendIn}s` : ''}
-        </AppText>
+          <TextInput
+            accessibilityLabel="Sign-in code"
+            {...(Platform.OS === 'web' && {
+              autoCapitalize: 'none' as const,
+              autoComplete: 'one-time-code' as const,
+              autoCorrect: false,
+              enterKeyHint: 'done' as const,
+              onSubmitEditing: () => void verify(),
+            })}
+            keyboardType="number-pad"
+            inputMode="numeric"
+            maxLength={6}
+            onChangeText={setCode}
+            placeholder="••••••"
+            placeholderTextColor={colors.muted}
+            ref={inputRef}
+            style={styles.input}
+            value={code}
+          />
+        </View>
+        <InlineError message={error} align="center" />
       </View>
       <View style={styles.footer}>
         <Button
@@ -151,13 +169,30 @@ export default function LoginCodeScreen() {
           disabled={!/^\d{6}$/.test(code)}
           loading={verifying}
         />
-        {resendIn <= 0 ? (
+        <View>
           <Button
             label="resend code"
+            accessibilityLabel={
+              resendIn > 0
+                ? `resend code in ${resendIn} seconds`
+                : 'resend code'
+            }
             onPress={() => void resend()}
-            variant="dark"
+            disabled={resendIn > 0 || !email || verifying}
+            loading={resending}
+            variant="secondary"
           />
-        ) : null}
+          {resendIn > 0 ? (
+            <View style={styles.countdownSlot} pointerEvents="none" aria-hidden>
+              <AppText
+                variant="caption"
+                color={colors.inactiveInk}
+                style={styles.countdown}>
+                {String(resendIn).padStart(2, '0')}s
+              </AppText>
+            </View>
+          ) : null}
+        </View>
       </View>
     </Screen>
   );
@@ -165,15 +200,27 @@ export default function LoginCodeScreen() {
 
 const styles = StyleSheet.create({
   header: { paddingTop: 8 },
-  content: { flex: 1, justifyContent: 'center', gap: 14, paddingHorizontal: 8 },
+  countdownSlot: {
+    position: 'absolute',
+    top: 0,
+    right: 16,
+    bottom: 0,
+    justifyContent: 'center',
+  },
+  countdown: {
+    fontVariant: ['tabular-nums'],
+  },
+  content: { flex: 1, justifyContent: 'center', gap: 14 },
+  field: { gap: 6 },
   input: {
     alignSelf: 'stretch',
     backgroundColor: colors.surface,
-    borderColor: colors.border,
+    borderColor: colors.controlBorder,
     borderRadius: 16,
     borderWidth: 1,
     color: colors.fg,
     fontSize: 24,
+    fontVariant: ['tabular-nums'],
     letterSpacing: 8,
     paddingHorizontal: 16,
     paddingVertical: 14,

@@ -1,0 +1,90 @@
+name: Heimdall
+
+# Only run the workflow, instructions and reviewer from master. Never check out
+# a PR head or run its code with the model key or a write token.
+on:
+  pull_request_target:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+
+concurrency:
+  group: heimdall-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PR: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      # pull_request_target runs on the base. Report progress on the PR head.
+      - name: Collect patches for this revision
+        id: patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --silent "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f context=Heimdall -f state=pending -f target_url="$RUN_URL"
+          receipt=$(gh api --paginate "$PR/reviews?per_page=100" --jq "
+            .[] | select(.commit_id == \"$HEAD_SHA\" and .user.login == \"github-actions[bot]\"
+              and .state == \"COMMENTED\" and (.body | startswith(\"<!-- heimdall\"))) | .id")
+          if [[ -n $receipt ]]; then
+            echo 'Already reviewed this revision.'
+            exit 0
+          fi
+          gh api --paginate --slurp "$PR/files?per_page=100" > "$RUNNER_TEMP/patches.json"
+          [[ $(gh api "$PR" --jq .head.sha) == "$HEAD_SHA" ]] || { echo 'PR head changed'; exit 1; }
+          echo 'review=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        if: steps.patches.outputs.review == 'true'
+        with:
+          persist-credentials: false
+      - name: Install Heimdall
+        if: steps.patches.outputs.review == 'true'
+        env:
+          HEIMDALL_SHA: '823305c9ac5acaa7c9318fe87f6a91ebd6da23e0'
+        run: |
+          [[ $HEIMDALL_SHA =~ ^[0-9a-f]{40}$ ]] || { echo 'Pin a full Heimdall commit SHA' >&2; exit 1; }
+          curl --fail --silent --show-error \
+            "https://raw.githubusercontent.com/peterrauscher/heimdall/$HEIMDALL_SHA/src/heimdall.ts" \
+            -o "$RUNNER_TEMP/heimdall.ts"
+      - uses: oven-sh/setup-bun@v2
+        if: steps.patches.outputs.review == 'true'
+        with:
+          bun-version: 1.4.5
+      - name: Install OMP
+        if: steps.patches.outputs.review == 'true'
+        run: bun add --global @oh-my-pi/pi-coding-agent@19.7.0
+      - name: Review with Heimdall
+        if: steps.patches.outputs.review == 'true'
+        env:
+          OPENCODE_API_KEY: ${{ secrets.HEIMDALL_OPENCODE_API_KEY }}
+          FILE_COUNT: ${{ github.event.pull_request.changed_files }}
+        run: |
+          : "${OPENCODE_API_KEY:?Set the HEIMDALL_OPENCODE_API_KEY Actions secret for Heimdall}"
+          bun "$RUNNER_TEMP/heimdall.ts" < "$RUNNER_TEMP/patches.json" > "$RUNNER_TEMP/review.json"
+      - name: Submit a comment review on the unchanged head
+        if: steps.patches.outputs.review == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "$PR" --jq 'select(.state == "open" and (.draft | not)) | .head.sha')
+          [[ $head == "$HEAD_SHA" ]] || { echo 'PR is no longer ready at this revision'; exit 1; }
+          gh api --silent --method POST "$PR/reviews" --input "$RUNNER_TEMP/review.json"
+      - name: Report completion on the reviewed SHA
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ job.status == 'success' && 'success' || 'failure' }}
+        run: gh api --silent "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f context=Heimdall -f state="$RESULT" -f target_url="$RUN_URL"

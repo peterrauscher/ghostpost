@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# The single source for the fast checks: the pre-commit hook and CI both run
-# these, so the two gates cannot drift. CI additionally runs the slow checks
-# (backend clippy + tests, app jest) that stay out of commit time.
+# Shared static gates. Tests, Clippy and browser journeys stay out of commit time.
 set -euo pipefail
 
 # Resolve the root from this file, not from git: inside a linked worktree git
@@ -11,14 +9,20 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
 case "${1:-}" in
-  backend)
-    (cd backend && cargo fmt --all -- --check)
+  backend|evals)
+    echo "Checking $1 formatting"
+    (cd "$1" && cargo fmt --all -- --check)
     ;;
   app)
+    echo "Checking app formatting, lint and types"
     (cd app && npm run format:check && npm run lint && npm run typecheck)
     ;;
+  landing)
+    echo "Checking landing and Worker types"
+    (cd landing && PUBLIC_SITE_URL=https://getghostpost.com bun run check)
+    ;;
   *)
-    echo "usage: scripts/check.sh backend|app" >&2
+    echo "usage: scripts/check.sh app|backend|evals|landing" >&2
     exit 2
     ;;
 esac

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ApiError, errorFromResponse } from './problem';
+import { ApiError, NetworkError, errorFromResponse } from './problem';
 
 const CsrfResponseSchema = z.object({
   token: z.string().optional(),
@@ -28,8 +28,22 @@ export function createApiClient(deps: ApiClientDeps) {
   let csrfToken: string | null = null;
   let refreshFlight: Promise<boolean> | null = null;
 
+  /** Every request goes through here: a rejected fetch means the request
+   * never got an HTTP answer. Caller aborts stay AbortErrors. */
+  async function send(
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> {
+    try {
+      return await deps.fetch(input, init);
+    } catch (cause) {
+      if (init?.signal?.aborted) throw cause;
+      throw new NetworkError({ cause });
+    }
+  }
+
   async function fetchCsrf(): Promise<string> {
-    const response = await deps.fetch(`${deps.baseUrl}/v1/auth/csrf`, {
+    const response = await send(`${deps.baseUrl}/v1/auth/csrf`, {
       credentials: 'include',
     });
 
@@ -58,7 +72,7 @@ export function createApiClient(deps: ApiClientDeps) {
         if (isWeb)
           headers.set('X-CSRF-Token', csrfToken ?? (await fetchCsrf()));
 
-        const response = await deps.fetch(`${deps.baseUrl}/v1/auth/refresh`, {
+        const response = await send(`${deps.baseUrl}/v1/auth/refresh`, {
           method: 'POST',
           headers,
           credentials: 'include',
@@ -113,7 +127,7 @@ export function createApiClient(deps: ApiClientDeps) {
       if (requiresCsrf)
         headers.set('X-CSRF-Token', csrfToken ?? (await fetchCsrf()));
 
-      const response = await deps.fetch(`${deps.baseUrl}${path}`, {
+      const response = await send(`${deps.baseUrl}${path}`, {
         ...options,
         method,
         headers,

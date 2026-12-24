@@ -5,13 +5,22 @@ import { identityKeys } from '@/features/query-keys';
 import { useAuth } from '@/providers/auth-provider';
 import { api } from '@/services/api';
 import { ApiError } from '@/services/api/problem';
-import type { ArchiveImport } from '@/services/api/types';
+import {
+  isArchiveProcessing,
+  type ArchiveImport,
+  type Entitlement,
+} from '@/services/api/types';
+import type { ScanStatus } from '@/domain/types';
 
 interface LifecycleContextValue {
   gate: LifecycleGate;
   loading: boolean;
   imports: ArchiveImport[];
-  readyImportIds: string[];
+  archiveLoadFailed: boolean;
+  /** The account's current plan; undefined until loaded. */
+  entitlement?: Entitlement;
+  /** The latest scan; null when there has never been one. */
+  scan?: ScanStatus | null;
   refetch(): Promise<void>;
 }
 
@@ -31,13 +40,22 @@ export function LifecycleProvider({ children }: { children: ReactNode }) {
 
   const imports = useQuery({
     queryKey: identityKeys.imports(g, u),
-    queryFn: () => api.listArchiveImports(),
+    queryFn: async ({ signal }) => {
+      const rows: ArchiveImport[] = [];
+      let cursor: string | undefined;
+
+      do {
+        const page = await api.listArchiveImports(cursor, signal);
+
+        for (const item of page.items) rows.push(item);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+
+      return rows;
+    },
     enabled,
     refetchInterval: (query) =>
-      query.state.data?.items.some(
-        (item) =>
-          !['ready', 'failed', 'deleted', 'cancelled'].includes(item.status),
-      )
+      query.state.data?.some((item) => isArchiveProcessing(item.status))
         ? 1500
         : false,
   });
@@ -66,10 +84,11 @@ export function LifecycleProvider({ children }: { children: ReactNode }) {
     enabled,
   });
 
-  const rows = imports.data?.items ?? [];
+  const rows = imports.data ?? [];
 
   const gate = deriveLifecycleGate({
     authenticated: auth.status === 'authenticated',
+    needsName: !!auth.user && !auth.user.firstName,
     onboarding: onboarding.data,
     imports: rows,
     scan: scan.data,
@@ -83,15 +102,13 @@ export function LifecycleProvider({ children }: { children: ReactNode }) {
         (query) => query.isPending,
       ));
 
-  const readyImportIds = rows
-    .filter((item) => item.status === 'ready')
-    .map((item) => item.id);
-
   const value: LifecycleContextValue = {
     gate,
     loading,
     imports: rows,
-    readyImportIds,
+    archiveLoadFailed: imports.isError && !imports.data,
+    entitlement: entitlement.data,
+    scan: scan.data,
     refetch: async () => {
       await Promise.all([
         onboarding.refetch(),
