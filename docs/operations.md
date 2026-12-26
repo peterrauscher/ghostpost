@@ -327,10 +327,13 @@ capture and user identification off. For external uptime, monitor
 Postgres, not worker progress. The backup already pings Healthchecks.io.
 
 `npm run deploy:web` tags errors with the first 12 characters of the commit,
-as does the API. To upload app source maps, export `SENTRY_ORG` (organization
-slug) and `SENTRY_AUTH_TOKEN` (organization build token) alongside the app DSN
-in the build shell. For native builds, set these before Expo prebuild. Never
-put the token in a public variable, the VPS env file or source control.
+as does the API. For source maps, set `EXPO_PUBLIC_SENTRY_DSN`, `SENTRY_ORG`
+(organization slug) and `SENTRY_AUTH_TOKEN` (Sentry organization token with
+`org:ci`) in `app/.env.production.local` (mode 600, gitignored) or export
+them in the build shell. Web deploys upload maps to `ghostpost-app` and
+remove them before publishing. For native builds, provide the variables
+before Expo prebuild and during the release build. Never put the token in
+a public variable, the VPS env file or source control.
 Expo reports JavaScript exceptions on web, Android and iOS. Native OS crash
 reports bypass the JavaScript filter and are disabled.
 
@@ -537,7 +540,9 @@ deletion against the deployed app in Chromium and mobile WebKit; see
 [the app E2E instructions](../app/README.md#authentication-browser-e2e). Run
 `npm run test:e2e` from `app/` with `E2E_BASE_URL` and `E2E_WORKOS_API_KEY`
 loaded from your secret store. The HTML report, journey evidence, screenshots,
-and videos are retained in `app/e2e/artifacts/`; failed runs also retain traces.
+and videos are retained in `app/e2e/artifacts/`; failed local runs also retain
+traces. CI records none, because traces contain session cookies and its
+artifacts are public.
 
 The `app-auth-e2e` GitHub workflow runs daily, manually, and on every web app
 release: `npm --prefix app run deploy:web` records the release in the `app`

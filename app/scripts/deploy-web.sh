@@ -46,16 +46,36 @@ trap finish EXIT
 
 dep_id="$(record "${start[@]}")"
 
+# Expo and its Sentry uploader load .env.production.local in their own
+# processes. Keep the token out of the parent shell and Wrangler.
+upload_maps="$(NODE_ENV=production node -e '
+  require("@expo/env").load(process.cwd(), { silent: true });
+  const { EXPO_PUBLIC_SENTRY_DSN, SENTRY_AUTH_TOKEN, SENTRY_ORG } = process.env;
+  if (EXPO_PUBLIC_SENTRY_DSN && SENTRY_AUTH_TOKEN) {
+    if (!SENTRY_ORG) throw new Error("Set SENTRY_ORG to upload Expo source maps");
+    process.stdout.write("yes");
+  }
+')"
+
+# Metro's cache ignores EXPO_PUBLIC_* changes, so a cached module can carry
+# another build's API URL or DSN. Always rebuild, and check before publishing.
 rm -rf dist
-if [[ -n "${EXPO_PUBLIC_SENTRY_DSN:-}" && -n "${SENTRY_AUTH_TOKEN:-}" ]]; then
-  : "${SENTRY_ORG:?Set SENTRY_ORG to upload Expo source maps}"
-  export SENTRY_PROJECT=ghostpost-app
-  expo export --platform web --source-maps
-  SENTRY_RELEASE="$EXPO_PUBLIC_SENTRY_RELEASE" sentry-expo-upload-sourcemaps dist
+if [[ "$upload_maps" == yes ]]; then
+  expo export --platform web --clear --source-maps
+  if ! grep -rqF --include='*.js' -- "$EXPO_PUBLIC_SENTRY_RELEASE" dist/_expo/static/js/web; then
+    echo "Bundle is missing release $EXPO_PUBLIC_SENTRY_RELEASE; refusing to publish" >&2
+    exit 1
+  fi
+  NODE_ENV=production SENTRY_PROJECT=ghostpost-app SENTRY_RELEASE="$EXPO_PUBLIC_SENTRY_RELEASE" \
+    sentry-expo-upload-sourcemaps dist
   # Never publish source maps with the static assets.
   find dist -type f -name '*.map' -delete
 else
-  expo export --platform web
+  expo export --platform web --clear
+fi
+if ! grep -rqF --include='*.js' -- "$EXPO_PUBLIC_API_URL" dist/_expo/static/js/web; then
+  echo "Bundle does not target $EXPO_PUBLIC_API_URL; refusing to publish" >&2
+  exit 1
 fi
 node scripts/prepare-web-dist.mjs
 wrangler deploy

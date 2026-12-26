@@ -34,7 +34,8 @@ export default defineConfig({
     actionTimeout: 20_000,
     navigationTimeout: 30_000,
     screenshot: 'only-on-failure',
-    trace: 'retain-on-failure',
+    // Traces record session cookies, and CI artifacts are public.
+    trace: process.env.CI ? 'off' : 'retain-on-failure',
     video: 'on',
   },
   projects: [

@@ -104,8 +104,9 @@ require human verification; the suite does not solve or disable it.
 
 Evidence is retained under ignored `e2e/artifacts/`: an HTML report, machine-readable
 results, a per-scenario `journey.json`, completion screenshots, and videos.
-Failures also retain screenshots and Playwright traces. Treat artifacts as
-sensitive test-account session data; do not commit or publish them.
+Failures also retain screenshots. Local failures keep Playwright traces, which
+contain test-account session cookies; do not commit or publish them. CI records
+no traces because anyone signed in to GitHub can download its artifacts.
 
 `.github/workflows/app-e2e.yml` runs manually, daily, and when a web app release
 succeeds: `npm run deploy:web` records itself in the `app` GitHub deployment
