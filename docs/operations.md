@@ -540,7 +540,9 @@ deletion against the deployed app in Chromium and mobile WebKit; see
 [the app E2E instructions](../app/README.md#authentication-browser-e2e). Run
 `npm run test:e2e` from `app/` with `E2E_BASE_URL` and `E2E_WORKOS_API_KEY`
 loaded from your secret store. The HTML report, journey evidence, screenshots,
-and videos are retained in `app/e2e/artifacts/`; failed runs also retain traces.
+and videos are retained in `app/e2e/artifacts/`; failed local runs also retain
+traces. CI records none, because traces contain session cookies and its
+artifacts are public.
 
 The `app-auth-e2e` GitHub workflow runs daily, manually, and on every web app
 release: `npm --prefix app run deploy:web` records the release in the `app`
