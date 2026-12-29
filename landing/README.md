@@ -114,7 +114,7 @@ The test suite builds the site, migrates the local D1 database, serves everythin
   - the rate limit
   - the no-JavaScript fallback
 - that there's no horizontal overflow, and that the header and signup controls stay inside their containers
-- the homepage type roles from 1440px down to 320px
+- that the hero's waitlist action (and scan screen on tablets and desktops) fits before scrolling
 - the shared header, footer and controls on the FAQ and contact pages
 - discoverability: robots, sitemap, llms.txt, manifest, the social card size, JSON-LD, and `noindex` on utility pages
 
