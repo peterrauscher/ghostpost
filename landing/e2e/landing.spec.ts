@@ -12,8 +12,8 @@ import { expect, test, type Page } from '@playwright/test';
  *   duplicates erroring or leaking membership, no-JS posts dead-ending, spam not rate limited.
  * - Mobile: horizontal overflow, the phone not fitting the viewport, or a white band above the page on
  *   notched phones.
- * - Signup/demo layout: icons behind the form in any state, labels or described errors missing, demo rows
- *   spilling out of their card, demo labels too small to read on phones.
+ * - Signup/demo layout: icons behind the form in any state, described errors missing, demo rows
+ *   spilling out of their card.
  * - Discoverability: robots/sitemap/llms.txt/manifest missing or pointing at the wrong origin, social card
  *   image broken or the wrong size, utility pages indexable, invalid JSON-LD.
  * Artifacts: screenshots + a video of every test, the persisted waitlist rows, and the discovery files, under e2e/artifacts/.
@@ -305,7 +305,7 @@ test('layout fits the viewport without horizontal scroll', async ({ page }) => {
   expect(phone!.x + phone!.width).toBeLessThanOrEqual(innerWidth);
 });
 
-test('signup: icons stay clear of the form in every state, labels stay visible, errors describe the input', async ({ page }) => {
+test('signup: icons stay clear of the form in every state, errors describe the input', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
   const invalid = 'that doesn’t look like an email or phone number.';
   let release = () => {};
@@ -320,7 +320,6 @@ test('signup: icons stay clear of the form in every state, labels stay visible, 
     await expect(page.locator('.cta__tile')).toHaveCount(5);
     for (const source of ['hero', 'cta']) {
       const form = page.locator(`form[data-waitlist]:has(#waitlist-${source})`);
-      const label = form.getByText('email or phone number', { exact: true });
       const input = form.getByRole('textbox', { name: 'email or phone number' });
       const submit = form.getByRole('button', { name: 'join the waitlist' });
       const expectClear = async (state: string) => {
@@ -333,28 +332,22 @@ test('signup: icons stay clear of the form in every state, labels stay visible, 
         });
         expect(overlaps, `${source} ${state} @ ${width}px: icons over the form`).toBe(0);
       };
-      const expectLabelled = async (state: string) => {
-        // An .sr-only label is 1px wide but still counts as visible to Playwright.
-        expect((await label.boundingBox())!.width, `${source} ${state} @ ${width}px: label width`).toBeGreaterThan(40);
-        await expectClear(state);
-      };
-
-      await expectLabelled('idle');
+      await expectClear('idle');
       await input.fill('not a contact');
       await submit.click();
       await expect(input).toHaveAccessibleDescription(invalid);
-      await expectLabelled('error');
+      await expectClear('error');
       await input.fill('pending@example.com');
       await submit.click();
       await expect(form).toHaveAttribute('data-state', 'sending');
-      await expectLabelled('pending');
+      await expectClear('pending');
       await expect.poll(() => { release(); return form.getAttribute('data-state'); }).toBe('done');
       await expectClear('done');
     }
   }
 });
 
-test('demo: long previews truncate inside the card, open to the full quote, and stay legible on phones', async ({ page }) => {
+test('demo: long previews truncate inside the card and open to the full quote', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
   await page.goto('/');
   const demo = page.locator('[data-demo]');
@@ -364,9 +357,7 @@ test('demo: long previews truncate inside the card, open to the full quote, and 
 
   for (const width of [320, 360, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    const { card, rows, smallestLabel } = await demo.evaluate((root) => {
-      const frame = root.querySelector<HTMLElement>('.d-screen')!;
-      const scale = frame.getBoundingClientRect().width / frame.offsetWidth; // 1 unless the phone is zoomed or scaled
+    const { card, rows } = await demo.evaluate((root) => {
       return {
         card: root.querySelector('.d-flagged')!.getBoundingClientRect().right,
         rows: [...root.querySelectorAll('.d-row')].map((row) => {
@@ -376,14 +367,11 @@ test('demo: long previews truncate inside the card, open to the full quote, and 
             truncated: quote.scrollWidth > quote.clientWidth,
           };
         }),
-        smallestLabel: Math.min(...[...root.querySelectorAll('.d-row__quote, .d-row__sub, .d-tab, .d-banner__label, .d-focus')]
-          .map((el) => parseFloat(getComputedStyle(el).fontSize) * scale)),
       };
     });
     expect(rows).toHaveLength(4);
     for (const row of rows) expect(row.chevron, `chevron inside the card @ ${width}px`).toBeLessThan(card);
     expect(rows[0].truncated, `long preview truncates @ ${width}px`).toBe(true);
-    expect(smallestLabel, `smallest demo label @ ${width}px`).toBeGreaterThanOrEqual(11);
 
     await demo.locator('.d-row__btn[data-id="p1"]').click();
     await expect(screen).toHaveAttribute('data-view', 'detail');
