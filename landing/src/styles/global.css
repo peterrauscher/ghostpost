@@ -58,13 +58,52 @@
   --font: 'SN Pro', ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Marketing type scale: desktop sizes; mobile values live in the 767px query below. */
+  --text-hero: 72px;
+  --text-closing: 56px;
+  --text-section: 40px;
+  --text-feature: 36px;
+  --text-quote: 32px;
+  --text-stat: 64px;
+  --text-lead: 20px;
+  --text-body: 16px;
+  --text-control: 16px;
+  --text-fine: 14px;
+
+  /* Homepage sections use four weights: text, labels/navigation, controls, headings. */
+  --weight-text: 400;
+  --weight-label: 500;
+  --weight-control: 600;
+  --weight-heading: 700;
+
+  /* 4px base spacing scale for marketing sections and component gaps. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+  --space-32: 128px;
 }
 
 @media (max-width: 1279px) {
   :root { --gutter: 48px; }
 }
 @media (max-width: 767px) {
-  :root { --gutter: 24px; }
+  :root {
+    --gutter: 24px;
+    --text-hero: 44px;
+    --text-closing: 36px;
+    --text-section: 30px;
+    --text-feature: 28px;
+    --text-quote: 24px;
+    --text-stat: 48px;
+    --text-lead: 18px;
+  }
 }
 
 *,
@@ -84,7 +123,8 @@ body {
   background: var(--page-canvas);
   color: var(--fg);
   font-family: var(--font);
-  font-size: 16px;
+  font-size: var(--text-body);
+  font-weight: var(--weight-text);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -127,9 +167,9 @@ ul { padding: 0; list-style: none; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-2);
   border-radius: 999px;
-  font-weight: 650;
+  font-weight: var(--weight-control);
   letter-spacing: -0.01em;
   line-height: 1;
   white-space: nowrap;
@@ -162,9 +202,9 @@ ul { padding: 0; list-style: none; }
   color: var(--accent-deep);
   box-shadow: 0 10px 30px rgb(40 20 80 / 0.22);
 }
-.pill--sm { height: 36px; padding: 0 16px; font-size: 14px; }
-.pill--md { height: 40px; padding: 0 18px; font-size: 14px; }
-.pill--lg { height: 52px; padding: 0 26px; font-size: 16px; }
+.pill--sm { height: 36px; padding: 0 var(--space-4); font-size: var(--text-control); }
+.pill--md { height: 40px; padding: 0 var(--space-4); font-size: var(--text-control); }
+.pill--lg { height: 52px; padding: 0 var(--space-6); font-size: var(--text-control); }
 
 /* Scroll reveal: content fades up once. Without JS or with reduced motion it is simply visible. */
 .js [data-reveal] {

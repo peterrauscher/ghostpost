@@ -14,6 +14,8 @@ import { expect, test, type Page } from '@playwright/test';
  *   and tablets (phones show copy first), or the demo clipped or squeezed beside the copy.
  * - Mobile: horizontal overflow, the phone not fitting the viewport, or a white band above the page on
  *   notched phones.
+ * - Narrow layouts: header or signup controls being clipped by containers that hide their own overflow.
+ * - Shared pages: FAQ/contact regressing on the shared header, footer, or pill controls.
  * - Discoverability: robots/sitemap/llms.txt/manifest missing or pointing at the wrong origin, social card
  *   image broken or the wrong size, utility pages indexable, invalid JSON-LD.
  * Artifacts: screenshots + a video of every test, the persisted waitlist rows, and the discovery files, under e2e/artifacts/.
@@ -308,6 +310,63 @@ test('layout fits the viewport without horizontal scroll', async ({ page }) => {
   const phone = await page.locator('.d-phone').boundingBox();
   expect(phone!.x).toBeGreaterThanOrEqual(0);
   expect(phone!.x + phone!.width).toBeLessThanOrEqual(innerWidth);
+});
+
+test('header and signup controls stay inside their containers at narrow widths', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
+  await page.goto('/');
+
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(scrollWidth, `horizontal overflow @ ${width}px`).toBeLessThanOrEqual(innerWidth);
+
+    // The fixed header and the clipped CTA card do not expand scrollWidth, so compare their contents with their containers.
+    const bar = (await page.locator('.header__bar').boundingBox())!;
+    const pill = (await page.locator('header .pill').boundingBox())!;
+    expect(pill.x, `header CTA left edge @ ${width}px`).toBeGreaterThanOrEqual(bar.x);
+    expect(pill.x + pill.width, `header CTA right edge @ ${width}px`).toBeLessThanOrEqual(bar.x + bar.width);
+
+    const card = (await page.locator('.cta__card').boundingBox())!;
+    for (const selector of ['.cta__title', '#join .wl__input', '#join .wl__submit']) {
+      const box = (await page.locator(selector).boundingBox())!;
+      expect(box.x, `${selector} left edge @ ${width}px`).toBeGreaterThanOrEqual(card.x);
+      expect(box.x + box.width, `${selector} right edge @ ${width}px`).toBeLessThanOrEqual(card.x + card.width);
+    }
+  }
+});
+
+test('FAQ and contact keep their shared layout and controls intact', async ({ page }) => {
+  const errors = collectErrors(page);
+  const viewport = page.viewportSize()!;
+  for (const [path, heading] of [['/faq', 'frequently asked questions'], ['/contact', 'get in touch']] as const) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
+    await expect(page.locator('header').getByRole('link', { name: 'join the waitlist' })).toBeVisible();
+    await expect(page.locator('footer').getByRole('link', { name: 'FAQ' })).toBeVisible();
+    for (const width of [320, viewport.width]) {
+      await page.setViewportSize({ width, height: viewport.height });
+      const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(scrollWidth, `${path} horizontal overflow @ ${width}px`).toBeLessThanOrEqual(width);
+    }
+  }
+
+  await page.goto('/faq');
+  const firstFaq = page.locator('.faq__item').first();
+  await expect(firstFaq).toHaveJSProperty('open', false);
+  await firstFaq.locator('summary').click();
+  await expect(firstFaq).toHaveJSProperty('open', true);
+  await expect(firstFaq.locator('.faq__content')).toBeVisible();
+
+  await page.goto('/contact');
+  await expect(page.locator('.contact-page__primary .pill')).toBeVisible();
+  const cards = page.locator('.contact-card__link');
+  await expect(cards).toHaveCount(3);
+  for (const link of await cards.all()) await expect(link).toHaveAttribute('href', /^mailto:/);
+  expect(errors).toEqual([]);
 });
 
 test('hero fits the waitlist action, and the scan screen from tablets up, before scrolling', async ({ page }) => {

@@ -45,7 +45,7 @@ const orbit = [
     position: relative;
     isolation: isolate;
     overflow: clip;
-    padding: 144px 0 160px;
+    padding: var(--space-32) 0;
     background: var(--grad-welcome);
   }
   .hero::after {
@@ -102,10 +102,10 @@ const orbit = [
   /* Orchid rhythm: title → 32 → lede → 32 → waitlist. */
 
   .hero__title {
-    font-size: clamp(42px, 7vw, 64px);
-    font-weight: 800;
+    font-size: var(--text-hero);
+    font-weight: var(--weight-heading);
     line-height: 1.02;
-    letter-spacing: -0.045em;
+    letter-spacing: -0.035em;
     text-wrap: balance;
   }
   .hero__accent {
@@ -117,8 +117,8 @@ const orbit = [
   }
   .hero__lede {
     max-width: min(92vw, 520px);
-    margin: 32px 0;
-    font-size: 17px;
+    margin: var(--space-8) 0;
+    font-size: var(--text-lead);
     line-height: 1.5;
     color: var(--muted);
     text-wrap: pretty;
@@ -126,7 +126,7 @@ const orbit = [
 
   .hero__stage {
     position: relative;
-    margin-top: 64px;
+    margin-top: var(--space-16);
   }
   .hero__tile {
     position: absolute;
@@ -156,11 +156,15 @@ const orbit = [
     .hero__copy { align-items: flex-start; }
     .hero__copy :global(.wl) {
       align-items: flex-start;
-      min-height: 142px; /* The success state is shorter; hold the height so the centred copy doesn't jump. */
+      min-height: 168px; /* Hold the idle form height so the centred copy doesn't shift on confirmation. */
     }
     .hero__copy :global(:is(.wl__status, .wl__fine)) { text-align: left; }
-    .hero__title { font-size: clamp(42px, 4.6vw, 64px); }
+    .hero__title { font-size: clamp(56px, 4.8vw, var(--text-hero)); }
     .hero__stage { margin-top: 0; }
+  }
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .hero { padding: var(--space-24) 0; }
+    .hero__stage { margin-top: var(--space-12); }
   }
   @media (min-width: 768px) {
     /* Scaled so the scan status lands above the fold on desktops and portrait tablets. */
@@ -171,8 +175,7 @@ const orbit = [
     .hero__tile { display: none; }
   }
   @media (max-width: 767px) {
-    .hero { padding: 104px 0 100px; }
-    .hero__lede { font-size: 16px; }
-    .hero__stage { margin-top: 40px; }
+    .hero { padding: var(--space-24) 0; }
+    .hero__stage { margin-top: var(--space-12); }
   }
 </style>
