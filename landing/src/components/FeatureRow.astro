@@ -33,7 +33,7 @@ const { id, eyebrow, title, body, bullets, reverse = false } = Astro.props;
 </article>
 
 <style>
-  /* Desktop rhythm: 440px media, 64px gap, title → 12 → body → 48 → list. */
+  /* Desktop rhythm: 440px media, 64px gap, label → 8 → title → 16 → body → 24 → list. */
   .feature {
     display: flex;
     align-items: center;
@@ -42,7 +42,7 @@ const { id, eyebrow, title, body, bullets, reverse = false } = Astro.props;
   .feature--reverse { flex-direction: row-reverse; }
   .feature__copy { flex: 1; min-width: 0; }
   .feature__eyebrow {
-    margin-bottom: var(--space-3);
+    margin-bottom: var(--space-2);
     font-size: var(--text-fine);
     font-weight: var(--weight-label);
     color: var(--accent);
@@ -56,7 +56,7 @@ const { id, eyebrow, title, body, bullets, reverse = false } = Astro.props;
   }
   .feature__body {
     max-width: 470px;
-    margin-top: var(--space-3);
+    margin-top: var(--space-4);
     font-size: var(--text-body);
     line-height: 1.5;
     color: var(--muted);
@@ -64,7 +64,7 @@ const { id, eyebrow, title, body, bullets, reverse = false } = Astro.props;
   }
   .feature__list {
     max-width: 470px;
-    margin-top: var(--space-12);
+    margin-top: var(--space-6);
   }
   .feature__list li {
     display: flex;
@@ -75,6 +75,8 @@ const { id, eyebrow, title, body, bullets, reverse = false } = Astro.props;
     font-weight: var(--weight-text);
     color: rgb(23 23 23 / 0.78);
   }
+  .feature__list li:first-child { padding-top: 0; }
+  .feature__list li:last-child { padding-bottom: 0; }
   .feature__list li + li { border-top: 1px solid var(--border); }
   .feature__icon {
     width: 26px;
@@ -102,6 +104,6 @@ const { id, eyebrow, title, body, bullets, reverse = false } = Astro.props;
     .feature__media { width: 100%; height: auto; aspect-ratio: 540 / 440; }
   }
   @media (max-width: 767px) {
-    .feature__list { margin-top: var(--space-8); }
+    .feature { gap: var(--space-8); }
   }
 </style>

@@ -11,7 +11,7 @@ Other notes:
 
 - Mascots and platform icons are imported from `../app/assets`, so the app stays the single source for them. Design tokens in `src/styles/global.css` copy `app/src/theme/tokens.ts`.
 - The phone demo (`src/components/PhoneDemo.astro` + `src/demo/`) is a live HTML copy of the app's scan, home, and flag-detail screens. It plays on its own while it's on screen, and the visitor takes over on their first tap.
-- Homepage type roles and the 4px spacing scale are the `--text-*`, `--weight-*` and `--space-*` tokens in `src/styles/global.css`. On desktop the page has 120px gutters, a 1200px column, 64px between text and media, 128px padding around the features band, and 64px between rows.
+- Homepage type roles and the 4px spacing scale are the `--text-*`, `--weight-*` and `--space-*` tokens in `src/styles/global.css`. On desktop the page has 120px gutters, a 1200px column, 64px between text and media, 96px padding around the features band, and 96px between rows.
 - Notched phones: the browser keeps a strip above the page for the status bar and fills it with the canvas background (`--page-canvas`, painted on `html` and `body`). Pages that open with the welcome gradient pass `canvas="var(--welcome-top)"` to `Base.astro` so that strip matches the top of the page instead of showing up as a white band.
 
 ## Search, social, and AI discoverability

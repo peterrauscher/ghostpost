@@ -15,7 +15,8 @@ import { expect, test, type Page } from '@playwright/test';
  * - Mobile: horizontal overflow, the phone not fitting the viewport, or a white band above the page on
  *   notched phones.
  * - Signup/demo layout: icons behind the form in any state, described errors missing, demo rows
- *   spilling out of their card.
+ *   spilling out of their card, the page jumping between form states, consent colliding with the status.
+ * - Section links: a heading landing under the fixed header.
  * - Narrow layouts: header or signup controls being clipped by containers that hide their own overflow.
  * - Shared pages: FAQ/contact regressing on the shared header, footer, or pill controls.
  * - Discoverability: robots/sitemap/llms.txt/manifest missing or pointing at the wrong origin, social card
@@ -314,11 +315,14 @@ test('layout fits the viewport without horizontal scroll', async ({ page }) => {
   expect(phone!.x + phone!.width).toBeLessThanOrEqual(innerWidth);
 });
 
-test('signup: icons stay clear of the form in every state, errors describe the input', async ({ page }) => {
+test('signup: every state stays clear of icons and consent, holds the layout still, and is announced', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
-  const invalid = 'that doesn’t look like an email or phone number.';
+  // Compare settled layout, not frames of the error wiggle or scroll reveals.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  let offline = false;
   let release = () => {};
   await page.route('**/api/waitlist', async (route) => {
+    if (offline) return route.abort();
     await new Promise<void>((resolve) => { release = resolve; });
     await route.fulfill({ json: { ok: true } });
   });
@@ -326,33 +330,71 @@ test('signup: icons stay clear of the form in every state, errors describe the i
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
+    await page.evaluate(async () => { await document.fonts.ready; });
     await expect(page.locator('.cta__tile')).toHaveCount(5);
     for (const source of ['hero', 'cta']) {
       const form = page.locator(`form[data-waitlist]:has(#waitlist-${source})`);
       const input = form.getByRole('textbox', { name: 'email or phone number' });
-      const submit = form.getByRole('button', { name: 'join the waitlist' });
-      const expectClear = async (state: string) => {
-        const overlaps = await form.evaluate((el) => {
-          const area = el.getBoundingClientRect();
-          return [...document.querySelectorAll('.cta__tile')].filter((tile) => {
-            const box = tile.getBoundingClientRect();
-            return box.left < area.right && box.right > area.left && box.top < area.bottom && box.bottom > area.top;
-          }).length;
-        });
-        expect(overlaps, `${source} ${state} @ ${width}px: icons over the form`).toBe(0);
+      const status = form.getByRole('status');
+      const submit = async (contact: string) => {
+        await input.fill(contact);
+        await form.getByRole('button', { name: 'join the waitlist' }).click();
+        await page.mouse.move(0, 0); // The button scales on hover.
       };
-      await expectClear('idle');
-      await input.fill('not a contact');
-      await submit.click();
-      await expect(input).toHaveAccessibleDescription(invalid);
-      await expectClear('error');
-      await input.fill('pending@example.com');
-      await submit.click();
-      await expect(form).toHaveAttribute('data-state', 'sending');
-      await expectClear('pending');
+      const measure = () => form.evaluate((el) => {
+        const rect = (target: Element) => target.getBoundingClientRect();
+        const overlap = (a: Element, b: Element) =>
+          rect(a).left < rect(b).right && rect(a).right > rect(b).left && rect(a).top < rect(b).bottom && rect(a).bottom > rect(b).top;
+        const consent = el.querySelector('.wl__fine')!;
+        const heading = el.parentElement!.querySelector('h1, h2')!;
+        return {
+          icons: [...document.querySelectorAll('.cta__tile')].filter((tile) => overlap(tile, el)).length,
+          consent: [...el.querySelectorAll('.wl__status, .wl__field')].filter((block) => overlap(block, consent)).length,
+          // Document positions, so scrolling never looks like movement.
+          tops: [heading, el.querySelector('.wl__submit')!, document.querySelector('.d-phone')!].map((target) => rect(target).top + window.scrollY),
+        };
+      });
+      const idle = await measure();
+      const expectStable = async (state: string) => {
+        const now = await measure();
+        const at = `${source} ${state} @ ${width}px`;
+        expect(now.icons, `${at}: icons over the form`).toBe(0);
+        expect(now.consent, `${at}: consent overlaps the status or field`).toBe(0);
+        for (const [i, name] of ['heading', 'submit', 'demo'].entries()) {
+          expect(now.tops[i], `${at}: ${name} moved`).toBeCloseTo(idle.tops[i], 0);
+        }
+      };
+
+      await expectStable('idle');
+      await submit('not a contact');
+      await expect(input).toHaveAccessibleDescription('that doesn’t look like an email or phone number.');
+      await expectStable('error');
+      offline = true;
+      await submit('offline@example.com');
+      await expect(input).toHaveAccessibleDescription('couldn’t reach us. check your connection and try again.');
+      await expectStable('network error');
+      offline = false;
+      await submit('pending@example.com');
+      await expect(status).toHaveText('saving your spot…');
+      await expectStable('sending');
       await expect.poll(() => { release(); return form.getAttribute('data-state'); }).toBe('done');
-      await expectClear('done');
+      await expect(status).toHaveText('you’re on the list 👻 we’ll email you.');
+      await expectStable('done');
+      await expect(form.getByRole('textbox')).toHaveCount(0);
+      await expect(form.getByRole('button')).toHaveCount(0);
     }
+  }
+});
+
+test('section links land with the heading in view below the fixed header', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // No smooth scrolling.
+  for (const id of ['how', 'privacy', 'join']) {
+    await page.goto('/faq'); // A fresh document, so every section is reached from another page.
+    await page.goto(`/#${id}`);
+    const heading = page.locator(`#${id} h2`).first();
+    await expect(heading, id).toBeInViewport({ ratio: 1 });
+    const headerBottom = await page.locator('.header__bar').evaluate((el) => el.getBoundingClientRect().bottom);
+    expect((await heading.boundingBox())!.y, `${id}: heading under the header`).toBeGreaterThanOrEqual(headerBottom);
   }
 });
 

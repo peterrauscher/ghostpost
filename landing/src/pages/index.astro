@@ -1,5 +1,4 @@
 ---
-import Divider from '../components/Divider.astro';
 import FeatureRow from '../components/FeatureRow.astro';
 import FinalCta from '../components/FinalCta.astro';
 import Footer from '../components/Footer.astro';
@@ -77,7 +76,6 @@ const structuredData = {
         >
           <ConnectArt />
         </FeatureRow>
-        <Divider />
         <FeatureRow
           reverse
           eyebrow="scan"
@@ -91,7 +89,6 @@ const structuredData = {
         >
           <ScanArt />
         </FeatureRow>
-        <Divider />
         <FeatureRow
           eyebrow="review"
           title="see what they’d see."
@@ -104,7 +101,6 @@ const structuredData = {
         >
           <RiskArt />
         </FeatureRow>
-        <Divider />
         <FeatureRow
           reverse
           eyebrow="clean up"
@@ -118,7 +114,6 @@ const structuredData = {
         >
           <CleanArt />
         </FeatureRow>
-        <Divider />
         <FeatureRow
           id="privacy"
           eyebrow="privacy"
@@ -161,14 +156,11 @@ const structuredData = {
   .landing-body {
     background: var(--tint);
   }
-  /* Feature band: 128px vertical padding, 64px between rows and dividers. */
-  .features { padding: var(--space-32) 0; }
-  .features__stack { display: flex; flex-direction: column; gap: var(--space-16); }
-  @media (max-width: 1023px) {
-    .features { padding: var(--space-24) 0; }
-  }
+  /* Feature band: 96px vertical padding and 96px between rows. */
+  .features { padding: var(--space-24) 0; }
+  .features__stack { display: flex; flex-direction: column; gap: var(--space-24); }
   @media (max-width: 767px) {
     .features { padding: var(--space-16) 0; }
-    .features__stack { gap: var(--space-12); }
+    .features__stack { gap: var(--space-16); }
   }
 </style>

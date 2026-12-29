@@ -45,7 +45,7 @@ const orbit = [
     position: relative;
     isolation: isolate;
     overflow: clip;
-    padding: var(--space-32) 0;
+    padding: var(--space-24) 0;
     background: var(--grad-welcome);
   }
   .hero::after {
@@ -99,7 +99,7 @@ const orbit = [
     align-items: center;
   }
 
-  /* Orchid rhythm: title → 32 → lede → 32 → waitlist. */
+  /* Orchid rhythm: title → 24 → lede → 32 → waitlist. */
 
   .hero__title {
     font-size: var(--text-hero);
@@ -117,7 +117,7 @@ const orbit = [
   }
   .hero__lede {
     max-width: min(92vw, 520px);
-    margin: var(--space-8) 0;
+    margin: var(--space-6) 0 var(--space-8);
     font-size: var(--text-lead);
     line-height: 1.5;
     color: var(--muted);
@@ -126,7 +126,7 @@ const orbit = [
 
   .hero__stage {
     position: relative;
-    margin-top: var(--space-16);
+    margin-top: var(--space-12);
   }
   .hero__tile {
     position: absolute;
@@ -144,7 +144,6 @@ const orbit = [
   .hero__tile img { width: 40px; height: auto; filter: drop-shadow(0 10px 18px rgb(38 20 80 / 0.18)); }
 
   @media (min-width: 1024px) {
-    .hero { padding: 104px 0 96px; }
     .hero__inner {
       display: grid;
       grid-template-columns: minmax(0, 620px) auto;
@@ -154,17 +153,10 @@ const orbit = [
       text-align: left;
     }
     .hero__copy { align-items: flex-start; }
-    .hero__copy :global(.wl) {
-      align-items: flex-start;
-      min-height: 200px; /* Hold the labelled idle form height so the centred copy doesn't shift on confirmation. */
-    }
+    .hero__copy :global(.wl) { justify-items: flex-start; }
     .hero__copy :global(:is(.wl__status, .wl__fine)) { text-align: left; }
     .hero__title { font-size: clamp(56px, 4.8vw, var(--text-hero)); }
     .hero__stage { margin-top: 0; }
-  }
-  @media (min-width: 768px) and (max-width: 1023px) {
-    .hero { padding: var(--space-24) 0; }
-    .hero__stage { margin-top: var(--space-12); }
   }
   @media (min-width: 768px) {
     /* Scaled so the scan status lands above the fold on desktops and portrait tablets. */
@@ -174,8 +166,8 @@ const orbit = [
   @media (max-width: 1279px) {
     .hero__tile { display: none; }
   }
-  @media (max-width: 767px) {
-    .hero { padding: var(--space-24) 0; }
-    .hero__stage { margin-top: var(--space-12); }
+  /* The form already holds a taller status line below its consent here. */
+  @media (max-width: 480px) {
+    .hero__stage { margin-top: var(--space-8); }
   }
 </style>
