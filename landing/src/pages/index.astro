@@ -161,15 +161,14 @@ const structuredData = {
   .landing-body {
     background: var(--tint);
   }
-  /* Orchid feature band: 176px vertical padding, 80px between rows and dividers. */
-  .features { padding: 176px 0; }
-  .features__stack { display: flex; flex-direction: column; gap: 80px; }
+  /* Orchid feature band: 128px vertical padding, 64px between rows and dividers. */
+  .features { padding: var(--space-32) 0; }
+  .features__stack { display: flex; flex-direction: column; gap: var(--space-16); }
   @media (max-width: 1023px) {
-    .features { padding: 120px 0; }
-    .features__stack { gap: 64px; }
+    .features { padding: var(--space-24) 0; }
   }
   @media (max-width: 767px) {
-    .features { padding: 72px 0; }
-    .features__stack { gap: 56px; }
+    .features { padding: var(--space-16) 0; }
+    .features__stack { gap: var(--space-12); }
   }
 </style>

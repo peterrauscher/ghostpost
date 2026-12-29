@@ -12,6 +12,9 @@ import { expect, test, type Page } from '@playwright/test';
  *   duplicates erroring or leaking membership, no-JS posts dead-ending, spam not rate limited.
  * - Mobile: horizontal overflow, the phone not fitting the viewport, or a white band above the page on
  *   notched phones.
+ * - Typography/spacing: marketing roles drifting off the shared scale, outranking the hero, leaking into
+ *   PhoneDemo, or section rhythm leaving the 4px spacing scale.
+ * - Shared pages: FAQ/contact regressing on the shared header, footer, or pill controls.
  * - Discoverability: robots/sitemap/llms.txt/manifest missing or pointing at the wrong origin, social card
  *   image broken or the wrong size, utility pages indexable, invalid JSON-LD.
  * Artifacts: screenshots + a video of every test, the persisted waitlist rows, and the discovery files, under e2e/artifacts/.
@@ -301,6 +304,191 @@ test('layout fits the viewport without horizontal scroll', async ({ page }) => {
   const phone = await page.locator('.d-phone').boundingBox();
   expect(phone!.x).toBeGreaterThanOrEqual(0);
   expect(phone!.x + phone!.width).toBeLessThanOrEqual(innerWidth);
+});
+
+test('marketing typography and spacing follow the shared scale across breakpoints', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+
+  const roles: Record<string, { selector: string; desktop: number; mobile: number; weight: number; tracking?: number }> = {
+    hero: { selector: '.hero__title', desktop: 72, mobile: 44, weight: 700, tracking: -0.035 },
+    closing: { selector: '.cta__title', desktop: 56, mobile: 36, weight: 700 },
+    section: { selector: '.receipts__title', desktop: 40, mobile: 30, weight: 700 },
+    feature: { selector: '.feature__title', desktop: 36, mobile: 28, weight: 700 },
+    quote: { selector: '.statement__quote', desktop: 32, mobile: 24, weight: 700 },
+    stat: { selector: '.receipts__value', desktop: 64, mobile: 48, weight: 700 },
+    lead: { selector: '.hero__lede', desktop: 20, mobile: 18, weight: 400 },
+    statLabel: { selector: '.receipts__label', desktop: 20, mobile: 18, weight: 700 },
+    body: { selector: '.feature__body', desktop: 16, mobile: 16, weight: 400 },
+    bullet: { selector: '.feature__list li', desktop: 16, mobile: 16, weight: 400 },
+    input: { selector: '.wl__input', desktop: 16, mobile: 16, weight: 400 },
+    submit: { selector: '.wl__submit', desktop: 16, mobile: 16, weight: 600 },
+    pill: { selector: 'header .pill', desktop: 16, mobile: 16, weight: 600 },
+    footerHeading: { selector: '.footer__cols h3', desktop: 16, mobile: 16, weight: 700 },
+    fine: { selector: '.wl__fine', desktop: 14, mobile: 14, weight: 400 },
+    source: { selector: '.receipts__source', desktop: 14, mobile: 14, weight: 400 },
+    footerText: { selector: '.footer__brand p', desktop: 14, mobile: 14, weight: 400 },
+    eyebrow: { selector: '.feature__eyebrow', desktop: 14, mobile: 14, weight: 500 },
+    receiptsPill: { selector: '.receipts__pill', desktop: 14, mobile: 14, weight: 500 },
+    byline: { selector: '.statement__by', desktop: 14, mobile: 14, weight: 500 },
+    nav: { selector: '.header__nav a', desktop: 14, mobile: 14, weight: 500 },
+    footerLink: { selector: '.footer__cols a', desktop: 14, mobile: 14, weight: 500 },
+    status: { selector: '.wl__status', desktop: 14, mobile: 14, weight: 600 },
+  };
+  const roleSelectors = Object.fromEntries(Object.entries(roles).map(([name, role]) => [name, role.selector]));
+
+  const spacing: Record<string, { selector: string; property: string }> = {
+    heroPadTop: { selector: '.hero', property: 'padding-top' },
+    heroPadBottom: { selector: '.hero', property: 'padding-bottom' },
+    featuresPadTop: { selector: '.features', property: 'padding-top' },
+    featuresPadBottom: { selector: '.features', property: 'padding-bottom' },
+    featuresGap: { selector: '.features__stack', property: 'row-gap' },
+    featureColumnGap: { selector: '.feature', property: 'column-gap' },
+    featureRowGap: { selector: '.feature', property: 'row-gap' },
+    featureListGap: { selector: '.feature__list', property: 'margin-top' },
+    receiptsPadTop: { selector: '.receipts', property: 'padding-top' },
+    receiptsPadBottom: { selector: '.receipts', property: 'padding-bottom' },
+    receiptsGridMarginTop: { selector: '.receipts__grid', property: 'margin-top' },
+    statementPadTop: { selector: '.statement', property: 'padding-top' },
+    ctaPadTop: { selector: '.cta', property: 'padding-top' },
+    ctaCardPadTop: { selector: '.cta__card', property: 'padding-top' },
+    ctaCardPadLeft: { selector: '.cta__card', property: 'padding-left' },
+    ctaCardGap: { selector: '.cta__card', property: 'row-gap' },
+    footerPadTop: { selector: '.footer', property: 'padding-top' },
+    footerInnerGap: { selector: '.footer__inner', property: 'column-gap' },
+    footerColsRowGap: { selector: '.footer__cols', property: 'row-gap' },
+    footerColsColumnGap: { selector: '.footer__cols', property: 'column-gap' },
+    headerPadTop: { selector: '.header', property: 'padding-top' },
+    waitlistGap: { selector: '.wl', property: 'row-gap' },
+    dividerHeight: { selector: '.divider', property: 'height' },
+  };
+
+  const readComputed = (entries: Record<string, string>) =>
+    page.evaluate((map: Record<string, string>) => {
+      const result: Record<string, { size: number; weight: number; tracking: number }> = {};
+      for (const [name, selector] of Object.entries(map)) {
+        const el = document.querySelector(selector);
+        if (!el) throw new Error(`missing ${selector}`);
+        const style = getComputedStyle(el);
+        const size = Number.parseFloat(style.fontSize);
+        result[name] = {
+          size,
+          weight: Number(style.fontWeight),
+          tracking: style.letterSpacing === 'normal' ? 0 : Number.parseFloat(style.letterSpacing) / size,
+        };
+      }
+      return result;
+    }, entries);
+
+  const readSpacing = (entries: Record<string, { selector: string; property: string }>) =>
+    page.evaluate((map: Record<string, { selector: string; property: string }>) => {
+      const result: Record<string, number> = {};
+      for (const [name, { selector, property }] of Object.entries(map)) {
+        const el = document.querySelector(selector);
+        if (!el) throw new Error(`missing ${selector}`);
+        result[name] = Number.parseFloat(getComputedStyle(el).getPropertyValue(property));
+      }
+      return result;
+    }, entries);
+
+  const expectedSpacing = (width: number) => {
+    const mobile = width <= 767;
+    const tablet = width <= 1023;
+    const narrow = width <= 640;
+    return {
+      heroPadTop: mobile ? 96 : 128,
+      heroPadBottom: mobile ? 96 : 128,
+      featuresPadTop: mobile ? 64 : tablet ? 96 : 128,
+      featuresPadBottom: mobile ? 64 : tablet ? 96 : 128,
+      featuresGap: mobile ? 48 : 64,
+      featureColumnGap: tablet ? 48 : 64,
+      featureRowGap: tablet ? 48 : 64,
+      featureListGap: mobile ? 32 : 48,
+      receiptsPadTop: narrow ? 64 : 96,
+      receiptsPadBottom: narrow ? 64 : 96,
+      receiptsGridMarginTop: 64,
+      statementPadTop: mobile ? 64 : 96,
+      ctaPadTop: mobile ? 64 : 96,
+      ctaCardPadTop: 64,
+      ctaCardPadLeft: 24,
+      ctaCardGap: 32,
+      footerPadTop: mobile ? 64 : 96,
+      footerInnerGap: 48,
+      footerColsRowGap: mobile ? 48 : 64,
+      footerColsColumnGap: mobile ? 48 : 96,
+      headerPadTop: 12,
+      waitlistGap: 12,
+      dividerHeight: 24,
+    };
+  };
+
+  // PhoneDemo keeps the app's own type scale, independent of the marketing roles.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const demo = await readComputed({ title: '.d-title', statusTime: '.d-status__time' });
+  expect(demo.title.size, 'demo title keeps app size').toBe(24);
+  expect(demo.title.weight, 'demo title keeps app weight').toBe(700);
+  expect(demo.statusTime.size, 'demo status bar keeps app size').toBe(17);
+  expect(demo.statusTime.weight, 'demo status bar keeps app weight').toBe(650);
+
+  for (const width of [1440, 1024, 820, 768, 767, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const styles = await readComputed(roleSelectors);
+    for (const [name, role] of Object.entries(roles)) {
+      expect(styles[name].size, `${name} size @ ${width}px`).toBe(width <= 767 ? role.mobile : role.desktop);
+      expect(styles[name].weight, `${name} weight @ ${width}px`).toBe(role.weight);
+      if (role.tracking !== undefined) {
+        expect(styles[name].tracking, `${name} tracking @ ${width}px`).toBeCloseTo(role.tracking, 3);
+      }
+    }
+
+    const boxes = await readSpacing(spacing);
+    for (const [name, value] of Object.entries(expectedSpacing(width))) {
+      expect(boxes[name], `${name} @ ${width}px`).toBe(value);
+    }
+
+    const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(scrollWidth, `horizontal overflow @ ${width}px`).toBeLessThanOrEqual(innerWidth);
+
+    // The fixed header never expands scrollWidth, so check the CTA pill stays inside the viewport.
+    const cta = await page.locator('header .pill').first().boundingBox();
+    expect(cta!.x, `header CTA left edge @ ${width}px`).toBeGreaterThanOrEqual(0);
+    expect(cta!.x + cta!.width, `header CTA right edge @ ${width}px`).toBeLessThanOrEqual(innerWidth);
+  }
+});
+
+test('FAQ and contact keep their shared layout and controls intact', async ({ page }) => {
+  const errors = collectErrors(page);
+  for (const [path, heading] of [['/faq', 'frequently asked questions'], ['/contact', 'get in touch']] as const) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
+    await expect(page.locator('header').getByRole('link', { name: 'get early access' })).toBeVisible();
+    await expect(page.locator('footer').getByRole('link', { name: 'FAQ' })).toBeVisible();
+    await expect(page.locator('header .pill')).toHaveCSS('font-size', '16px');
+    await expect(page.locator('header .pill')).toHaveCSS('font-weight', '600');
+    const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(scrollWidth, `${path} horizontal overflow`).toBeLessThanOrEqual(innerWidth);
+  }
+
+  await page.goto('/faq');
+  const firstFaq = page.locator('.faq__item').first();
+  await expect(firstFaq).toHaveJSProperty('open', false);
+  await firstFaq.locator('summary').click();
+  await expect(firstFaq).toHaveJSProperty('open', true);
+  await expect(firstFaq.locator('.faq__content')).toBeVisible();
+
+  await page.goto('/contact');
+  await expect(page.locator('.contact-page__primary .pill')).toBeVisible();
+  const cards = page.locator('.contact-card__link');
+  await expect(cards).toHaveCount(3);
+  for (const link of await cards.all()) await expect(link).toHaveAttribute('href', /^mailto:/);
+  expect(errors).toEqual([]);
 });
 
 test('root canvas matches the top of the page, so notched phones get no white band', async ({ page }) => {

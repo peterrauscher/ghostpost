@@ -35,7 +35,7 @@ const links = [
     position: fixed;
     inset: 0 0 auto;
     z-index: 50;
-    padding: 12px calc(var(--gutter) - 16px) 0;
+    padding: var(--space-3) calc(var(--gutter) - var(--space-4)) 0;
     pointer-events: none;
   }
   .header__bar {
@@ -45,8 +45,8 @@ const links = [
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 24px;
-    padding: 0 12px 0 16px;
+    gap: var(--space-6);
+    padding: 0 var(--space-3) 0 var(--space-4);
     border-radius: 999px;
     pointer-events: auto;
     transition: background-color 0.3s ease, box-shadow 0.3s ease, backdrop-filter 0.3s ease;
@@ -61,20 +61,25 @@ const links = [
     display: flex;
     align-items: center;
     margin-right: auto;
-    margin-left: 12px;
+    margin-left: var(--space-3);
   }
   .header__nav a {
-    padding: 8px 16px;
+    padding: var(--space-2) var(--space-4);
     border-radius: 999px;
-    font-size: 14px;
-    font-weight: 600;
+    font-size: var(--text-fine);
+    font-weight: var(--weight-label);
     color: rgb(23 23 23 / 0.72);
     transition: background-color 0.2s ease, color 0.2s ease;
   }
   .header__nav a:hover { background: rgb(127 74 224 / 0.08); color: var(--accent-deep); }
-  .header__actions { display: flex; align-items: center; gap: 8px; }
+  .header__actions { display: flex; align-items: center; gap: var(--space-2); }
 
   @media (max-width: 860px) {
     .header__nav { display: none; }
+  }
+  /* Below 400px the logo and the CTA pill no longer fit the bar's default rhythm; tighten it
+     so the pill keeps its complete rounded cap instead of running past the viewport edge. */
+  @media (max-width: 400px) {
+    .header__bar { gap: var(--space-2); padding: 0 var(--space-2); }
   }
 </style>
