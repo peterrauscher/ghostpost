@@ -77,9 +77,9 @@ const links = [
   @media (max-width: 860px) {
     .header__nav { display: none; }
   }
-  /* Below 400px the logo and the CTA pill no longer fit the bar's default rhythm; tighten it
-     so the pill keeps its complete rounded cap instead of running past the viewport edge. */
-  @media (max-width: 400px) {
-    .header__bar { gap: var(--space-2); padding: 0 var(--space-2); }
+  /* Below 360px the logo and the CTA pill don't fit the bar's default spacing. */
+  @media (max-width: 359px) {
+    .header__bar { gap: var(--space-1); padding: 0 var(--space-2); }
+    .header__actions .pill { padding: 0 var(--space-3); }
   }
 </style>

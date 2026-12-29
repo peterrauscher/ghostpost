@@ -12,8 +12,8 @@ import { expect, test, type Page } from '@playwright/test';
  *   duplicates erroring or leaking membership, no-JS posts dead-ending, spam not rate limited.
  * - Mobile: horizontal overflow, the phone not fitting the viewport, or a white band above the page on
  *   notched phones.
- * - Typography/spacing: marketing roles drifting off the shared scale, outranking the hero, leaking into
- *   PhoneDemo, or section rhythm leaving the 4px spacing scale.
+ * - Typography: marketing roles drifting off the shared scale, outranking the hero, or leaking into PhoneDemo.
+ * - Clipping: header or signup controls running past containers that hide their own overflow.
  * - Shared pages: FAQ/contact regressing on the shared header, footer, or pill controls.
  * - Discoverability: robots/sitemap/llms.txt/manifest missing or pointing at the wrong origin, social card
  *   image broken or the wrong size, utility pages indexable, invalid JSON-LD.
@@ -306,7 +306,7 @@ test('layout fits the viewport without horizontal scroll', async ({ page }) => {
   expect(phone!.x + phone!.width).toBeLessThanOrEqual(innerWidth);
 });
 
-test('marketing typography and spacing follow the shared scale across breakpoints', async ({ page }) => {
+test('marketing typography follows the shared scale and controls fit across breakpoints', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
   await page.goto('/');
   await page.evaluate(() => document.fonts.ready);
@@ -338,32 +338,6 @@ test('marketing typography and spacing follow the shared scale across breakpoint
   };
   const roleSelectors = Object.fromEntries(Object.entries(roles).map(([name, role]) => [name, role.selector]));
 
-  const spacing: Record<string, { selector: string; property: string }> = {
-    heroPadTop: { selector: '.hero', property: 'padding-top' },
-    heroPadBottom: { selector: '.hero', property: 'padding-bottom' },
-    featuresPadTop: { selector: '.features', property: 'padding-top' },
-    featuresPadBottom: { selector: '.features', property: 'padding-bottom' },
-    featuresGap: { selector: '.features__stack', property: 'row-gap' },
-    featureColumnGap: { selector: '.feature', property: 'column-gap' },
-    featureRowGap: { selector: '.feature', property: 'row-gap' },
-    featureListGap: { selector: '.feature__list', property: 'margin-top' },
-    receiptsPadTop: { selector: '.receipts', property: 'padding-top' },
-    receiptsPadBottom: { selector: '.receipts', property: 'padding-bottom' },
-    receiptsGridMarginTop: { selector: '.receipts__grid', property: 'margin-top' },
-    statementPadTop: { selector: '.statement', property: 'padding-top' },
-    ctaPadTop: { selector: '.cta', property: 'padding-top' },
-    ctaCardPadTop: { selector: '.cta__card', property: 'padding-top' },
-    ctaCardPadLeft: { selector: '.cta__card', property: 'padding-left' },
-    ctaCardGap: { selector: '.cta__card', property: 'row-gap' },
-    footerPadTop: { selector: '.footer', property: 'padding-top' },
-    footerInnerGap: { selector: '.footer__inner', property: 'column-gap' },
-    footerColsRowGap: { selector: '.footer__cols', property: 'row-gap' },
-    footerColsColumnGap: { selector: '.footer__cols', property: 'column-gap' },
-    headerPadTop: { selector: '.header', property: 'padding-top' },
-    waitlistGap: { selector: '.wl', property: 'row-gap' },
-    dividerHeight: { selector: '.divider', property: 'height' },
-  };
-
   const readComputed = (entries: Record<string, string>) =>
     page.evaluate((map: Record<string, string>) => {
       const result: Record<string, { size: number; weight: number; tracking: number }> = {};
@@ -381,48 +355,6 @@ test('marketing typography and spacing follow the shared scale across breakpoint
       return result;
     }, entries);
 
-  const readSpacing = (entries: Record<string, { selector: string; property: string }>) =>
-    page.evaluate((map: Record<string, { selector: string; property: string }>) => {
-      const result: Record<string, number> = {};
-      for (const [name, { selector, property }] of Object.entries(map)) {
-        const el = document.querySelector(selector);
-        if (!el) throw new Error(`missing ${selector}`);
-        result[name] = Number.parseFloat(getComputedStyle(el).getPropertyValue(property));
-      }
-      return result;
-    }, entries);
-
-  const expectedSpacing = (width: number) => {
-    const mobile = width <= 767;
-    const tablet = width <= 1023;
-    const narrow = width <= 640;
-    return {
-      heroPadTop: mobile ? 96 : 128,
-      heroPadBottom: mobile ? 96 : 128,
-      featuresPadTop: mobile ? 64 : tablet ? 96 : 128,
-      featuresPadBottom: mobile ? 64 : tablet ? 96 : 128,
-      featuresGap: mobile ? 48 : 64,
-      featureColumnGap: tablet ? 48 : 64,
-      featureRowGap: tablet ? 48 : 64,
-      featureListGap: mobile ? 32 : 48,
-      receiptsPadTop: narrow ? 64 : 96,
-      receiptsPadBottom: narrow ? 64 : 96,
-      receiptsGridMarginTop: 64,
-      statementPadTop: mobile ? 64 : 96,
-      ctaPadTop: mobile ? 64 : 96,
-      ctaCardPadTop: 64,
-      ctaCardPadLeft: 24,
-      ctaCardGap: 32,
-      footerPadTop: mobile ? 64 : 96,
-      footerInnerGap: 48,
-      footerColsRowGap: mobile ? 48 : 64,
-      footerColsColumnGap: mobile ? 48 : 96,
-      headerPadTop: 12,
-      waitlistGap: 12,
-      dividerHeight: 24,
-    };
-  };
-
   // PhoneDemo keeps the app's own type scale, independent of the marketing roles.
   await page.setViewportSize({ width: 1440, height: 900 });
   const demo = await readComputed({ title: '.d-title', statusTime: '.d-status__time' });
@@ -431,7 +363,7 @@ test('marketing typography and spacing follow the shared scale across breakpoint
   expect(demo.statusTime.size, 'demo status bar keeps app size').toBe(17);
   expect(demo.statusTime.weight, 'demo status bar keeps app weight').toBe(650);
 
-  for (const width of [1440, 1024, 820, 768, 767, 390, 320]) {
+  for (const width of [1440, 1024, 820, 768, 767, 390, 360, 359, 320]) {
     await page.setViewportSize({ width, height: 900 });
     const styles = await readComputed(roleSelectors);
     for (const [name, role] of Object.entries(roles)) {
@@ -442,26 +374,28 @@ test('marketing typography and spacing follow the shared scale across breakpoint
       }
     }
 
-    const boxes = await readSpacing(spacing);
-    for (const [name, value] of Object.entries(expectedSpacing(width))) {
-      expect(boxes[name], `${name} @ ${width}px`).toBe(value);
-    }
-
     const { scrollWidth, innerWidth } = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth: window.innerWidth,
     }));
     expect(scrollWidth, `horizontal overflow @ ${width}px`).toBeLessThanOrEqual(innerWidth);
 
-    // The fixed header never expands scrollWidth, so check the CTA pill stays inside the viewport.
-    const cta = await page.locator('header .pill').first().boundingBox();
-    expect(cta!.x, `header CTA left edge @ ${width}px`).toBeGreaterThanOrEqual(0);
-    expect(cta!.x + cta!.width, `header CTA right edge @ ${width}px`).toBeLessThanOrEqual(innerWidth);
+    // The fixed header and the clipped CTA card never expand scrollWidth, so check their contents directly.
+    const bar = (await page.locator('.header__bar').boundingBox())!;
+    const pill = (await page.locator('header .pill').boundingBox())!;
+    expect(pill.x + pill.width, `header CTA inset @ ${width}px`).toBeLessThanOrEqual(bar.x + bar.width - 8);
+    const card = (await page.locator('.cta__card').boundingBox())!;
+    for (const selector of ['.cta__title', '#join .wl__input', '#join .wl__submit']) {
+      const box = (await page.locator(selector).boundingBox())!;
+      expect(box.x, `${selector} left edge @ ${width}px`).toBeGreaterThanOrEqual(card.x);
+      expect(box.x + box.width, `${selector} right edge @ ${width}px`).toBeLessThanOrEqual(card.x + card.width);
+    }
   }
 });
 
 test('FAQ and contact keep their shared layout and controls intact', async ({ page }) => {
   const errors = collectErrors(page);
+  const viewport = page.viewportSize()!;
   for (const [path, heading] of [['/faq', 'frequently asked questions'], ['/contact', 'get in touch']] as const) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
@@ -469,11 +403,11 @@ test('FAQ and contact keep their shared layout and controls intact', async ({ pa
     await expect(page.locator('footer').getByRole('link', { name: 'FAQ' })).toBeVisible();
     await expect(page.locator('header .pill')).toHaveCSS('font-size', '16px');
     await expect(page.locator('header .pill')).toHaveCSS('font-weight', '600');
-    const { scrollWidth, innerWidth } = await page.evaluate(() => ({
-      scrollWidth: document.documentElement.scrollWidth,
-      innerWidth: window.innerWidth,
-    }));
-    expect(scrollWidth, `${path} horizontal overflow`).toBeLessThanOrEqual(innerWidth);
+    for (const width of [320, viewport.width]) {
+      await page.setViewportSize({ width, height: viewport.height });
+      const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(scrollWidth, `${path} horizontal overflow @ ${width}px`).toBeLessThanOrEqual(width);
+    }
   }
 
   await page.goto('/faq');

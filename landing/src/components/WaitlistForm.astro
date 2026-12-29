@@ -59,7 +59,7 @@ const inputId = `waitlist-${source}`;
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    height: 60px;
+    height: 56px;
     padding: var(--space-1) var(--space-1) var(--space-1) var(--space-6);
     border-radius: 999px;
     background: #fff;
@@ -80,7 +80,7 @@ const inputId = `waitlist-${source}`;
     font-weight: var(--weight-text);
     color: var(--fg);
   }
-  .wl__input::placeholder { color: #a39cb0; font-weight: var(--weight-label); }
+  .wl__input::placeholder { color: #a39cb0; }
   .wl__trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
   .wl__submit {
     flex: none;
@@ -113,7 +113,7 @@ const inputId = `waitlist-${source}`;
   .wl[data-state='done'] .wl__status {
     display: grid;
     place-items: center;
-    min-height: 60px;
+    min-height: 56px;
     padding: 0 var(--space-6);
     border-radius: 999px;
     background: #fff;
@@ -178,7 +178,6 @@ const inputId = `waitlist-${source}`;
       height: 52px;
       border-radius: 999px;
       justify-content: center;
-      font-size: var(--text-control);
     }
     .wl--dark .wl__field { box-shadow: none; }
     .wl--dark .wl__input {

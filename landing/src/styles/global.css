@@ -71,7 +71,7 @@
   --text-control: 16px;
   --text-fine: 14px;
 
-  /* Four weights cover the marketing surface: text, labels/navigation, controls, headings. */
+  /* Homepage sections use four weights: text, labels/navigation, controls, headings. */
   --weight-text: 400;
   --weight-label: 500;
   --weight-control: 600;
