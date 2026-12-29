@@ -189,7 +189,7 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
 
 <style is:global>
   .d-demo {
-    --scr-w: 390px;
+    --scr-w: min(390px, 100vw - 40px);
     --scr-h: 844px;
     display: flex;
     flex-direction: column;
@@ -420,6 +420,7 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
   .d-list { display: flex; flex-direction: column; }
   .d-row {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 1fr;
     border-top: 1px solid var(--border);
     transition: grid-template-rows 0.45s var(--ease-out), opacity 0.3s ease, border-color 0.3s ease;
@@ -577,10 +578,27 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
   .d-demo[data-mode='manual'] .d-finger { display: none; }
 
 
-  @media (max-width: 520px) {
-    .d-phone { zoom: 0.84; }
-  }
-  @media (max-width: 400px) {
-    .d-phone { zoom: 0.76; }
+  @media (max-width: 379px) {
+    .d-status { padding: 6px 14px 0 20px; }
+    .d-status__island {
+      top: 12px;
+      width: 88px;
+      height: 28px;
+      margin-left: -44px;
+      border-radius: 14px;
+    }
+    .d-scan { padding: 0 16px; }
+    .d-scan__platforms { gap: 6px; }
+    .d-chips { gap: 6px; }
+    .d-focus { padding-inline: 9px; }
+    .d-banner__headline { max-width: 132px; }
+    .d-banner__ghost { right: 10px; width: 74px; }
+    .d-row__sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .d-riskhead__ghost { display: none; }
+    .d-detail__content { gap: 10px; padding-bottom: 8px; }
+    .d-actions { gap: 6px; }
+    .d-action { height: 54px; padding: 8px 12px; }
+    .d-action__copy { min-width: 0; }
+    .d-action__sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   }
 </style>

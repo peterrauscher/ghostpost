@@ -14,6 +14,8 @@ import { expect, test, type Page } from '@playwright/test';
  *   and tablets (phones show copy first), or the demo clipped or squeezed beside the copy.
  * - Mobile: horizontal overflow, the phone not fitting the viewport, or a white band above the page on
  *   notched phones.
+ * - Signup/demo layout: icons behind the form in any state, described errors missing, demo rows
+ *   spilling out of their card.
  * - Narrow layouts: header or signup controls being clipped by containers that hide their own overflow.
  * - Shared pages: FAQ/contact regressing on the shared header, footer, or pill controls.
  * - Discoverability: robots/sitemap/llms.txt/manifest missing or pointing at the wrong origin, social card
@@ -310,6 +312,88 @@ test('layout fits the viewport without horizontal scroll', async ({ page }) => {
   const phone = await page.locator('.d-phone').boundingBox();
   expect(phone!.x).toBeGreaterThanOrEqual(0);
   expect(phone!.x + phone!.width).toBeLessThanOrEqual(innerWidth);
+});
+
+test('signup: icons stay clear of the form in every state, errors describe the input', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
+  const invalid = 'that doesn’t look like an email or phone number.';
+  let release = () => {};
+  await page.route('**/api/waitlist', async (route) => {
+    await new Promise<void>((resolve) => { release = resolve; });
+    await route.fulfill({ json: { ok: true } });
+  });
+
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('.cta__tile')).toHaveCount(5);
+    for (const source of ['hero', 'cta']) {
+      const form = page.locator(`form[data-waitlist]:has(#waitlist-${source})`);
+      const input = form.getByRole('textbox', { name: 'email or phone number' });
+      const submit = form.getByRole('button', { name: 'join the waitlist' });
+      const expectClear = async (state: string) => {
+        const overlaps = await form.evaluate((el) => {
+          const area = el.getBoundingClientRect();
+          return [...document.querySelectorAll('.cta__tile')].filter((tile) => {
+            const box = tile.getBoundingClientRect();
+            return box.left < area.right && box.right > area.left && box.top < area.bottom && box.bottom > area.top;
+          }).length;
+        });
+        expect(overlaps, `${source} ${state} @ ${width}px: icons over the form`).toBe(0);
+      };
+      await expectClear('idle');
+      await input.fill('not a contact');
+      await submit.click();
+      await expect(input).toHaveAccessibleDescription(invalid);
+      await expectClear('error');
+      await input.fill('pending@example.com');
+      await submit.click();
+      await expect(form).toHaveAttribute('data-state', 'sending');
+      await expectClear('pending');
+      await expect.poll(() => { release(); return form.getAttribute('data-state'); }).toBe('done');
+      await expectClear('done');
+    }
+  }
+});
+
+test('demo: long previews truncate inside the card and open to the full quote', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
+  await page.goto('/');
+  const demo = page.locator('[data-demo]');
+  const screen = demo.locator('.d-screen');
+  await screen.click({ position: { x: 40, y: 400 } });
+  await expect(screen).toHaveAttribute('data-view', 'home', { timeout: 10_000 });
+
+  for (const width of [320, 360, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const { card, rows } = await demo.evaluate((root) => {
+      return {
+        card: root.querySelector('.d-flagged')!.getBoundingClientRect().right,
+        rows: [...root.querySelectorAll('.d-row')].map((row) => {
+          const quote = row.querySelector('.d-row__quote')!;
+          return {
+            chevron: row.querySelector('.d-chev')!.getBoundingClientRect().right,
+            truncated: quote.scrollWidth > quote.clientWidth,
+          };
+        }),
+      };
+    });
+    expect(rows).toHaveLength(4);
+    for (const row of rows) expect(row.chevron, `chevron inside the card @ ${width}px`).toBeLessThan(card);
+    expect(rows[0].truncated, `long preview truncates @ ${width}px`).toBe(true);
+
+    await demo.locator('.d-row__btn[data-id="p1"]').click();
+    await expect(screen).toHaveAttribute('data-view', 'detail');
+    const quote = demo.locator('[data-field="d-quote"]');
+    await expect(quote).toHaveText('still recovering from saturday 🍻🍻 never drinking again (lie)');
+    // Content that is too tall pushes the bottom bar out of the phone, where it is clipped without scroll overflow.
+    for (const bar of ['.d-tabs', '.d-footer']) {
+      const clipped = await demo.locator(bar).evaluate((el) => el.getBoundingClientRect().bottom - el.closest('.d-screen')!.getBoundingClientRect().bottom);
+      expect(clipped, `${bar} pushed out of the phone @ ${width}px`).toBeLessThanOrEqual(0.5);
+    }
+    await demo.locator('[data-action="back"]').click();
+    await expect(screen).toHaveAttribute('data-view', 'home');
+  }
 });
 
 test('header and signup controls stay inside their containers at narrow widths', async ({ page }) => {

@@ -148,9 +148,8 @@ export function mountDemo(root: HTMLElement) {
   const tap = async (target: HTMLElement, owner: Run) => {
     const frame = screen.getBoundingClientRect();
     const box = target.getBoundingClientRect();
-    const scale = frame.width / screen.offsetWidth; // CSS zoom on small screens
-    const x = (box.left + box.width / 2 - frame.left) / scale;
-    const y = (box.top + box.height / 2 - frame.top) / scale;
+    const x = box.left + box.width / 2 - frame.left;
+    const y = box.top + box.height / 2 - frame.top;
     finger.classList.add('is-shown');
     finger.style.transform = `translate(${x}px, ${y}px)`;
     await sleep(800, owner);
