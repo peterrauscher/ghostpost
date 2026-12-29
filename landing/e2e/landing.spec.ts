@@ -222,12 +222,14 @@ test('waitlist: hero takes an email, CTA takes a phone, both persist normalized'
   await expect(heroStatus).toHaveText('that doesn’t look like an email or phone number.');
   await expect(hero).toHaveAttribute('data-state', 'error');
 
-  const headline = page.getByRole('heading', { level: 1 });
-  const headlineBox = await headline.boundingBox();
+  // Document position, not viewport: Playwright may scroll while it waits out the form's error wiggle.
+  const headlineTop = () =>
+    page.getByRole('heading', { level: 1 }).evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+  const topBeforeJoining = await headlineTop();
   await hero.getByRole('textbox', { name: 'Email or phone number' }).fill(email);
   await hero.getByRole('button', { name: 'join the waitlist' }).click();
   await expect(heroStatus).toHaveText('you’re on the list 👻 we’ll email you.');
-  expect(await headline.boundingBox(), 'success state does not shift the headline').toEqual(headlineBox);
+  expect(await headlineTop(), 'success state does not shift the headline').toBeCloseTo(topBeforeJoining, 0);
   await page.screenshot({ path: artifact('waitlist-hero-joined') });
 
   // The header CTA jumps to the closing form.
