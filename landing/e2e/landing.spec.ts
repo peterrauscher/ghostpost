@@ -12,6 +12,8 @@ import { expect, test, type Page } from '@playwright/test';
  *   duplicates erroring or leaking membership, no-JS posts dead-ending, spam not rate limited.
  * - Mobile: horizontal overflow, the phone not fitting the viewport, or a white band above the page on
  *   notched phones.
+ * - Signup/demo layout: icons behind the form in any state, labels or described errors missing, demo rows
+ *   spilling out of their card, demo labels too small to read on phones.
  * - Discoverability: robots/sitemap/llms.txt/manifest missing or pointing at the wrong origin, social card
  *   image broken or the wrong size, utility pages indexable, invalid JSON-LD.
  * Artifacts: screenshots + a video of every test, the persisted waitlist rows, and the discovery files, under e2e/artifacts/.
@@ -301,6 +303,100 @@ test('layout fits the viewport without horizontal scroll', async ({ page }) => {
   const phone = await page.locator('.d-phone').boundingBox();
   expect(phone!.x).toBeGreaterThanOrEqual(0);
   expect(phone!.x + phone!.width).toBeLessThanOrEqual(innerWidth);
+});
+
+test('signup: icons stay clear of the form in every state, labels stay visible, errors describe the input', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
+  const invalid = 'that doesn’t look like an email or phone number.';
+  let release = () => {};
+  await page.route('**/api/waitlist', async (route) => {
+    await new Promise<void>((resolve) => { release = resolve; });
+    await route.fulfill({ json: { ok: true } });
+  });
+
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('.cta__tile')).toHaveCount(5);
+    for (const source of ['hero', 'cta']) {
+      const form = page.locator(`form[data-waitlist]:has(#waitlist-${source})`);
+      const label = form.getByText('email or phone number', { exact: true });
+      const input = form.getByRole('textbox', { name: 'email or phone number' });
+      const submit = form.getByRole('button', { name: 'join the waitlist' });
+      const expectClear = async (state: string) => {
+        const overlaps = await form.evaluate((el) => {
+          const area = el.getBoundingClientRect();
+          return [...document.querySelectorAll('.cta__tile')].filter((tile) => {
+            const box = tile.getBoundingClientRect();
+            return box.left < area.right && box.right > area.left && box.top < area.bottom && box.bottom > area.top;
+          }).length;
+        });
+        expect(overlaps, `${source} ${state} @ ${width}px: icons over the form`).toBe(0);
+      };
+      const expectLabelled = async (state: string) => {
+        // An .sr-only label is 1px wide but still counts as visible to Playwright.
+        expect((await label.boundingBox())!.width, `${source} ${state} @ ${width}px: label width`).toBeGreaterThan(40);
+        await expectClear(state);
+      };
+
+      await expectLabelled('idle');
+      await input.fill('not a contact');
+      await submit.click();
+      await expect(input).toHaveAccessibleDescription(invalid);
+      await expectLabelled('error');
+      await input.fill('pending@example.com');
+      await submit.click();
+      await expect(form).toHaveAttribute('data-state', 'sending');
+      await expectLabelled('pending');
+      await expect.poll(() => { release(); return form.getAttribute('data-state'); }).toBe('done');
+      await expectClear('done');
+    }
+  }
+});
+
+test('demo: long previews truncate inside the card, open to the full quote, and stay legible on phones', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
+  await page.goto('/');
+  const demo = page.locator('[data-demo]');
+  const screen = demo.locator('.d-screen');
+  await screen.click({ position: { x: 40, y: 400 } });
+  await expect(screen).toHaveAttribute('data-view', 'home', { timeout: 10_000 });
+
+  for (const width of [320, 360, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const { card, rows, smallestLabel } = await demo.evaluate((root) => {
+      const frame = root.querySelector<HTMLElement>('.d-screen')!;
+      const scale = frame.getBoundingClientRect().width / frame.offsetWidth; // 1 unless the phone is zoomed or scaled
+      return {
+        card: root.querySelector('.d-flagged')!.getBoundingClientRect().right,
+        rows: [...root.querySelectorAll('.d-row')].map((row) => {
+          const quote = row.querySelector('.d-row__quote')!;
+          return {
+            chevron: row.querySelector('.d-chev')!.getBoundingClientRect().right,
+            truncated: quote.scrollWidth > quote.clientWidth,
+          };
+        }),
+        smallestLabel: Math.min(...[...root.querySelectorAll('.d-row__quote, .d-row__sub, .d-tab, .d-banner__label, .d-focus')]
+          .map((el) => parseFloat(getComputedStyle(el).fontSize) * scale)),
+      };
+    });
+    expect(rows).toHaveLength(4);
+    for (const row of rows) expect(row.chevron, `chevron inside the card @ ${width}px`).toBeLessThan(card);
+    expect(rows[0].truncated, `long preview truncates @ ${width}px`).toBe(true);
+    expect(smallestLabel, `smallest demo label @ ${width}px`).toBeGreaterThanOrEqual(11);
+
+    await demo.locator('.d-row__btn[data-id="p1"]').click();
+    await expect(screen).toHaveAttribute('data-view', 'detail');
+    const quote = demo.locator('[data-field="d-quote"]');
+    await expect(quote).toHaveText('still recovering from saturday 🍻🍻 never drinking again (lie)');
+    // Content that is too tall pushes the bottom bar out of the phone, where it is clipped without scroll overflow.
+    for (const bar of ['.d-tabs', '.d-footer']) {
+      const clipped = await demo.locator(bar).evaluate((el) => el.getBoundingClientRect().bottom - el.closest('.d-screen')!.getBoundingClientRect().bottom);
+      expect(clipped, `${bar} pushed out of the phone @ ${width}px`).toBeLessThanOrEqual(0.5);
+    }
+    await demo.locator('[data-action="back"]').click();
+    await expect(screen).toHaveAttribute('data-view', 'home');
+  }
 });
 
 test('root canvas matches the top of the page, so notched phones get no white band', async ({ page }) => {

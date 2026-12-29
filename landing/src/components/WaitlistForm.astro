@@ -13,8 +13,8 @@ const inputId = `waitlist-${source}`;
 ---
 
 <form class:list={['wl', `wl--${tone}`]} action="/api/waitlist" method="post" data-waitlist novalidate>
+  <label class="wl__name" for={inputId}>email or phone number</label>
   <div class="wl__field">
-    <label class="sr-only" for={inputId}>Email or phone number</label>
     <input
       id={inputId}
       class="wl__input"
@@ -22,9 +22,10 @@ const inputId = `waitlist-${source}`;
       type="text"
       inputmode="email"
       autocomplete="email"
-      placeholder="email or phone number"
+      placeholder="you@example.com"
       maxlength="254"
       required
+      aria-describedby={`${inputId}-status`}
     />
     <input type="hidden" name="source" value={source} />
     <!-- Honeypot: hidden from people, irresistible to bots. -->
@@ -34,7 +35,7 @@ const inputId = `waitlist-${source}`;
       <Icon name="arrow-right" size={18} strokeWidth={2.4} />
     </button>
   </div>
-  <p class="wl__status" role="status" aria-live="polite" data-waitlist-status></p>
+  <p id={`${inputId}-status`} class="wl__status" role="status" aria-live="polite" data-waitlist-status></p>
   <p class="wl__fine">
     we’ll only reach out about ghostpost. by joining with a phone number you agree to get texts about our launch.
     msg &amp; data rates may apply.
@@ -53,6 +54,14 @@ const inputId = `waitlist-${source}`;
     flex-direction: column;
     align-items: center;
     gap: 12px;
+  }
+  .wl__name {
+    align-self: stretch;
+    padding-inline: 22px;
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--fg);
+    text-align: left;
   }
   .wl__field {
     width: 100%;
@@ -80,7 +89,7 @@ const inputId = `waitlist-${source}`;
     font-weight: 550;
     color: var(--fg);
   }
-  .wl__input::placeholder { color: #a39cb0; font-weight: 500; }
+  .wl__input::placeholder { color: var(--muted); font-weight: 500; }
   .wl__trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
   .wl__submit {
     flex: none;
@@ -98,18 +107,26 @@ const inputId = `waitlist-${source}`;
     font-size: 15px;
     font-weight: 650;
     cursor: pointer;
-    transition: transform 0.25s var(--ease-bounce), opacity 0.2s ease;
+    transition: transform 0.25s var(--ease-bounce);
   }
   .wl__submit:hover { transform: scale(1.03); }
   .wl__submit:active { transform: scale(0.96); }
-  .wl[data-state='sending'] .wl__submit { opacity: 0.7; pointer-events: none; }
+  .wl[data-state='sending'] .wl__submit { pointer-events: none; }
   .wl__status { min-height: 22px; font-size: 14px; font-weight: 650; text-align: center; }
-  .wl[data-state='error'] .wl__status { color: var(--risk-high-text); }
+  .wl[data-state='error'] .wl__status { color: color-mix(in srgb, var(--risk-high-text) 80%, var(--fg)); }
   .wl[data-state='done'] .wl__status { color: var(--accent-deep); }
-  .wl__fine { max-width: 400px; font-size: 12px; line-height: 1.5; color: var(--muted); text-align: center; text-wrap: pretty; }
+  .wl__fine {
+    max-width: 400px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: color-mix(in srgb, var(--muted) 70%, var(--fg));
+    text-align: center;
+    text-wrap: pretty;
+  }
 
   /* Success swaps the pill for a celebratory confirmation. */
-  .wl[data-state='done'] .wl__field { display: none; }
+  .wl[data-state='done'] .wl__field,
+  .wl[data-state='done'] .wl__name { display: none; }
   .wl[data-state='done'] .wl__status {
     display: grid;
     place-items: center;
@@ -122,9 +139,10 @@ const inputId = `waitlist-${source}`;
     animation: pop 0.5s var(--ease-bounce);
   }
 
+  .wl--dark .wl__name { color: #fff; }
   .wl--dark .wl__field { box-shadow: 0 18px 40px rgb(40 20 80 / 0.3); }
   .wl--dark .wl__submit { background: var(--black); box-shadow: var(--shadow-dark); }
-  .wl--dark .wl__fine { color: rgb(255 255 255 / 0.78); }
+  .wl--dark .wl__fine { color: #fff; }
   .wl--dark[data-state='error'] .wl__status { color: #fff; }
   .wl--dark[data-state='done'] .wl__status { box-shadow: 0 18px 40px rgb(40 20 80 / 0.3); }
 
@@ -138,6 +156,10 @@ const inputId = `waitlist-${source}`;
   }
 
   @media (max-width: 480px) {
+    .wl__name {
+      padding-inline: 20px;
+      text-align: center;
+    }
     .wl__field {
       height: auto;
       flex-direction: column;
