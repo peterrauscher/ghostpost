@@ -10,6 +10,8 @@ import { expect, test, type Page } from '@playwright/test';
  * - Takeover: a visitor tap mid-scan leaves the phone stuck, or actions don't update count/risk.
  * - Waitlist: CTAs not leading to the form, bad input accepted, good input not persisted/normalized,
  *   duplicates erroring or leaking membership, no-JS posts dead-ending, spam not rate limited.
+ * - Hero fold: the waitlist action pushed below the first screen, the scan screen pushed below it on desktops
+ *   and tablets (phones show copy first), or the demo clipped or squeezed beside the copy.
  * - Mobile: horizontal overflow, the phone not fitting the viewport, or a white band above the page on
  *   notched phones.
  * - Discoverability: robots/sitemap/llms.txt/manifest missing or pointing at the wrong origin, social card
@@ -133,12 +135,12 @@ test('page renders, CTAs lead to the waitlist, demo autoplays scan → review �
   const errors = collectErrors(page);
   await page.goto('/');
 
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/let’s clean\s*your slate\./);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/find the posts that could\s*hold you back\./);
   await page.screenshot({ path: artifact('hero') });
   const ctas = page.locator('a[href$="#join"]');
   expect(await ctas.count()).toBeGreaterThanOrEqual(2);
   for (const text of await ctas.allInnerTexts()) {
-    expect(['join the waitlist', 'get early access']).toContain(text.trim().toLowerCase());
+    expect(text.trim().toLowerCase()).toBe('join the waitlist');
   }
   await expect(page.locator('#join form[data-waitlist]')).toHaveCount(1);
   await expect(page.locator('a[href*="login"]')).toHaveCount(0);
@@ -220,13 +222,16 @@ test('waitlist: hero takes an email, CTA takes a phone, both persist normalized'
   await expect(heroStatus).toHaveText('that doesn’t look like an email or phone number.');
   await expect(hero).toHaveAttribute('data-state', 'error');
 
+  const headline = page.getByRole('heading', { level: 1 });
+  const headlineBox = await headline.boundingBox();
   await hero.getByRole('textbox', { name: 'Email or phone number' }).fill(email);
   await hero.getByRole('button', { name: 'join the waitlist' }).click();
   await expect(heroStatus).toHaveText('you’re on the list 👻 we’ll email you.');
+  expect(await headline.boundingBox(), 'success state does not shift the headline').toEqual(headlineBox);
   await page.screenshot({ path: artifact('waitlist-hero-joined') });
 
   // The header CTA jumps to the closing form.
-  await page.locator('header').getByRole('link', { name: 'get early access' }).click();
+  await page.locator('header').getByRole('link', { name: 'join the waitlist' }).click();
   await expect(page).toHaveURL(/#join$/);
   const cta = page.locator('#join form[data-waitlist]');
   await expect(cta).toBeInViewport();
@@ -301,6 +306,36 @@ test('layout fits the viewport without horizontal scroll', async ({ page }) => {
   const phone = await page.locator('.d-phone').boundingBox();
   expect(phone!.x).toBeGreaterThanOrEqual(0);
   expect(phone!.x + phone!.width).toBeLessThanOrEqual(innerWidth);
+});
+
+test('hero fits the waitlist action, and the scan screen from tablets up, before scrolling', async ({ page }) => {
+  const layouts =
+    test.info().project.name === 'desktop'
+      ? [
+          { width: 1440, height: 900, split: true, scan: true },
+          { width: 1024, height: 768, split: true, scan: true },
+          { width: 820, height: 1180, split: false, scan: true },
+          { width: 768, height: 1024, split: false, scan: true },
+        ]
+      : [{ width: 390, height: 844, split: false, scan: false }];
+
+  for (const { width, height, split, scan } of layouts) {
+    const size = `${width}x${height}`;
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    await expect(page.locator('.hero').getByRole('button', { name: 'join the waitlist' }), size).toBeInViewport({ ratio: 1 });
+
+    const demo = page.locator('[data-demo]');
+    await expect(demo.locator('.d-screen'), size).toHaveAttribute('data-view', 'scan');
+    if (scan) await expect(demo.locator('[data-field="scan-message"]'), size).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: artifact(`hero-${size}`) });
+
+    const form = (await page.locator('.hero form').boundingBox())!;
+    const phone = (await demo.locator('.d-phone').boundingBox())!;
+    expect(phone.x + phone.width, `${size}: phone is not clipped`).toBeLessThanOrEqual(width);
+    if (split) expect(form.x + form.width, `${size}: phone sits beside the form`).toBeLessThanOrEqual(phone.x);
+    else expect(form.y + form.height, `${size}: phone stacks below the form`).toBeLessThanOrEqual(phone.y);
+  }
 });
 
 test('root canvas matches the top of the page, so notched phones get no white band', async ({ page }) => {

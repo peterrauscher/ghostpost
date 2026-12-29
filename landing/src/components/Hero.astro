@@ -7,25 +7,27 @@ import WaitlistForm from './WaitlistForm.astro';
 
 // Orbiting platform tiles around the phone, echoing the app's welcome-screen art.
 const orbit = [
-  { style: '--x:-300px; --y:120px; --r:-12deg; --bob-delay:0s' },
-  { style: '--x:268px; --y:40px; --r:14deg; --bob-delay:-1.2s' },
-  { style: '--x:300px; --y:360px; --r:-8deg; --bob-delay:-2.4s' },
-  { style: '--x:-330px; --y:420px; --r:10deg; --bob-delay:-3.1s' },
-  { style: '--x:250px; --y:620px; --r:6deg; --bob-delay:-0.6s' },
+  { style: '--x:-270px; --y:120px; --r:-12deg; --bob-delay:0s' },
+  { style: '--x:262px; --y:40px; --r:14deg; --bob-delay:-1.2s' },
+  { style: '--x:285px; --y:360px; --r:-8deg; --bob-delay:-2.4s' },
+  { style: '--x:-285px; --y:480px; --r:10deg; --bob-delay:-3.1s' },
+  { style: '--x:258px; --y:620px; --r:6deg; --bob-delay:-0.6s' },
 ];
 ---
 
 <section class="hero" aria-labelledby="hero-title">
   <div class="hero__glow" aria-hidden="true"></div>
   <div class="container hero__inner">
-    <h1 id="hero-title" class="hero__title">
-      let’s clean <span class="hero__accent">your slate.</span>
-    </h1>
-    <p class="hero__lede">
-      ghostpost scans your social media and helps you find the posts that could hold you back, before
-      admissions, recruiters, or rush ever see them.
-    </p>
-    <WaitlistForm source="hero" />
+    <div class="hero__copy">
+      <h1 id="hero-title" class="hero__title">
+        find the posts that could <span class="hero__accent">hold you back.</span>
+      </h1>
+      <p class="hero__lede">
+        ghostpost scans your social media archives before admissions, recruiting, or rush. no social
+        passwords required, and we never touch your live accounts.
+      </p>
+      <WaitlistForm source="hero" />
+    </div>
 
     <div class="hero__stage">
       {PLATFORMS.map(({ id, label }, i) => (
@@ -89,19 +91,24 @@ const orbit = [
     align-items: center;
     text-align: center;
   }
+  .hero__copy {
+    width: 100%;
+    max-width: 640px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
 
-  /* Orchid rhythm: title → 32 → lede → 32 → waitlist → 64 → device. */
+  /* Orchid rhythm: title → 32 → lede → 32 → waitlist. */
 
   .hero__title {
-    max-width: min(92vw, 760px);
-    font-size: clamp(46px, 7vw, 76px);
+    font-size: clamp(42px, 7vw, 64px);
     font-weight: 800;
     line-height: 1.02;
     letter-spacing: -0.045em;
     text-wrap: balance;
   }
   .hero__accent {
-    display: block;
     color: var(--accent-deep);
     background: linear-gradient(100deg, #7f4ae0 10%, #5925be 60%, #8b6ae8 100%);
     -webkit-background-clip: text;
@@ -136,12 +143,36 @@ const orbit = [
   /* Bare icon: the gradient behind it is light, so a soft shadow keeps it from flattening into the page. */
   .hero__tile img { width: 40px; height: auto; filter: drop-shadow(0 10px 18px rgb(38 20 80 / 0.18)); }
 
-  @media (max-width: 900px) {
+  @media (min-width: 1024px) {
+    .hero { padding: 104px 0 96px; }
+    .hero__inner {
+      display: grid;
+      grid-template-columns: minmax(0, 620px) auto;
+      align-items: center;
+      justify-content: space-between;
+      column-gap: clamp(32px, 4vw, 72px);
+      text-align: left;
+    }
+    .hero__copy { align-items: flex-start; }
+    .hero__copy :global(.wl) {
+      align-items: flex-start;
+      min-height: 142px; /* The success state is shorter; hold the height so the centred copy doesn't jump. */
+    }
+    .hero__copy :global(:is(.wl__status, .wl__fine)) { text-align: left; }
+    .hero__title { font-size: clamp(42px, 4.6vw, 64px); }
+    .hero__stage { margin-top: 0; }
+  }
+  @media (min-width: 768px) {
+    /* Scaled so the scan status lands above the fold on desktops and portrait tablets. */
+    .hero__stage { zoom: 0.82; }
+  }
+  /* The tiles need the wide page gutter to clear the phone. */
+  @media (max-width: 1279px) {
     .hero__tile { display: none; }
   }
   @media (max-width: 767px) {
-    .hero { padding: 120px 0 100px; }
+    .hero { padding: 104px 0 100px; }
     .hero__lede { font-size: 16px; }
-    .hero__stage { margin-top: 56px; }
+    .hero__stage { margin-top: 40px; }
   }
 </style>
