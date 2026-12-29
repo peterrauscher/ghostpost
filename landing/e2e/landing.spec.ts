@@ -10,10 +10,14 @@ import { expect, test, type Page } from '@playwright/test';
  * - Takeover: a visitor tap mid-scan leaves the phone stuck, or actions don't update count/risk.
  * - Waitlist: CTAs not leading to the form, bad input accepted, good input not persisted/normalized,
  *   duplicates erroring or leaking membership, no-JS posts dead-ending, spam not rate limited.
+ * - Hero fold: the waitlist action pushed below the first screen, the scan screen pushed below it on desktops
+ *   and tablets (phones show copy first), or the demo clipped or squeezed beside the copy.
  * - Mobile: horizontal overflow, the phone not fitting the viewport, or a white band above the page on
  *   notched phones.
  * - Signup/demo layout: icons behind the form in any state, described errors missing, demo rows
  *   spilling out of their card.
+ * - Narrow layouts: header or signup controls being clipped by containers that hide their own overflow.
+ * - Shared pages: FAQ/contact regressing on the shared header, footer, or pill controls.
  * - Discoverability: robots/sitemap/llms.txt/manifest missing or pointing at the wrong origin, social card
  *   image broken or the wrong size, utility pages indexable, invalid JSON-LD.
  * Artifacts: screenshots + a video of every test, the persisted waitlist rows, and the discovery files, under e2e/artifacts/.
@@ -135,12 +139,12 @@ test('page renders, CTAs lead to the waitlist, demo autoplays scan → review �
   const errors = collectErrors(page);
   await page.goto('/');
 
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/let’s clean\s*your slate\./);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/find the posts that could\s*hold you back\./);
   await page.screenshot({ path: artifact('hero') });
   const ctas = page.locator('a[href$="#join"]');
   expect(await ctas.count()).toBeGreaterThanOrEqual(2);
   for (const text of await ctas.allInnerTexts()) {
-    expect(['join the waitlist', 'get early access']).toContain(text.trim().toLowerCase());
+    expect(text.trim().toLowerCase()).toBe('join the waitlist');
   }
   await expect(page.locator('#join form[data-waitlist]')).toHaveCount(1);
   await expect(page.locator('a[href*="login"]')).toHaveCount(0);
@@ -222,13 +226,18 @@ test('waitlist: hero takes an email, CTA takes a phone, both persist normalized'
   await expect(heroStatus).toHaveText('that doesn’t look like an email or phone number.');
   await expect(hero).toHaveAttribute('data-state', 'error');
 
+  // Document position, not viewport: Playwright may scroll while it waits out the form's error wiggle.
+  const headlineTop = () =>
+    page.getByRole('heading', { level: 1 }).evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+  const topBeforeJoining = await headlineTop();
   await hero.getByRole('textbox', { name: 'Email or phone number' }).fill(email);
   await hero.getByRole('button', { name: 'join the waitlist' }).click();
   await expect(heroStatus).toHaveText('you’re on the list 👻 we’ll email you.');
+  expect(await headlineTop(), 'success state does not shift the headline').toBeCloseTo(topBeforeJoining, 0);
   await page.screenshot({ path: artifact('waitlist-hero-joined') });
 
   // The header CTA jumps to the closing form.
-  await page.locator('header').getByRole('link', { name: 'get early access' }).click();
+  await page.locator('header').getByRole('link', { name: 'join the waitlist' }).click();
   await expect(page).toHaveURL(/#join$/);
   const cta = page.locator('#join form[data-waitlist]');
   await expect(cta).toBeInViewport();
@@ -384,6 +393,93 @@ test('demo: long previews truncate inside the card and open to the full quote', 
     }
     await demo.locator('[data-action="back"]').click();
     await expect(screen).toHaveAttribute('data-view', 'home');
+  }
+});
+
+test('header and signup controls stay inside their containers at narrow widths', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
+  await page.goto('/');
+
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(scrollWidth, `horizontal overflow @ ${width}px`).toBeLessThanOrEqual(innerWidth);
+
+    // The fixed header and the clipped CTA card do not expand scrollWidth, so compare their contents with their containers.
+    const bar = (await page.locator('.header__bar').boundingBox())!;
+    const pill = (await page.locator('header .pill').boundingBox())!;
+    expect(pill.x, `header CTA left edge @ ${width}px`).toBeGreaterThanOrEqual(bar.x);
+    expect(pill.x + pill.width, `header CTA right edge @ ${width}px`).toBeLessThanOrEqual(bar.x + bar.width);
+
+    const card = (await page.locator('.cta__card').boundingBox())!;
+    for (const selector of ['.cta__title', '#join .wl__input', '#join .wl__submit']) {
+      const box = (await page.locator(selector).boundingBox())!;
+      expect(box.x, `${selector} left edge @ ${width}px`).toBeGreaterThanOrEqual(card.x);
+      expect(box.x + box.width, `${selector} right edge @ ${width}px`).toBeLessThanOrEqual(card.x + card.width);
+    }
+  }
+});
+
+test('FAQ and contact keep their shared layout and controls intact', async ({ page }) => {
+  const errors = collectErrors(page);
+  const viewport = page.viewportSize()!;
+  for (const [path, heading] of [['/faq', 'frequently asked questions'], ['/contact', 'get in touch']] as const) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
+    await expect(page.locator('header').getByRole('link', { name: 'join the waitlist' })).toBeVisible();
+    await expect(page.locator('footer').getByRole('link', { name: 'FAQ' })).toBeVisible();
+    for (const width of [320, viewport.width]) {
+      await page.setViewportSize({ width, height: viewport.height });
+      const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(scrollWidth, `${path} horizontal overflow @ ${width}px`).toBeLessThanOrEqual(width);
+    }
+  }
+
+  await page.goto('/faq');
+  const firstFaq = page.locator('.faq__item').first();
+  await expect(firstFaq).toHaveJSProperty('open', false);
+  await firstFaq.locator('summary').click();
+  await expect(firstFaq).toHaveJSProperty('open', true);
+  await expect(firstFaq.locator('.faq__content')).toBeVisible();
+
+  await page.goto('/contact');
+  await expect(page.locator('.contact-page__primary .pill')).toBeVisible();
+  const cards = page.locator('.contact-card__link');
+  await expect(cards).toHaveCount(3);
+  for (const link of await cards.all()) await expect(link).toHaveAttribute('href', /^mailto:/);
+  expect(errors).toEqual([]);
+});
+
+test('hero fits the waitlist action, and the scan screen from tablets up, before scrolling', async ({ page }) => {
+  const layouts =
+    test.info().project.name === 'desktop'
+      ? [
+          { width: 1440, height: 900, split: true, scan: true },
+          { width: 1024, height: 768, split: true, scan: true },
+          { width: 820, height: 1180, split: false, scan: true },
+          { width: 768, height: 1024, split: false, scan: true },
+        ]
+      : [{ width: 390, height: 844, split: false, scan: false }];
+
+  for (const { width, height, split, scan } of layouts) {
+    const size = `${width}x${height}`;
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    await expect(page.locator('.hero').getByRole('button', { name: 'join the waitlist' }), size).toBeInViewport({ ratio: 1 });
+
+    const demo = page.locator('[data-demo]');
+    await expect(demo.locator('.d-screen'), size).toHaveAttribute('data-view', 'scan');
+    if (scan) await expect(demo.locator('[data-field="scan-message"]'), size).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: artifact(`hero-${size}`) });
+
+    const form = (await page.locator('.hero form').boundingBox())!;
+    const phone = (await demo.locator('.d-phone').boundingBox())!;
+    expect(phone.x + phone.width, `${size}: phone is not clipped`).toBeLessThanOrEqual(width);
+    if (split) expect(form.x + form.width, `${size}: phone sits beside the form`).toBeLessThanOrEqual(phone.x);
+    else expect(form.y + form.height, `${size}: phone stacks below the form`).toBeLessThanOrEqual(phone.y);
   }
 });
 

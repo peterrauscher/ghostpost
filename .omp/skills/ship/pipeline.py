@@ -30,9 +30,14 @@ Agreed scope and acceptance checks:
          "Leave test changes to the next stage. Report changed paths, decisions and risks."),
         ("Coverage", "task", "Inspect the actual changes and callers. Edit only relevant tests or fixtures. "
          "Prefer an existing E2E journey; cover a real regression or edge case, never weaken assertions. "
+         "Never add tests that mirror stylesheet implementation: computed font sizes, weights or tracking, "
+         "spacing tokens, exact dimensions or pixel thresholds copied from CSS. Cover observable behavior, "
+         "accessibility or concrete overlap, clipping and overflow failures; visual polish belongs in QA review. "
          "If already covered, name the cases instead. Give exact focused commands and expected observations."),
         ("Debloat", "reviewer", "Read only. Inspect the actual candidate including new files against the brief. "
          "Find behavior gaps, regressions, unnecessary abstractions, dead code and redundant tests. "
+         "Treat tests that assert computed CSS or exact layout values as redundant unless they catch an observable "
+         "overlap, clipping or overflow regression. "
          "Return concrete file:line evidence and the smallest safe correction, or explicitly say none."),
     )
     reports = {}

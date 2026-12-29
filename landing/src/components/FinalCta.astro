@@ -32,7 +32,7 @@ const spots = [
 </section>
 
 <style>
-  .cta { padding: 96px 0; }
+  .cta { padding: var(--space-24) 0; }
   .cta__card {
     position: relative;
     overflow: hidden;
@@ -41,8 +41,8 @@ const spots = [
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 36px;
-    padding: 64px 24px;
+    gap: var(--space-8);
+    padding: var(--space-16) var(--space-6);
     border-radius: 40px;
     background: var(--grad-button);
     color: #fff;
@@ -68,14 +68,14 @@ const spots = [
   .cta__ghost { width: 150px; height: auto; filter: drop-shadow(0 22px 30px rgb(40 20 80 / 0.35)); }
   .cta__title {
     max-width: 760px;
-    font-size: clamp(42px, 6vw, 80px);
-    font-weight: 800;
-    line-height: 1.02;
-    letter-spacing: -0.045em;
+    font-size: var(--text-closing);
+    font-weight: var(--weight-heading);
+    line-height: 1.04;
+    letter-spacing: -0.03em;
     text-wrap: balance;
   }
   @media (max-width: 767px) {
-    .cta { padding: 64px 0; }
+    .cta { padding: var(--space-16) 0; }
     .cta__card { min-height: 520px; border-radius: 32px; }
     .cta__art { height: 140px; }
     .cta__tile { scale: 0.8; }
