@@ -94,6 +94,15 @@ function flag(index: number, state: State): FlaggedPost {
 
   const category = reasons[variant];
 
+  const sourceUrl =
+    state === 'worst' && variant === 0
+      ? 'javascript:alert(1)'
+      : state === 'one'
+        ? null
+        : platform === 'x'
+          ? `https://x.com/i/web/status/${String(index + 1).padStart(18, '0')}`
+          : `https://www.reddit.com/r/ghostpost/comments/p${String(index + 1).padStart(6, '0')}/`;
+
   const post: FlaggedPost = {
     id: uuid(index + 1),
     platform,
@@ -123,6 +132,7 @@ function flag(index: number, state: State): FlaggedPost {
         : 'The post surfaced because it matches one of your review concerns.',
     whyFlagged: `Matches your ${category.replaceAll('_', '-')} review concern.`,
     status: 'open',
+    sourceUrl,
   };
 
   if (state === 'worst' && variant === 0) {
@@ -395,6 +405,10 @@ export function makeData(state: State, screen: string) {
       filters,
       hasMore,
       nextCursor: hasMore ? items.at(-1)?.id : null,
+      ranking: {
+        concerns: [...concerns],
+        comingUp: [...comingUp],
+      },
     };
   };
 

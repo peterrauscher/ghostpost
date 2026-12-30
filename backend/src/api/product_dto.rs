@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::repository::flags::FlagListRow;
 use crate::repository::scans::Scan;
+use crate::scan::ranking::RankingContext;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -132,6 +133,9 @@ pub struct FlaggedPostResponse {
     pub explanation: String,
     pub why_flagged: String,
     pub status: String,
+    /// Canonical live-post link when the archive supplied one; explicit null
+    /// tells the client the archive had no usable link.
+    pub source_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -150,6 +154,7 @@ pub struct ReviewListResponse {
     pub filters: ReviewFilters,
     pub next_cursor: Option<String>,
     pub has_more: bool,
+    pub ranking: Option<RankingContext>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -222,6 +227,11 @@ pub fn flag_row_to_response(row: &FlagListRow) -> FlaggedPostResponse {
         "Matches your {} review concern.",
         category.replace('_', "-")
     );
+    let source_url = crate::domain::source_link::canonical_source_url(
+        &row.platform,
+        row.source_url.as_deref(),
+        row.source_revision_id.as_deref(),
+    );
     let tags: Vec<String> = row
         .evidence
         .as_deref()
@@ -246,6 +256,7 @@ pub fn flag_row_to_response(row: &FlagListRow) -> FlaggedPostResponse {
         explanation,
         why_flagged: why,
         status: api_review_status(&row.review_status).into(),
+        source_url,
     }
 }
 

@@ -55,7 +55,8 @@ pub struct FlagListQuery {
     pub limit: Option<i64>,
 }
 
-const CURSOR_PREFIX: &str = "v1";
+const CURSOR_PREFIX: &str = "v2";
+const LEGACY_CURSOR_PREFIX: &str = "v1";
 
 fn risk_rank(risk: &str) -> i16 {
     match risk {
@@ -74,36 +75,37 @@ fn invalid_cursor_problem() -> Problem {
 }
 
 /// Opaque encoding of the review-list sort position:
-/// `(risk_rank, created_at, id)`. Microseconds are kept so `created_at` ties
-/// round-trip exactly.
+/// `(risk_rank, rank_score, created_at, id)`. Microseconds are kept so
+/// `created_at` ties round-trip exactly.
 fn encode_flag_cursor(row: &FlagListRow) -> String {
     let inner = format!(
-        "{CURSOR_PREFIX}|{}|{}|{}",
+        "{CURSOR_PREFIX}|{}|{}|{}|{}",
         risk_rank(&row.risk_level),
+        row.rank_score,
         row.created_at.to_rfc3339_opts(SecondsFormat::Micros, true),
         row.id
     );
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(inner)
 }
 
-fn decode_flag_cursor(raw: &str) -> Result<flags::FlagCursor, Problem> {
+fn decode_flag_cursor(raw: &str, allow_legacy: bool) -> Result<flags::FlagCursor, Problem> {
     let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(raw)
         .map_err(|_| invalid_cursor_problem())?;
     let decoded = String::from_utf8(decoded).map_err(|_| invalid_cursor_problem())?;
-    let mut parts = decoded.split('|');
-    let (Some(prefix), Some(rank), Some(created_at), Some(id), None) = (
-        parts.next(),
-        parts.next(),
-        parts.next(),
-        parts.next(),
-        parts.next(),
-    ) else {
-        return Err(invalid_cursor_problem());
+    let parts: Vec<&str> = decoded.split('|').collect();
+    let (rank, rank_score, created_at, id) = match parts.as_slice() {
+        [prefix, rank, created_at, id] if *prefix == LEGACY_CURSOR_PREFIX && allow_legacy => {
+            // Legacy scans have no ranking snapshot, so every flag has
+            // rank_score 0 and the old order is still exact.
+            (*rank, 0, *created_at, *id)
+        }
+        [prefix, rank, score, created_at, id] if *prefix == CURSOR_PREFIX => {
+            let score: i32 = score.parse().map_err(|_| invalid_cursor_problem())?;
+            (*rank, score, *created_at, *id)
+        }
+        _ => return Err(invalid_cursor_problem()),
     };
-    if prefix != CURSOR_PREFIX {
-        return Err(invalid_cursor_problem());
-    }
     let risk_rank: i16 = rank.parse().map_err(|_| invalid_cursor_problem())?;
     if !(0..=2).contains(&risk_rank) {
         return Err(invalid_cursor_problem());
@@ -114,6 +116,7 @@ fn decode_flag_cursor(raw: &str) -> Result<flags::FlagCursor, Problem> {
     let id = Uuid::parse_str(id).map_err(|_| invalid_cursor_problem())?;
     Ok(flags::FlagCursor {
         risk_rank,
+        rank_score,
         created_at,
         id,
     })
@@ -206,9 +209,16 @@ pub async fn list_flags(
     };
     let status = q.status.as_deref().unwrap_or("open");
     let limit = q.limit.unwrap_or(50).clamp(1, 100);
-    let cursor = q.cursor.as_deref().map(decode_flag_cursor).transpose()?;
     let scan_id =
         resolve_scan_id(&state.pool, session.tenant_id, session.user_id, q.scan_id).await?;
+    let ranking = scans::ranking_context(&state.pool, session.tenant_id, scan_id)
+        .await
+        .map_err(db_problem)?;
+    let cursor = q
+        .cursor
+        .as_deref()
+        .map(|raw| decode_flag_cursor(raw, ranking.is_none()))
+        .transpose()?;
 
     let mut rows = flags::list_flags(
         &state.pool,
@@ -247,6 +257,7 @@ pub async fn list_flags(
         },
         next_cursor,
         has_more,
+        ranking,
     }))
 }
 
@@ -422,7 +433,8 @@ ON CONFLICT (tenant_id, kind, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHIN
         r#"
 SELECT f.tenant_id, f.id, f.scan_id, f.content_item_id, f.user_id, f.risk_level, f.category,
        f.reason_summary, f.evidence, f.review_status, f.closed_at, f.created_at, f.updated_at,
-       f.hidden_at, c.platform, c.body, c.created_at AS content_created_at
+       f.hidden_at, c.platform, c.body, c.created_at AS content_created_at,
+       f.rank_score, c.source_url, c.source_revision_id
 FROM flagged_posts f
 JOIN content_items c
   ON c.tenant_id = f.tenant_id AND c.id = f.content_item_id

@@ -54,6 +54,8 @@ export default function ReviewScreen() {
     [review.data],
   );
 
+  const ranking = review.data?.pages[0]?.ranking;
+
   return (
     <Screen tone="tint" padded={false} edges={['top', 'bottom']}>
       <View style={styles.header}>
@@ -84,6 +86,14 @@ export default function ReviewScreen() {
           />
         ))}
       </View>
+      {ranking ? (
+        <AppText
+          variant="label"
+          color={colors.muted}
+          style={styles.rankingNote}>
+          Sorted by risk, then your concerns and what’s coming up.
+        </AppText>
+      ) : null}
 
       {review.isPending ? (
         <View
@@ -178,6 +188,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: FILTER_INSET,
     paddingBottom: 8,
     paddingTop: 2,
+  },
+  rankingNote: {
+    paddingHorizontal: 18,
+    paddingBottom: 6,
   },
   list: {
     paddingHorizontal: 12,

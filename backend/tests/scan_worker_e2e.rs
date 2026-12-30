@@ -7,6 +7,7 @@ use ghostpost_backend::db::migrate;
 use ghostpost_backend::jobs::scan_posts;
 use ghostpost_backend::scan::llm::stub::StubDeterministicProvider;
 use ghostpost_backend::scan::llm::ScanLlmProvider;
+use ghostpost_backend::scan::ranking::{self, RankingContext};
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -153,6 +154,41 @@ RETURNING id
             .expect("status");
     assert_eq!(status, "succeeded");
 
+    let stored: (Option<Vec<String>>, Option<Vec<String>>) = sqlx::query_as(
+        "SELECT ranking_concerns, ranking_coming_up FROM scans WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant.id)
+    .bind(scan.id)
+    .fetch_one(&pool)
+    .await
+    .expect("ranking snapshot");
+    assert_eq!(
+        stored.0,
+        Some(vec![
+            "inappropriate_language".to_string(),
+            "negativity".to_string()
+        ])
+    );
+    assert_eq!(stored.1, Some(vec!["college_apps".to_string()]));
+
+    let flags: Vec<(String, i32)> = sqlx::query_as(
+        "SELECT category, rank_score FROM flagged_posts WHERE tenant_id=$1 AND scan_id=$2",
+    )
+    .bind(tenant.id)
+    .bind(scan.id)
+    .fetch_all(&pool)
+    .await
+    .expect("flags");
+    assert!(!flags.is_empty());
+    let context = RankingContext::new(&stored.0.unwrap(), &stored.1.unwrap());
+    for (category, rank_score) in &flags {
+        assert_eq!(
+            *rank_score,
+            ranking::score(category, &context),
+            "stored rank score must use the scan-time context"
+        );
+    }
+
     // model_attempts fenced only
     let attempts: Vec<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
         r#"
@@ -191,4 +227,127 @@ WHERE table_name='model_attempts'
     ] {
         assert!(!cols.iter().any(|c| c == bad), "found forbidden col {bad}");
     }
+}
+
+#[tokio::test]
+#[ignore]
+async fn scan_worker_honors_scan_time_context_when_onboarding_changes() {
+    ensure_migrated().await;
+    let pool = app_pool().await;
+
+    let tenant = fixtures::create_tenant(&pool).await.expect("tenant");
+    let user = fixtures::create_user(&pool, tenant.id, None, Some("rank@example.com"), Some("R"))
+        .await
+        .expect("user");
+
+    // Onboarding changes after the scan was created; the scan snapshot is the
+    // context used for classification and persisted rank.
+    fixtures::upsert(
+        &pool,
+        tenant.id,
+        user.id,
+        &["college_apps".into()],
+        &["negativity".into()],
+        &["x".into()],
+    )
+    .await
+    .expect("later onboarding");
+
+    let import_id: Uuid = sqlx::query_scalar(
+        r#"
+INSERT INTO archive_imports (tenant_id, user_id, platform, status)
+VALUES ($1, $2, 'x', 'ready')
+RETURNING id
+"#,
+    )
+    .bind(tenant.id)
+    .bind(user.id)
+    .fetch_one(&pool)
+    .await
+    .expect("import");
+
+    let content_id: Uuid = sqlx::query_scalar(
+        r#"
+INSERT INTO content_items (
+  tenant_id, user_id, platform, kind, authorship, body,
+  source_logical_id, source_revision_id, content_hmac
+)
+VALUES ($1, $2, 'x', 'tweet', 'owner_authored', $3, $4, $4, $5)
+RETURNING id
+"#,
+    )
+    .bind(tenant.id)
+    .bind(user.id)
+    .bind("these people are so dumb and worthless honestly")
+    .bind(format!("logical-{}", Uuid::new_v4()))
+    .bind(vec![7u8; 32])
+    .fetch_one(&pool)
+    .await
+    .expect("content");
+
+    sqlx::query(
+        "INSERT INTO archive_import_content_items(tenant_id,import_id,content_item_id) VALUES($1,$2,$3)",
+    )
+    .bind(tenant.id)
+    .bind(import_id)
+    .bind(content_id)
+    .execute(&pool)
+    .await
+    .expect("link");
+
+    let scan = fixtures::create_scan(&pool, tenant.id, user.id)
+        .await
+        .expect("scan");
+    let scan_concerns = vec!["public_image".to_string()];
+    let scan_coming_up = vec!["rush".to_string()];
+    sqlx::query(
+        "UPDATE scans SET ranking_concerns=$3, ranking_coming_up=$4 WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant.id)
+    .bind(scan.id)
+    .bind(&scan_concerns)
+    .bind(&scan_coming_up)
+    .execute(&pool)
+    .await
+    .expect("snapshot");
+
+    let work = fixtures::enqueue(
+        &pool,
+        tenant.id,
+        Some(user.id),
+        "scan_posts",
+        json!({"scanId": scan.id, "archiveImportIds": [import_id]}),
+        None,
+        0,
+        3,
+    )
+    .await
+    .expect("enqueue");
+
+    let provider: Arc<dyn ScanLlmProvider> = Arc::new(StubDeterministicProvider);
+    scan_posts::handle(&pool, &work, provider)
+        .await
+        .expect("handle");
+
+    let flag: (String, i32) = sqlx::query_as(
+        "SELECT category, rank_score FROM flagged_posts WHERE tenant_id=$1 AND scan_id=$2",
+    )
+    .bind(tenant.id)
+    .bind(scan.id)
+    .fetch_one(&pool)
+    .await
+    .expect("flag");
+    let context = RankingContext::new(&scan_concerns, &scan_coming_up);
+    assert_eq!(flag.0, "public_image");
+    assert_eq!(flag.1, ranking::score("public_image", &context));
+
+    let stored: (Option<Vec<String>>, Option<Vec<String>>) = sqlx::query_as(
+        "SELECT ranking_concerns, ranking_coming_up FROM scans WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant.id)
+    .bind(scan.id)
+    .fetch_one(&pool)
+    .await
+    .expect("stored snapshot");
+    assert_eq!(stored, (Some(scan_concerns), Some(scan_coming_up)));
 }

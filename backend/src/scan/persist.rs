@@ -95,6 +95,7 @@ pub struct FlagInsert {
     pub content_item_id: Uuid,
     pub risk_level: String,
     pub category: String,
+    pub rank_score: i32,
     pub reasons: Vec<ScanReason>,
     pub evidence: Vec<ScanEvidence>,
 }
@@ -194,6 +195,7 @@ pub async fn insert_flags(
             Some(&f.category),
             Some(&reasons_summary(&f.reasons)),
             Some(&evidence_blob(&f.evidence)),
+            f.rank_score,
         )
         .await?;
         n += 1;
