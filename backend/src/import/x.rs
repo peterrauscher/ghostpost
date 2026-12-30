@@ -505,10 +505,7 @@ fn canonical_links(text: &str) -> String {
 fn preview_variants(body: &str) -> Vec<String> {
     let mut variants = vec![body.to_owned()];
     let mut trimmed = body;
-    loop {
-        let Some((head, tail)) = trimmed.rsplit_once(|c: char| c.is_whitespace()) else {
-            break;
-        };
+    while let Some((head, tail)) = trimmed.rsplit_once(|c: char| c.is_whitespace()) {
         if !tail.starts_with("https://t.co/") || tail.len() <= "https://t.co/".len() {
             break;
         }
