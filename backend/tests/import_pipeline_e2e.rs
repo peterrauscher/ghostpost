@@ -240,6 +240,12 @@ async fn reupload_while_the_original_is_processing_defers_without_spending_attem
     let archive = reddit_zip(&[("w1", "waiting body")]);
     let blob = Arc::new(InMemoryBlobStore::default());
 
+    // Only this test's rows may be claimable while it drives the queue.
+    sqlx::query("UPDATE work_items SET status='cancelled', finished_at=now(), updated_at=now() WHERE status IN ('pending','running')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
     // The original holds the fingerprint but is mid-parse.
     let (original, original_key, original_job) = queued_import(
         &pool,
@@ -271,8 +277,15 @@ async fn reupload_while_the_original_is_processing_defers_without_spending_attem
     )
     .await;
     blob.put(&again_key, "\"etag-a\"", "application/zip", archive.clone());
+    sqlx::query("UPDATE work_items SET status='pending',attempt_count=0,lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,run_after=now() WHERE tenant_id=$1 AND id=$2")
+        .bind(tenant_id).bind(again_job.id).execute(&pool).await.unwrap();
+    let claimed = queue::claim_one(&pool, "owner", Duration::from_secs(60))
+        .await
+        .expect("claim")
+        .expect("deferred twin is claimable");
+    assert_eq!(claimed.id, again_job.id);
     assert_eq!(
-        normalize(&pool, blob.clone(), &again_job, "owner")
+        normalize(&pool, blob.clone(), &claimed, "owner")
             .await
             .expect("in-progress twin is not an error"),
         NormalizeOutcome::Deferred {
@@ -311,13 +324,47 @@ async fn reupload_while_the_original_is_processing_defers_without_spending_attem
             .unwrap(),
         NormalizeOutcome::Completed
     );
-    sqlx::query("UPDATE work_items SET status='running',attempt_count=1,lease_owner='owner',lease_expires_at=now()+interval '5 minutes' WHERE tenant_id=$1 AND id=$2")
-        .bind(tenant_id).bind(again_job.id).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE work_items SET run_after=now() WHERE tenant_id=$1 AND id=$2")
+        .bind(tenant_id)
+        .bind(again_job.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let reclaimed = queue::claim_one(&pool, "owner", Duration::from_secs(60))
+        .await
+        .expect("reclaim")
+        .expect("deferred twin is claimable again");
+    assert_eq!(reclaimed.id, again_job.id);
     assert_eq!(
-        normalize(&pool, blob.clone(), &again_job, "owner")
+        reclaimed.attempt_count, 1,
+        "deferral refunded the attempt budget"
+    );
+    assert_eq!(
+        normalize(&pool, blob.clone(), &reclaimed, "owner")
             .await
             .unwrap(),
         NormalizeOutcome::Completed
+    );
+    assert!(
+        queue::commit_success(&pool, tenant_id, again_job.id, "owner")
+            .await
+            .unwrap()
+    );
+    let attempts: Vec<(i32, String, Option<String>)> = sqlx::query_as(
+        "SELECT attempt_number,lease_owner,outcome FROM work_item_attempts WHERE tenant_id=$1 AND work_item_id=$2 ORDER BY attempt_number",
+    )
+    .bind(tenant_id)
+    .bind(again_job.id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        attempts,
+        vec![
+            (1, "owner".into(), Some("retry".into())),
+            (2, "owner".into(), Some("succeeded".into())),
+        ],
+        "each claim records the next attempt history number"
     );
     let resolved = state(&pool, tenant_id, again).await;
     assert_eq!(
