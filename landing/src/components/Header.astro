@@ -55,7 +55,7 @@ const links = [
       header.addEventListener('focusout', (event) => {
         if (toggle.getAttribute('aria-expanded') !== 'true') return;
         const next = event.relatedTarget as Node | null;
-        if (!next || !header.contains(next)) setMenu(false);
+        if (next && !header.contains(next)) setMenu(false);
       });
       document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {

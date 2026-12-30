@@ -277,14 +277,19 @@ test('demo autoplay can be paused and resumed from the keyboard', async ({ page 
   await page.clock.runFor(4000);
   await expect(screen).toHaveAttribute('data-view', 'home');
 
-  const firstRow = demo.locator('.d-row__btn').first();
-  await firstRow.focus();
+  await page.locator('#waitlist-hero').focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(pause).toBeFocused();
+  await page.keyboard.press('Tab');
+  const bannerButton = demo.locator('.d-banner__btn');
+  await expect(bannerButton).toBeFocused();
   await expect(demo).toHaveAttribute('data-mode', 'manual');
   await expect(pause).toBeHidden();
   await page.clock.runFor(5000);
   await expect(screen).toHaveAttribute('data-view', 'home');
-  await expect(firstRow).toBeFocused();
-  await firstRow.click();
+  await expect(bannerButton).toBeFocused();
+  await demo.locator('.d-row__btn').first().click();
   await expect(screen).toHaveAttribute('data-view', 'detail');
 });
 

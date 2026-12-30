@@ -92,7 +92,7 @@ import WaitlistForm from './WaitlistForm.astro';
   }
   @media (min-width: 768px) {
     /* Scaled so the scan status lands above the fold on desktops and portrait tablets. */
-    .hero__stage { zoom: 0.82; }
+    .hero__stage :global(.d-phone) { zoom: 0.82; }
   }
   @media (max-width: 767px) {
     .hero { padding: var(--space-24) 0; }

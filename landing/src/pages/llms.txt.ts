@@ -11,7 +11,7 @@ export const GET: APIRoute = () =>
 Ghostpost is a mobile app for students and early-career people, currently in pre-launch with a waitlist.
 
 - **Upload:** users upload official .zip data export archives from X or Reddit. No social passwords, and no linking of live accounts. Instagram, TikTok, and Facebook are planned.
-- **Scan:** Ghostpost processes the uploaded archive in a private, isolated environment — not on the user's device — and checks every post for what admissions officers, recruiters, and fraternity/sorority rush chairs tend to notice (language, drinking, hot takes, and more), tuned to what's coming up for the user. Every flag comes with a reason.
+- **Scan:** Ghostpost processes the upload on its servers — not on the user's device — and sends post text to an AI provider to check every post for what admissions officers, recruiters, and fraternity/sorority rush chairs tend to notice (language, drinking, hot takes, and more), tuned to what's coming up for the user. Every flag comes with a reason.
 - **Review:** one overall risk level plus a list of flagged posts sorted from high to low risk.
 - **Resolve:** the user decides, flag by flag, to keep, archive, or delete the Ghostpost copy. Live posts are never edited or deleted.
 - **Privacy:** uploads stay private. Ghostpost never posts, edits, or deletes anything on live accounts, and users can delete their account at any time.

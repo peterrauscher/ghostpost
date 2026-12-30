@@ -18,7 +18,7 @@ import { SITE } from '../lib/site';
         <header class="prose__header">
           <span class="prose__badge">privacy</span>
           <h1 class="prose__title">privacy policy</h1>
-          <p class="prose__date">Last updated: December 24, 2026</p>
+          <p class="prose__date">Last updated: December 29, 2026</p>
         </header>
 
         <div class="prose__callout">
@@ -73,8 +73,8 @@ import { SITE } from '../lib/site';
         <section>
           <h2>3. How We Process Social Archives</h2>
           <p>
-            When you submit a data export zip, our automated audit engine parses the text and metadata in an isolated, ephemeral
-            processing environment:
+            When you submit a data export zip, our automated audit engine parses allowlisted text and metadata on Ghostpost’s
+            servers and sends minimized post text in batches to our AI classification provider (TypeSafe / Jev):
           </p>
           <ul>
             <li><strong>Content Categorization:</strong> Text is evaluated against reputational risk categories (such as alcohol, drugs, profanity, toxicity, or extreme hot takes).</li>
@@ -104,6 +104,7 @@ import { SITE } from '../lib/site';
           <ul>
             <li><strong>Cloudflare, Inc.:</strong> Edge hosting, DDoS mitigation, and serverless compute (Workers & D1 database). All traffic is encrypted in transit via TLS 1.3.</li>
             <li><strong>Sentry:</strong> Processes error reports from our website, app, and servers.</li>
+            <li><strong>TypeSafe (Jev):</strong> Classifies minimized post text for risk categories through its AI classification API.</li>
           </ul>
         </section>
 
@@ -112,7 +113,7 @@ import { SITE } from '../lib/site';
           <p>We maintain comprehensive technical safeguards to protect your personal information:</p>
           <ul>
             <li>All connections to Ghostpost are encrypted using modern HTTPS (TLS 1.3) with HSTS enabled.</li>
-            <li>Archive processing runs in isolated sandbox environments with strict access controls.</li>
+            <li>Archive processing runs on Ghostpost’s servers with strict access controls.</li>
             <li>We adhere to the principle of least privilege: our staff never accesses or reads your private social archives except upon your explicit request for technical support.</li>
           </ul>
         </section>
