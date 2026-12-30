@@ -38,6 +38,18 @@ fn safe_path(name: &str) -> bool {
         }
 }
 
+/// Validates a ZIP entry name and returns its path. Directory entries end in
+/// `/` — X's exporter even writes repeated trailing slashes (`assets//`) —
+/// and are judged by the path before those separators. Only the path is
+/// validated; a directory entry is never allowlisted or read.
+fn entry_path(name: &str) -> Option<&str> {
+    if name.len() > MAX_ENTRY_NAME_BYTES {
+        return None;
+    }
+    let path = name.trim_end_matches('/');
+    (safe_path(path) && !path.to_ascii_lowercase().ends_with(".zip")).then_some(path)
+}
+
 fn allowed(platform: ArchivePlatform, name: &str) -> bool {
     match platform {
         ArchivePlatform::Reddit => matches!(
@@ -211,10 +223,10 @@ fn scan_central<R: Read + Seek>(reader: &mut R, eocd: &Eocd) -> Result<CentralSc
             .map_err(unsupported)?;
         let name = std::str::from_utf8(&raw_name)
             .map_err(|_| ImportError::from(ImportErrorCode::UnsafeZipEntry))?;
-        if !safe_path(name) || name.to_ascii_lowercase().ends_with(".zip") {
+        let Some(path) = entry_path(name) else {
             return Err(ImportErrorCode::UnsafeZipEntry.into());
-        }
-        let canonical: String = name.nfc().collect();
+        };
+        let canonical: String = path.nfc().collect();
         if !canonical_names.insert(name_digest(&canonical)) {
             return Err(ImportErrorCode::DuplicateZipEntry.into());
         }
@@ -320,15 +332,16 @@ impl<R: Read + Seek> SafeArchive<R> {
                 .map_err(|_| ImportError::from(ImportErrorCode::UnsupportedZip))?;
             let name = std::str::from_utf8(file.name_raw())
                 .map_err(|_| ImportError::from(ImportErrorCode::UnsafeZipEntry))?;
-            if !safe_path(name)
-                || name.to_ascii_lowercase().ends_with(".zip")
-                || file
-                    .unix_mode()
-                    .is_some_and(|mode| mode & 0o170000 == 0o120000)
+            let Some(path) = entry_path(name) else {
+                return Err(ImportErrorCode::UnsafeZipEntry.into());
+            };
+            if file
+                .unix_mode()
+                .is_some_and(|mode| mode & 0o170000 == 0o120000)
             {
                 return Err(ImportErrorCode::UnsafeZipEntry.into());
             }
-            if !names.insert(name_digest(name)) {
+            if !names.insert(name_digest(path)) {
                 return Err(ImportErrorCode::DuplicateZipEntry.into());
             }
             if allowed(platform, name) {
