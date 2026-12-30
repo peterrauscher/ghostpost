@@ -35,7 +35,6 @@
   --gauge-track: #f0ebf8;
   --chevron: #c4becf;
   --tag-bg: #f5f3f8;
-  --dot-inactive: #d5c5f0;
   --progress-track: #ebe1fa;
 
   /* App-screen gradients stay inside the phone demo; page surfaces use flat brand tones. */
@@ -64,7 +63,6 @@
   --text-section: 40px;
   --text-feature: 36px;
   --text-quote: 32px;
-  --text-stat: 64px;
   --text-lead: 20px;
   --text-body: 16px;
   --text-control: 16px;
@@ -100,7 +98,6 @@
     --text-section: 30px;
     --text-feature: 28px;
     --text-quote: 24px;
-    --text-stat: 48px;
     --text-lead: 18px;
   }
 }
