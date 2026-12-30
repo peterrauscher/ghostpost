@@ -23,7 +23,7 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
 ---
 
 <div class="d-demo" data-demo data-icons={JSON.stringify(iconSrc)} data-mode="auto">
-  <div class="d-phone" role="group" aria-label="Interactive Ghostpost app demo">
+  <div class="d-phone" id="demo-phone" role="group" aria-label="Interactive Ghostpost app demo">
     <div class="d-phone__buttons" aria-hidden="true"></div>
     <div class="d-screen" data-view="scan">
       <div class="d-status" aria-hidden="true">
@@ -179,7 +179,11 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
       <span class="d-finger" data-finger aria-hidden="true"></span>
     </div>
   </div>
-
+  <button type="button" class="d-pause" data-demo-pause aria-controls="demo-phone" hidden>
+    <Icon name="pause" size={16} strokeWidth={2.4} class="d-pause__pause" />
+    <Icon name="play" size={16} strokeWidth={2.4} class="d-pause__play" />
+    <span data-pause-label>pause demo</span>
+  </button>
 </div>
 
 <script>
@@ -194,7 +198,34 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 28px;
+    gap: var(--space-4);
+  }
+  .d-pause {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--fg);
+    font-family: var(--font);
+    font-size: var(--text-fine);
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: var(--shadow-card);
+    transition: transform 0.15s var(--ease-out), background-color 0.2s ease;
+  }
+  .d-pause[hidden] { display: none; }
+  .d-pause .d-pause__play { display: none; }
+  .d-pause[data-paused='true'] .d-pause__pause { display: none; }
+  .d-pause[data-paused='true'] .d-pause__play { display: block; }
+  .d-pause:active { transform: scale(0.97); }
+  @media (hover: hover) and (pointer: fine) {
+    .d-pause:hover { background: var(--tag-bg); }
   }
 
   .d-phone {
@@ -576,6 +607,12 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
     50% { scale: 0.78; background: rgb(127 74 224 / 0.3); }
   }
   .d-demo[data-mode='manual'] .d-finger { display: none; }
+
+  /* Before JS runs (or with JS off), reduced motion starts on the static review screen. */
+  @media (prefers-reduced-motion: reduce) {
+    .d-screen[data-view='scan'] .d-scan { visibility: hidden; opacity: 0; }
+    .d-screen[data-view='scan'] .d-home { visibility: visible; }
+  }
 
 
   @media (max-width: 379px) {

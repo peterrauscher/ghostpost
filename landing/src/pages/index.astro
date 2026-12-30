@@ -57,7 +57,7 @@ const structuredData = {
 <Base title={SITE.title} description={SITE.description} canvas="var(--welcome-top)">
   <script slot="head" type="application/ld+json" is:inline set:html={JSON.stringify(structuredData)} />
   <Header />
-  <main>
+  <main id="main-content" tabindex="-1">
     <Hero />
     <div class="landing-body">
       <Statement />
