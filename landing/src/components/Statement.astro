@@ -4,7 +4,7 @@ import logoGhost from '@app-assets/images/logo-trim.png';
 ---
 
 <section class="statement" aria-label="Why Ghostpost">
-  <div class="container statement__inner" data-reveal>
+  <div class="container statement__inner">
     <span class="statement__avatar">
       <Image src={logoGhost} alt="" width={44} densities={[1, 2]} />
     </span>
@@ -34,9 +34,8 @@ import logoGhost from '@app-assets/images/logo-trim.png';
     display: grid;
     place-items: center;
     border-radius: 22px;
-    background: var(--grad-avatar);
-    box-shadow: 0 14px 30px rgb(89 37 190 / 0.18);
-    rotate: -6deg;
+    background: var(--accent-soft);
+    border: 1px solid var(--border);
   }
   .statement__avatar img { height: auto; }
   .statement__quote {
@@ -48,7 +47,7 @@ import logoGhost from '@app-assets/images/logo-trim.png';
     letter-spacing: -0.03em;
     text-wrap: balance;
   }
-  .statement__quote span { color: var(--accent); }
+  .statement__quote span { color: var(--accent-deep); }
   .statement__by {
     margin-top: var(--space-6);
     font-size: var(--text-fine);

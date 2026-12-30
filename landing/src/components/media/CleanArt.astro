@@ -26,7 +26,7 @@ const actions: readonly { tone: string; icon: IconName; title: string; sub: stri
       </div>
     ))}
   </div>
-  <Image class="art__broom bob" src={broomGhost} alt="Ghost sweeping with a broom" width={190} densities={[1, 2]} />
+  <Image class="art__broom" src={broomGhost} alt="Ghost sweeping with a broom" width={190} densities={[1, 2]} />
 </div>
 
 <style>
@@ -35,11 +35,11 @@ const actions: readonly { tone: string; icon: IconName; title: string; sub: stri
     inset: 0;
     display: grid;
     place-items: center;
-    background:
-      radial-gradient(circle at 85% 20%, rgb(237 228 255 / 0.9), transparent 45%),
-      linear-gradient(180deg, #fff0f1 0%, #fff7f6 60%, #fdf2ff 100%);
+    background: var(--welcome-top);
   }
   .art__stack {
+    position: relative;
+    z-index: 1;
     width: min(340px, 78%);
     display: flex;
     flex-direction: column;
@@ -72,8 +72,7 @@ const actions: readonly { tone: string; icon: IconName; title: string; sub: stri
     bottom: -8px;
     width: 190px;
     height: auto;
-    filter: drop-shadow(0 16px 24px rgb(61 36 101 / 0.16));
-    --bob-dur: 3.6s;
+    pointer-events: none;
   }
   @media (max-width: 767px) {
     .art__stack { margin-right: 0; width: 86%; }

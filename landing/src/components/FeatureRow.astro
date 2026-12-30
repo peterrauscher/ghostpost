@@ -12,13 +12,13 @@ const { id, eyebrow, title, body, note, reverse = false } = Astro.props;
 ---
 
 <article class:list={['feature', { 'feature--reverse': reverse }]} id={id}>
-  <div class="feature__copy" data-reveal>
+  <div class="feature__copy">
     <p class="feature__eyebrow">{eyebrow}</p>
     <h2 class="feature__title">{title}</h2>
     <p class="feature__body">{body}</p>
     {note && <p class="feature__note">{note}</p>}
   </div>
-  <div class="feature__media" data-reveal style="--reveal-delay: 120ms">
+  <div class="feature__media">
     <slot />
   </div>
 </article>

@@ -15,11 +15,11 @@ const spots = [
   <span class="art__ring art__ring--a" aria-hidden="true"></span>
   <span class="art__ring art__ring--b" aria-hidden="true"></span>
   {SUPPORTED_PLATFORMS.map(({ id, label }, i) => (
-    <span class="art__tile bob" style={spots[i]}>
+    <span class="art__tile" style={spots[i]}>
       <Image src={platformIcons[id]} alt={label} width={38} densities={[1, 2]} />
     </span>
   ))}
-  <Image class="art__ghost bob" src={suitGhost} alt="Ghostpost ghost in a suit" width={220} densities={[1, 2]} />
+  <Image class="art__ghost" src={suitGhost} alt="Ghostpost ghost in a suit" width={220} densities={[1, 2]} />
   <div class="art__file">
     <span class="art__file-icon"><Icon name="file-archive" size={18} strokeWidth={2} /></span>
     <span class="art__file-copy">
@@ -37,17 +37,17 @@ const spots = [
     display: grid;
     place-items: center;
   }
-  .art--connect { background: var(--grad-help); }
+  .art--connect { background: var(--accent-soft); }
   .art__ring {
     position: absolute;
     left: 50%;
     top: 46%;
     border-radius: 999px;
-    border: 1.5px dashed rgb(127 74 224 / 0.22);
+    border: 1.5px dashed rgb(89 37 190 / 0.16);
     translate: -50% -50%;
   }
   .art__ring--a { width: 300px; height: 300px; }
-  .art__ring--b { width: 470px; height: 470px; border-color: rgb(127 74 224 / 0.12); }
+  .art__ring--b { width: 470px; height: 470px; border-color: rgb(89 37 190 / 0.09); }
   .art__tile {
     position: absolute;
     left: 50%;
@@ -56,17 +56,13 @@ const spots = [
     place-items: center;
     /* Auto-sized now, so the -50% in translate re-centres the mark on the ring. */
     translate: calc(-50% + var(--x)) calc(-50% + var(--y));
-    --bob-dur: 5.5s;
   }
-  /* Bare icon on the pale lavender panel: soft shadow keeps each mark from flattening into the gradient. */
-  .art__tile img { height: auto; filter: drop-shadow(0 12px 20px rgb(61 36 101 / 0.2)); }
+  .art__tile img { height: auto; }
   .art__ghost {
     position: relative;
     width: 220px;
     height: auto;
     margin-top: -40px;
-    filter: drop-shadow(0 20px 30px rgb(61 36 101 / 0.18));
-    --bob-dur: 4.5s;
   }
   .art__file {
     position: absolute;
@@ -79,7 +75,8 @@ const spots = [
     padding: 10px 14px 10px 10px;
     border-radius: 20px;
     background: #fff;
-    box-shadow: var(--shadow-sheet);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
     white-space: nowrap;
   }
   .art__file-icon {

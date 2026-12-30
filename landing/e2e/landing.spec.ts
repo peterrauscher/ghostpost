@@ -50,16 +50,6 @@ async function capturePhone(page: Page, name: string) {
 
 const artifact = (name: string) => `e2e/artifacts/${test.info().project.name}-${name}.png`;
 
-/** Scroll the whole page once so every scroll-triggered reveal has fired before a full-page capture. */
-async function revealAll(page: Page) {
-  const height = await page.evaluate(() => document.documentElement.scrollHeight);
-  for (let y = 0; y < height; y += 400) {
-    await page.evaluate((top) => window.scrollTo({ top, behavior: 'instant' }), y);
-    await page.waitForTimeout(60);
-  }
-  await page.waitForTimeout(1600);
-}
-
 function collectErrors(page: Page) {
   const errors: string[] = [];
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
@@ -133,6 +123,26 @@ test('discoverability: robots, sitemap, llms.txt, manifest, social card, and str
     await page.goto(path);
     expect(await meta('meta[name="robots"]'), path).toBe('noindex');
   }
+});
+
+test('content and artwork stay visible when landing scripts fail to load', async ({ page }) => {
+  await page.route('**/_astro/*.js', (route) => route.abort());
+  await page.goto('/');
+  for (const heading of [
+    'upload your export.',
+    'see what they’d see.',
+    'keep what you love, clear the rest.',
+    'private, like a ghost.',
+    'people are looking.',
+  ]) {
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+  }
+  await expect(page.locator('#how')).toContainText('x-export.zip');
+  await expect(page.locator('#how img[alt="Ghostpost ghost in a suit"]')).toBeVisible();
+  await expect(page.locator('#privacy .art__note')).toBeVisible();
+  await expect(page.locator('#receipts')).toContainText('70%');
+  await expect(page.locator('#receipts')).toContainText('57%');
+  await expect(page.locator('#join form')).toBeVisible();
 });
 
 test('walkthrough, FAQ, structured data, and survey agree on supported platforms', async ({ page, request }) => {
@@ -342,7 +352,6 @@ test('page renders, CTAs lead to the waitlist, demo autoplays scan → review �
   await expect(demo.locator('[data-field="risk-label"]')).toHaveText('Medium');
   await expect(demo.locator('.d-row')).toHaveCount(3);
 
-  await revealAll(page);
   await page.screenshot({ path: artifact('full'), fullPage: true });
   expect(errors).toEqual([]);
 });
@@ -462,6 +471,17 @@ test('waitlist API: duplicates are silent no-ops, honeypot is dropped, bursts ar
 
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
+
+  test('walkthrough, privacy, survey, and mobile navigation render without JavaScript', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'upload your export.' })).toBeVisible();
+    await expect(page.locator('#how')).toContainText('supported now: X and Reddit');
+    await expect(page.locator('#how')).toContainText('x-export.zip');
+    await expect(page.locator('#privacy')).toContainText('never edits or deletes the live post');
+    await expect(page.locator('#receipts')).toContainText('70%');
+    await expect(page.locator('#receipts')).toContainText('57%');
+    await expect(page.locator('.header__nav').getByRole('link', { name: 'privacy' })).toBeVisible();
+  });
 
   test('waitlist form still works and lands on a confirmation page', async ({ page }) => {
     await page.setExtraHTTPHeaders({ 'CF-Connecting-IP': nextIp() });

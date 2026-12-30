@@ -13,14 +13,14 @@ const spots = [
 
 <section class="cta" id="join" aria-labelledby="cta-title">
   <div class="container">
-    <div class="cta__card" data-reveal>
+    <div class="cta__card">
       <div class="cta__art" aria-hidden="true">
         {SUPPORTED_PLATFORMS.map(({ id }, i) => (
-          <span class="cta__tile bob" style={spots[i]}>
+          <span class="cta__tile" style={spots[i]}>
             <Image src={platformIcons[id]} alt="" width={34} densities={[1, 2]} />
           </span>
         ))}
-        <Image class="cta__ghost bob" src={logoGhost} alt="" width={150} densities={[1, 2]} />
+        <Image class="cta__ghost" src={logoGhost} alt="" width={150} densities={[1, 2]} />
       </div>
       <h2 id="cta-title" class="cta__title">be first to clean your slate.</h2>
       <WaitlistForm source="cta" tone="dark" />
@@ -41,7 +41,7 @@ const spots = [
     gap: var(--space-8);
     padding: var(--space-16) var(--space-6);
     border-radius: 40px;
-    background: var(--grad-button);
+    background: var(--accent-deep);
     color: #fff;
     text-align: center;
   }
@@ -58,11 +58,9 @@ const spots = [
     position: absolute;
     display: grid;
     place-items: center;
-    --bob-dur: 6s;
   }
-  /* Bare icon on the purple card: each mark carries its own colour, so a soft shadow is all it needs. */
-  .cta__tile img { height: auto; filter: drop-shadow(0 14px 22px rgb(40 20 80 / 0.32)); }
-  .cta__ghost { width: 150px; height: auto; filter: drop-shadow(0 22px 30px rgb(40 20 80 / 0.35)); }
+  .cta__tile img { height: auto; }
+  .cta__ghost { width: 150px; height: auto; }
   .cta__title {
     max-width: 760px;
     font-size: var(--text-closing);

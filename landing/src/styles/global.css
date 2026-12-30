@@ -11,7 +11,7 @@
   --bg: #f4eefc;
   --surface: #ffffff;
   --fg: #171717;
-  --muted: #6b6578;
+  --muted: #5c5668;
   --border: #ede8f5;
   --accent: #7f4ae0;
   --accent-deep: #5925be;
@@ -38,18 +38,17 @@
   --dot-inactive: #d5c5f0;
   --progress-track: #ebe1fa;
 
+  /* App-screen gradients stay inside the phone demo; page surfaces use flat brand tones. */
   --grad-welcome: linear-gradient(180deg, var(--welcome-top) 0%, #f0e6ff 55%, #ede4ff 100%);
-  --grad-button: linear-gradient(135deg, #7f4ae0 0%, #5925be 100%);
   --grad-audit: linear-gradient(135deg, #a78bfa 0%, #8b6ae8 50%, #7c5cf0 100%);
   --grad-avatar: linear-gradient(180deg, #ede4ff 0%, #d4c4ff 100%);
-  --grad-help: linear-gradient(160deg, #f8f3ff 0%, #ede4ff 55%, #e4d6ff 100%);
   --grad-detail: linear-gradient(180deg, #fff0f1 0%, #fff7f6 45%, #fafafc 100%);
 
-  --shadow-button: 0 6px 18px rgb(127 74 224 / 0.28);
-  --shadow-dark: 0 10px 24px rgb(0 0 0 / 0.18);
-  --shadow-card: 0 3px 12px rgb(61 36 101 / 0.04);
-  --shadow-sheet: 0 16px 40px rgb(40 20 80 / 0.16);
-  --shadow-float: 0 12px 28px rgb(61 36 101 / 0.14);
+  --shadow-button: 0 2px 8px rgb(89 37 190 / 0.2);
+  --shadow-dark: 0 4px 12px rgb(0 0 0 / 0.12);
+  --shadow-card: 0 1px 4px rgb(61 36 101 / 0.06);
+  --shadow-sheet: 0 8px 24px rgb(40 20 80 / 0.1);
+  --shadow-float: 0 4px 14px rgb(61 36 101 / 0.08);
 
   /* Page rhythm, measured from orchid.ai: 120px gutters, 1200px column, 64px text/media gap. */
   --gutter: 120px;
@@ -142,7 +141,7 @@ a, button, summary, [role='button'] { touch-action: manipulation; }
 button, [role='button'] { user-select: none; -webkit-user-select: none; }
 
 :focus-visible {
-  outline: 2.5px solid var(--accent);
+  outline: 2.5px solid var(--accent-deep);
   outline-offset: 3px;
   border-radius: 8px;
 }
@@ -201,18 +200,16 @@ main :is(section, h1, h2, h3, div)[id] { scroll-margin-top: 96px; }
   letter-spacing: -0.01em;
   line-height: 1;
   white-space: nowrap;
-  transition: transform 0.25s var(--ease-bounce), box-shadow 0.25s ease, background-color 0.2s ease;
+  transition: transform 0.15s var(--ease-out), box-shadow 0.15s ease, background-color 0.15s ease;
 }
-.pill:hover { transform: translateY(-2px) scale(1.02); }
 .pill:active { transform: scale(0.97); }
 .pill svg { width: 18px; height: 18px; }
 
 .pill--primary {
-  background: var(--grad-button);
+  background: var(--accent-deep);
   color: #fff;
   box-shadow: var(--shadow-button);
 }
-.pill--primary:hover { box-shadow: 0 10px 26px rgb(127 74 224 / 0.36); }
 .pill--dark {
   background: var(--black);
   color: #fff;
@@ -228,29 +225,16 @@ main :is(section, h1, h2, h3, div)[id] { scroll-margin-top: 96px; }
 .pill--white {
   background: #fff;
   color: var(--accent-deep);
-  box-shadow: 0 10px 30px rgb(40 20 80 / 0.22);
+  box-shadow: var(--shadow-card);
 }
 .pill--sm { min-height: 44px; height: 44px; padding: 0 var(--space-4); font-size: var(--text-fine); }
 .pill--md { height: 40px; padding: 0 var(--space-4); font-size: var(--text-control); }
 .pill--lg { height: 52px; padding: 0 var(--space-6); font-size: var(--text-control); }
 
-/* Scroll reveal: content fades up once. Without JS or with reduced motion it is simply visible. */
-.js [data-reveal] {
-  opacity: 0;
-  transform: translateY(18px);
-  transition: opacity 0.7s var(--ease-out), transform 0.7s var(--ease-out);
-  transition-delay: var(--reveal-delay, 0ms);
+@media (hover: hover) and (pointer: fine) {
+  .pill:hover { transform: translateY(-1px); }
+  .pill--primary:hover { box-shadow: 0 4px 12px rgb(89 37 190 / 0.22); }
 }
-.js [data-reveal].is-visible {
-  opacity: 1;
-  transform: none;
-}
-
-@keyframes bob {
-  0%, 100% { transform: translateY(0) rotate(var(--r, 0deg)); }
-  50% { transform: translateY(-10px) rotate(var(--r, 0deg)); }
-}
-.bob { animation: bob var(--bob-dur, 5s) ease-in-out infinite; animation-delay: var(--bob-delay, 0s); }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -259,5 +243,4 @@ main :is(section, h1, h2, h3, div)[id] { scroll-margin-top: 96px; }
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
-  .js [data-reveal] { opacity: 1; transform: none; }
 }
