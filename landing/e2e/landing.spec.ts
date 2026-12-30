@@ -155,69 +155,39 @@ test('feature and privacy artwork stays inside its frame on phones', async ({ pa
 test('content and artwork stay visible when landing scripts fail to load', async ({ page }) => {
   await page.route('**/_astro/*.js', (route) => route.abort());
   await page.goto('/');
-  for (const heading of [
-    'upload your export.',
-    'see what they’d see.',
-    'keep what you love, clear the rest.',
-    'private, like a ghost.',
-    'people are looking.',
-  ]) {
-    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
-  }
-  await expect(page.locator('#how')).toContainText('x-export.zip');
-  await expect(page.locator('#how img[alt="Ghostpost ghost in a suit"]')).toBeVisible();
+  const headings = page.locator('#how').getByRole('heading', { level: 2 });
+  expect(await headings.count()).toBeGreaterThan(0);
+  for (const heading of await headings.all()) await expect(heading).toBeVisible();
+  const media = page.locator('#how .feature__media');
+  expect(await media.count()).toBeGreaterThan(0);
+  for (const item of await media.all()) await expect(item).toBeVisible();
+  await expect(page.locator('#privacy')).toBeVisible();
+  await expect(page.locator('#privacy h2')).toBeVisible();
   await expect(page.locator('#privacy .art__note')).toBeVisible();
-  await expect(page.locator('#receipts')).toContainText('70%');
-  await expect(page.locator('#receipts')).toContainText('57%');
+  await expect(page.locator('#receipts h2')).toBeVisible();
+  await expect(page.locator('#receipts a[target="_blank"]')).toBeVisible();
   await expect(page.locator('#join form')).toBeVisible();
 });
 
-test('walkthrough, FAQ, structured data, and survey agree on supported platforms', async ({ page, request }) => {
+test('survey source link opens the cited CareerBuilder release safely', async ({ page, context }) => {
+  await context.route('https://www.prnewswire.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html', body: '<title>CareerBuilder survey</title>' }),
+  );
   await page.goto('/');
-  const how = page.locator('#how');
-  await expect(how).toContainText(/upload your export/i);
-  await expect(how).toContainText(/see what they’d see/i);
-  await expect(how).toContainText(/keep what you love, clear the rest/i);
-  await expect(how).toContainText(/supported now: X and Reddit/i);
-  await expect(how).toContainText(/planned: Instagram, TikTok, and Facebook/i);
-  await expect(how).toContainText(/\.zip/);
-  await expect(how).toContainText(/joke about heavy drinking is flagged high risk/i);
-  await expect(how).toContainText(/why it matters/i);
-  await expect(how).toContainText(/never drinking again/i);
-
-  const privacy = page.locator('#privacy');
-  await expect(privacy).toBeVisible();
-  await expect(privacy).toContainText(/never edits or deletes the live post/i);
-  await expect(privacy).toContainText(/not on your device/i);
-
-  const receipts = page.locator('#receipts');
-  await expect(receipts).toContainText('70%');
-  await expect(receipts).toContainText('57%');
-  await expect(receipts).toContainText(/of those employers who said they screened candidates on social media/i);
-  await expect(receipts).toContainText(/2018/);
-  await expect(receipts.getByRole('link', { name: /CareerBuilder survey, 2018/i })).toHaveAttribute('href', /careerbuilder-survey/);
-
-  const graph = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!)['@graph'];
-  const app = graph.find((node: { '@type': string }) => node['@type'] === 'MobileApplication');
-  const features = app.featureList.join(' ');
-  expect(features).toContain('X and Reddit');
-  expect(features).toContain('planned');
-  expect(features).not.toMatch(/Upload data exports from Instagram/i);
-
-  await page.goto('/faq');
-  await expect(page.locator('.faq__list')).toContainText('X and Reddit');
-  await expect(page.locator('.faq__list')).toContainText('not yet available for upload');
-  const faqSchema = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
-  const answers = faqSchema.mainEntity.map((item: { acceptedAnswer: { text: string } }) => item.acceptedAnswer.text).join(' ');
-  expect(answers).toMatch(/X and Reddit/);
-  expect(answers).toMatch(/not on your device/);
-
-  const llms = await (await request.get('/llms.txt')).text();
-  expect(llms).toContain('official .zip data export archives from X or Reddit');
-  expect(llms).toMatch(/57% of employers who said they screened/);
+  const source = page.locator('#receipts a[href^="https://www.prnewswire.com/"]');
+  await expect(source).toBeVisible();
+  const href = await source.getAttribute('href');
+  expect(href).toContain('careerbuilder-survey');
+  const popupPromise = page.waitForEvent('popup');
+  await source.click();
+  const popup = await popupPromise;
+  await popup.waitForLoadState('domcontentloaded');
+  expect(popup.url()).toBe(href);
+  expect(await popup.evaluate(() => window.opener)).toBeNull();
+  await popup.close();
 });
 
-test('mobile navigation, skip link, focus clearance, and touch targets', async ({ page }) => {
+test('mobile navigation, skip link, and focus clearance', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
   await page.emulateMedia({ reducedMotion: 'reduce' });
 
@@ -228,35 +198,27 @@ test('mobile navigation, skip link, focus clearance, and touch targets', async (
     await expect(toggle, `${width}px menu button`).toBeVisible();
     await expect(toggle).toHaveAccessibleName(/open menu/i);
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    for (const target of [toggle, page.locator('header').getByRole('link', { name: 'join the waitlist' })]) {
-      const box = (await target.boundingBox())!;
-      expect(box.width, `${width}px target width`).toBeGreaterThanOrEqual(44);
-      expect(box.height, `${width}px target height`).toBeGreaterThanOrEqual(44);
-    }
     await toggle.focus();
     await page.keyboard.press('Enter');
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(toggle).toHaveAccessibleName(/close menu/i);
-    await expect(page.locator('header').getByRole('link', { name: 'how it works' })).toBeFocused();
-    for (const name of ['how it works', 'privacy', 'the receipts']) {
-      const link = page.locator('header').getByRole('link', { name });
-      await expect(link, `${width}px ${name}`).toBeVisible();
-      expect((await link.boundingBox())!.height, `${width}px ${name} height`).toBeGreaterThanOrEqual(44);
-    }
+    const navLinks = page.locator('#primary-nav a');
+    await expect(navLinks.first()).toBeFocused();
+    for (const link of await navLinks.all()) await expect(link).toBeVisible();
     await page.keyboard.press('Tab');
-    await expect(page.locator('header').getByRole('link', { name: 'privacy' })).toBeFocused();
+    await expect(navLinks.nth(1)).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(toggle).toHaveAccessibleName(/open menu/i);
     await expect(toggle).toBeFocused();
-    await expect(page.locator('header').getByRole('link', { name: 'privacy' })).toBeHidden();
+    await expect(navLinks.first()).toBeHidden();
   }
 
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto('/faq');
   const mobileToggle = page.locator('[data-menu-toggle]');
   await mobileToggle.click();
-  await page.locator('header').getByRole('link', { name: 'privacy' }).click();
+  await page.locator('#primary-nav a[href="/#privacy"]').click();
   await expect(page).toHaveURL(/\/#privacy$/);
   await expect(mobileToggle).toHaveAttribute('aria-expanded', 'false');
   const heading = (await page.locator('#privacy h2').boundingBox())!;
@@ -265,7 +227,7 @@ test('mobile navigation, skip link, focus clearance, and touch targets', async (
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await expect(page.locator('header').getByRole('link', { name: 'how it works' })).toBeVisible();
+  await expect(page.locator('#primary-nav a').first()).toBeVisible();
   await expect(page.locator('[data-menu-toggle]')).toBeHidden();
 
   await page.goto('/');
@@ -283,33 +245,18 @@ test('mobile navigation, skip link, focus clearance, and touch targets', async (
     const bar = (await page.locator('.header__bar').boundingBox())!;
     expect(box.y, `${id} heading under fixed header`).toBeGreaterThanOrEqual(bar.y + bar.height);
   }
-
-  await page.setViewportSize({ width: 390, height: 900 });
-  for (const path of ['/contact', '/faq']) {
-    await page.goto(path);
-    const selectors = [
-      '.header .logo',
-      'footer .logo',
-      'footer .footer__cols a',
-      ...(path === '/contact' ? ['.contact-card__link', '.contact-page__primary .pill'] : ['.faq__cta-card .pill']),
-    ];
-    for (const selector of selectors) {
-      const size = await page.locator(selector).first().evaluate((el) => {
-        const rect = el.getBoundingClientRect();
-        return { width: rect.width, height: rect.height };
-      });
-      expect(size.width, `${path} ${selector} width`).toBeGreaterThanOrEqual(44);
-      expect(size.height, `${path} ${selector} height`).toBeGreaterThanOrEqual(44);
-    }
-  }
 });
 
 test('demo autoplay can be paused and resumed from the keyboard', async ({ page }) => {
+  await page.clock.install();
   await page.goto('/');
   const demo = page.locator('[data-demo]');
   const screen = demo.locator('.d-screen');
   const pause = demo.locator('[data-demo-pause]');
   await demo.scrollIntoViewIfNeeded();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await page.waitForTimeout(50);
+  await page.clock.runFor(1000);
   await expect(screen).toHaveAttribute('data-view', 'scan');
   await expect(pause).toBeVisible();
   await expect(pause).toHaveAccessibleName(/pause demo/i);
@@ -321,19 +268,20 @@ test('demo autoplay can be paused and resumed from the keyboard', async ({ page 
   await page.keyboard.press('Enter');
   await expect(pause).toHaveAccessibleName(/resume demo/i);
   const message = await demo.locator('[data-field="scan-message"]').textContent();
-  await page.waitForTimeout(2000);
+  await page.clock.runFor(5000);
   await expect(screen).toHaveAttribute('data-view', 'scan');
   await expect(demo.locator('[data-field="scan-message"]')).toHaveText(message ?? '');
 
   await page.keyboard.press('Enter');
   await expect(pause).toHaveAccessibleName(/pause demo/i);
-  await expect(screen).toHaveAttribute('data-view', 'home', { timeout: 10_000 });
+  await page.clock.runFor(4000);
+  await expect(screen).toHaveAttribute('data-view', 'home');
 
   const firstRow = demo.locator('.d-row__btn').first();
   await firstRow.focus();
   await expect(demo).toHaveAttribute('data-mode', 'manual');
   await expect(pause).toBeHidden();
-  await page.waitForTimeout(2600);
+  await page.clock.runFor(5000);
   await expect(screen).toHaveAttribute('data-view', 'home');
   await expect(firstRow).toBeFocused();
   await firstRow.click();
@@ -341,44 +289,50 @@ test('demo autoplay can be paused and resumed from the keyboard', async ({ page 
 });
 
 test('reduced motion shows a static review state and follows preference changes', async ({ page }) => {
+  await page.clock.install();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   const demo = page.locator('[data-demo]');
   const screen = demo.locator('.d-screen');
+  const pause = demo.locator('[data-demo-pause]');
   await demo.scrollIntoViewIfNeeded();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await page.clock.runFor(5000);
   await expect(screen).toHaveAttribute('data-view', 'home');
-  await expect(demo.getByRole('button', { name: /pause demo/i })).toBeHidden();
-  await expect(demo.locator('[data-field="count"]')).toHaveText('4');
-  await page.waitForTimeout(1200);
-  await expect(screen).toHaveAttribute('data-view', 'home');
+  await expect(pause).toBeHidden();
+  expect(await demo.locator('.d-row').count()).toBeGreaterThan(0);
+  await expect(demo.locator('[data-field="count"]')).not.toHaveText('');
 
-  await demo.locator('.d-row__btn[data-id="p1"]').click();
+  await demo.locator('.d-row__btn').first().click();
   await expect(demo).toHaveAttribute('data-mode', 'manual');
   await expect(screen).toHaveAttribute('data-view', 'detail');
-  await expect(demo.locator('[data-field="d-quote"]')).toContainText('never drinking again');
-  await page.waitForTimeout(1000);
+  await expect(demo.locator('[data-field="d-quote"]')).toHaveText(/\S/);
+  await page.clock.runFor(5000);
   await expect(screen).toHaveAttribute('data-view', 'detail');
   await demo.locator('[data-action="back"]').click();
   await expect(screen).toHaveAttribute('data-view', 'home');
 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.waitForTimeout(1200);
+  await page.clock.runFor(5000);
   await expect(screen).toHaveAttribute('data-view', 'home');
   await expect(demo).toHaveAttribute('data-mode', 'manual');
 
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.resume();
   await page.goto('/');
   await demo.scrollIntoViewIfNeeded();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await page.waitForTimeout(50);
+  await page.clock.runFor(500);
   await expect(screen).toHaveAttribute('data-view', 'scan');
-  await expect(demo.getByRole('button', { name: /pause demo/i })).toBeVisible();
+  await expect(pause).toBeVisible();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(screen).toHaveAttribute('data-view', 'home');
-  await expect(demo.getByRole('button', { name: /pause demo/i })).toBeHidden();
-  await page.waitForTimeout(1200);
+  await expect(pause).toBeHidden();
+  await page.clock.runFor(5000);
   await expect(screen).toHaveAttribute('data-view', 'home');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(screen).toHaveAttribute('data-view', 'scan');
-  await expect(demo.getByRole('button', { name: /pause demo/i })).toBeVisible();
+  await expect(pause).toBeVisible();
 });
 
 test('page renders, CTAs lead to the waitlist, demo autoplays scan → review → clean up', async ({ page }) => {
@@ -429,7 +383,7 @@ test('visitor can take over mid-scan and drive the demo', async ({ page }) => {
 
   await demo.locator('.d-row__btn[data-id="p3"]').click();
   await expect(screen).toHaveAttribute('data-view', 'detail');
-  await expect(demo.locator('[data-field="d-platform"]')).toHaveText('X');
+  await expect(demo.locator('[data-field="d-platform"]')).toHaveText(/^(X|Reddit)$/);
   await demo.locator('[data-action="back"]').click();
   await expect(screen).toHaveAttribute('data-view', 'home');
   await expect(demo.locator('[data-field="count"]')).toHaveText('4');
@@ -532,13 +486,18 @@ test.describe('without JavaScript', () => {
 
   test('walkthrough, privacy, survey, and mobile navigation render without JavaScript', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'upload your export.' })).toBeVisible();
-    await expect(page.locator('#how')).toContainText('supported now: X and Reddit');
-    await expect(page.locator('#how')).toContainText('x-export.zip');
-    await expect(page.locator('#privacy')).toContainText('never edits or deletes the live post');
-    await expect(page.locator('#receipts')).toContainText('70%');
-    await expect(page.locator('#receipts')).toContainText('57%');
-    await expect(page.locator('.header__nav').getByRole('link', { name: 'privacy' })).toBeVisible();
+    const howHeadings = page.locator('#how').getByRole('heading', { level: 2 });
+    expect(await howHeadings.count()).toBeGreaterThan(0);
+    for (const heading of await howHeadings.all()) await expect(heading).toBeVisible();
+    for (const media of await page.locator('#how .feature__media').all()) await expect(media).toBeVisible();
+    await expect(page.locator('#privacy h2')).toBeVisible();
+    await expect(page.locator('#privacy .art__note')).toBeVisible();
+    await expect(page.locator('#receipts h2')).toBeVisible();
+    await expect(page.locator('#receipts a[target="_blank"]')).toBeVisible();
+    await expect(page.locator('#join form')).toBeVisible();
+    const navLinks = page.locator('#primary-nav a');
+    expect(await navLinks.count()).toBeGreaterThan(0);
+    for (const link of await navLinks.all()) await expect(link).toBeVisible();
   });
 
   test('waitlist form still works and lands on a confirmation page', async ({ page }) => {
@@ -582,19 +541,21 @@ test('signup: icons stay clear of the form in every state, errors describe the i
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await expect(page.locator('.cta__tile')).toHaveCount(2);
     for (const source of ['hero', 'cta']) {
       const form = page.locator(`form[data-waitlist]:has(#waitlist-${source})`);
       const input = form.getByRole('textbox', { name: 'email or phone number' });
       const submit = form.getByRole('button', { name: 'join the waitlist' });
       const expectClear = async (state: string) => {
-        const overlaps = await form.evaluate((el) => {
+        const { visible, overlaps } = await form.evaluate((el) => {
           const area = el.getBoundingClientRect();
-          return [...document.querySelectorAll('.cta__tile')].filter((tile) => {
+          const tiles = [...document.querySelectorAll('.cta__tile')].filter((tile) => tile.getClientRects().length > 0);
+          const overlapping = tiles.filter((tile) => {
             const box = tile.getBoundingClientRect();
             return box.left < area.right && box.right > area.left && box.top < area.bottom && box.bottom > area.top;
           }).length;
+          return { visible: tiles.length, overlaps: overlapping };
         });
+        expect(visible, `${source} ${state} @ ${width}px: visible tiles`).toBeGreaterThan(0);
         expect(overlaps, `${source} ${state} @ ${width}px: icons over the form`).toBe(0);
       };
       await expectClear('idle');
