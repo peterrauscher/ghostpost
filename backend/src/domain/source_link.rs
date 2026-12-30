@@ -22,6 +22,14 @@ fn valid_subreddit(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
+fn valid_slug_segment(value: &str) -> bool {
+    if value.is_empty() || value == "." || value == ".." || value.len() > 128 {
+        return false;
+    }
+    let lower = value.to_ascii_lowercase();
+    !lower.contains("%2f") && !lower.contains("%5c")
+}
+
 struct RedditPath<'a> {
     subreddit: &'a str,
     post_id: &'a str,
@@ -58,15 +66,13 @@ fn parse_reddit_path(path: &str) -> Option<RedditPath<'_>> {
     let comment_id = match segments.len() {
         4 => None,
         5 => {
-            let slug = segments[4];
-            if slug.is_empty() || slug == "." || slug == ".." || slug.len() > 128 {
+            if !valid_slug_segment(segments[4]) {
                 return None;
             }
             None
         }
         6 => {
-            let slug = segments[4];
-            if slug.is_empty() || slug == "." || slug == ".." || slug.len() > 128 {
+            if !valid_slug_segment(segments[4]) {
                 return None;
             }
             let comment_id = segments[5];
