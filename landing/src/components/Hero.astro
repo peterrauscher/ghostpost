@@ -78,10 +78,7 @@ import WaitlistForm from './WaitlistForm.astro';
       text-align: left;
     }
     .hero__copy { align-items: flex-start; }
-    .hero__copy :global(.wl) {
-      align-items: flex-start;
-      min-height: 200px; /* Hold the labelled idle form height so the centred copy doesn't shift on confirmation. */
-    }
+    .hero__copy :global(.wl) { justify-items: flex-start; }
     .hero__copy :global(:is(.wl__status, .wl__fine)) { text-align: left; }
     .hero__title { font-size: clamp(56px, 4.8vw, var(--text-hero)); }
     .hero__stage { margin-top: 0; }

@@ -17,10 +17,8 @@ import logoGhost from '@app-assets/images/logo-trim.png';
 
 <style>
   .statement {
-    min-height: 90vh;
-    display: flex;
-    align-items: center;
-    padding: var(--space-24) 0;
+    /* Top padding matches the bottom padding plus the features band's top padding. */
+    padding: calc(var(--space-32) + var(--space-8)) 0 var(--space-8);
   }
   .statement__inner {
     display: flex;
@@ -54,7 +52,10 @@ import logoGhost from '@app-assets/images/logo-trim.png';
     font-weight: var(--weight-label);
     color: var(--muted);
   }
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .statement { padding: var(--space-32) 0 var(--space-8); }
+  }
   @media (max-width: 767px) {
-    .statement { min-height: 0; padding: var(--space-16) 0; }
+    .statement { padding: var(--space-16) 0; }
   }
 </style>
