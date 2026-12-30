@@ -48,15 +48,20 @@ const inputId = `waitlist-${source}`;
 </script>
 
 <style>
+  /* Row 3 holds consent directly under the controls and row 4 reserves full-width live feedback,
+     so the form and consent stay put in every state; success replaces the label and field. */
   .wl {
     width: min(100%, 480px);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(var(--space-6), auto);
+    justify-items: center;
     gap: var(--space-3);
   }
+  .wl > * { grid-column: 1; }
   .wl__name {
-    align-self: stretch;
+    grid-row: 1;
+    justify-self: stretch;
     padding-inline: var(--space-6);
     font-size: var(--text-fine);
     font-weight: var(--weight-label);
@@ -64,6 +69,7 @@ const inputId = `waitlist-${source}`;
     text-align: left;
   }
   .wl__field {
+    grid-row: 2;
     width: 100%;
     display: flex;
     align-items: center;
@@ -114,10 +120,20 @@ const inputId = `waitlist-${source}`;
   }
   .wl__submit:active { transform: scale(0.97); }
   .wl[data-state='sending'] .wl__submit { pointer-events: none; }
-  .wl__status { min-height: var(--space-6); font-size: var(--text-fine); font-weight: var(--weight-control); text-align: center; }
+  .wl__status {
+    grid-row: 4;
+    width: 100%;
+    max-width: 100%;
+    min-height: var(--space-6);
+    font-size: var(--text-fine);
+    font-weight: var(--weight-control);
+    text-align: center;
+  }
   .wl[data-state='error'] .wl__status { color: color-mix(in srgb, var(--risk-high-text) 80%, var(--fg)); }
   .wl[data-state='done'] .wl__status { color: var(--accent-deep); }
   .wl__fine {
+    grid-row: 3;
+    width: 100%;
     max-width: 400px;
     font-size: var(--text-fine);
     line-height: 1.5;
@@ -128,8 +144,11 @@ const inputId = `waitlist-${source}`;
 
   /* Success swaps the pill for a celebratory confirmation. */
   .wl[data-state='done'] .wl__field,
-  .wl[data-state='done'] .wl__name { display: none; }
+  .wl[data-state='done'] .wl__name { visibility: hidden; }
   .wl[data-state='done'] .wl__status {
+    grid-row: 1 / 3;
+    width: auto;
+    align-self: center;
     display: grid;
     place-items: center;
     min-height: 56px;
@@ -162,6 +181,11 @@ const inputId = `waitlist-${source}`;
     from { transform: scale(0.85); opacity: 0; }
   }
 
+  @media (max-width: 600px) {
+    /* Narrow forms wrap error text to two lines; keep the status row tall enough in every state. */
+    .wl { grid-template-rows: auto auto auto minmax(var(--space-12), auto); }
+    .wl__status { min-height: var(--space-12); }
+  }
   @media (max-width: 480px) {
     .wl__name {
       padding-inline: 20px;

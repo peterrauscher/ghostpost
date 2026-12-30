@@ -534,46 +534,120 @@ test('layout fits the viewport without horizontal scroll', async ({ page }) => {
   expect(phone!.x + phone!.width).toBeLessThanOrEqual(innerWidth);
 });
 
-test('signup: icons stay clear of the form in every state, errors describe the input', async ({ page }) => {
+test('signup: icons stay clear, forms hold layout, and every state is announced', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const invalid = 'that doesn’t look like an email or phone number.';
+  const rateLimitError = 'too many tries. give it a minute and try again.';
+  let offline = false;
+  let rateLimited = false;
   let release = () => {};
   await page.route('**/api/waitlist', async (route) => {
+    if (offline) return route.abort();
+    if (rateLimited) return route.fulfill({ status: 429, json: { ok: false, error: rateLimitError } });
     await new Promise<void>((resolve) => { release = resolve; });
     await route.fulfill({ json: { ok: true } });
   });
 
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [320, 390, 481, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
+    await page.evaluate(async () => { await document.fonts.ready; });
     for (const source of ['hero', 'cta']) {
       const form = page.locator(`form[data-waitlist]:has(#waitlist-${source})`);
       const input = form.getByRole('textbox', { name: 'email or phone number' });
-      const submit = form.getByRole('button', { name: 'join the waitlist' });
-      const expectClear = async (state: string) => {
-        const { visible, overlaps } = await form.evaluate((el) => {
-          const area = el.getBoundingClientRect();
-          const tiles = [...document.querySelectorAll('.cta__tile')].filter((tile) => tile.getClientRects().length > 0);
-          const overlapping = tiles.filter((tile) => {
-            const box = tile.getBoundingClientRect();
-            return box.left < area.right && box.right > area.left && box.top < area.bottom && box.bottom > area.top;
-          }).length;
-          return { visible: tiles.length, overlaps: overlapping };
-        });
-        expect(visible, `${source} ${state} @ ${width}px: visible tiles`).toBeGreaterThan(0);
-        expect(overlaps, `${source} ${state} @ ${width}px: icons over the form`).toBe(0);
+      const status = form.getByRole('status');
+      const submit = async (contact: string) => {
+        await input.fill(contact);
+        await form.getByRole('button', { name: 'join the waitlist' }).click();
+        await page.mouse.move(0, 0);
       };
-      await expectClear('idle');
-      await input.fill('not a contact');
-      await submit.click();
+      const measure = () => form.evaluate((el, formSource) => {
+        const rect = (target: Element) => target.getBoundingClientRect();
+        const docTop = (target: Element | null) => (target ? rect(target).top + window.scrollY : null);
+        const overlap = (a: Element, b: Element) =>
+          rect(a).left < rect(b).right && rect(a).right > rect(b).left && rect(a).top < rect(b).bottom && rect(a).bottom > rect(b).top;
+        const isVisible = (target: Element) => {
+          const style = getComputedStyle(target);
+          return style.display !== 'none' && style.visibility !== 'hidden' && target.getClientRects().length > 0;
+        };
+        const formRect = rect(el);
+        const fine = el.querySelector('.wl__fine')!;
+        const field = el.querySelector('.wl__field')!;
+        const status = el.querySelector('.wl__status')!;
+        const submitButton = el.querySelector('.wl__submit')!;
+        const controls = [...el.querySelectorAll('.wl__name, .wl__field, .wl__fine, .wl__status')].filter(isVisible);
+        const tiles = [...document.querySelectorAll('.cta__tile')].filter((tile) => tile.getClientRects().length > 0);
+        const scope = el.closest<HTMLElement>(formSource === 'hero' ? '.hero' : '.cta')!;
+        const next = formSource === 'hero' ? document.querySelector('.hero__stage') : document.querySelector('footer');
+        return {
+          visibleTiles: tiles.length,
+          tileOverlaps: tiles.filter((tile) => overlap(tile, el)).length,
+          consentOverlaps: [field, status].filter(isVisible).filter((block) => overlap(block, fine)).length,
+          clipped: controls.some((control) => {
+            const box = rect(control);
+            return box.left < formRect.left - 1 || box.right > formRect.right + 1;
+          }) || formRect.left < -1 || formRect.right > document.documentElement.clientWidth + 1,
+          heading: docTop(scope.querySelector('h1, h2')),
+          next: docTop(next),
+          consent: docTop(fine),
+          submit: isVisible(submitButton) ? docTop(submitButton) : null,
+        };
+      }, source);
+      const idle = await measure();
+      const expectLayout = async (state: string) => {
+        const now = await measure();
+        const at = `${source} ${state} @ ${width}px`;
+        expect(now.visibleTiles, `${at}: visible tiles`).toBeGreaterThan(0);
+        expect(now.tileOverlaps, `${at}: icons over the form`).toBe(0);
+        expect(now.consentOverlaps, `${at}: consent overlaps field or status`).toBe(0);
+        expect(now.clipped, `${at}: form clipped horizontally`).toBe(false);
+        for (const key of ['heading', 'next', 'consent'] as const) {
+          expect(now[key], `${at}: ${key} missing`).not.toBeNull();
+          expect(idle[key], `${at}: idle ${key} missing`).not.toBeNull();
+          expect(Math.abs(now[key]! - idle[key]!), `${at}: ${key} moved`).toBeLessThanOrEqual(1);
+        }
+        if (state === 'done') {
+          expect(now.submit, `${at}: submit should be hidden`).toBeNull();
+        } else {
+          expect(now.submit, `${at}: submit missing`).not.toBeNull();
+          expect(idle.submit, `${at}: idle submit missing`).not.toBeNull();
+          expect(Math.abs(now.submit! - idle.submit!), `${at}: submit moved`).toBeLessThanOrEqual(1);
+        }
+      };
+
+      await expectLayout('idle');
+
+      await submit('not a contact');
       await expect(input).toHaveAccessibleDescription(invalid);
-      await expectClear('error');
-      await input.fill('pending@example.com');
-      await submit.click();
+      await expectLayout('invalid');
+
+      offline = true;
+      await submit('offline@example.com');
+      await expect(form).toHaveAttribute('data-state', 'error');
+      await expect(status).toHaveText(/\S/);
+      await expect(status).toBeVisible();
+      await expectLayout('network error');
+      offline = false;
+
+      rateLimited = true;
+      await submit('limited@example.com');
+      await expect(form).toHaveAttribute('data-state', 'error');
+      await expect(status).toHaveText(rateLimitError);
+      await expect(status).toBeVisible();
+      await expectLayout('429 error');
+      rateLimited = false;
+
+      await submit('pending@example.com');
       await expect(form).toHaveAttribute('data-state', 'sending');
-      await expectClear('pending');
+      await expect(status).toHaveText(/\S/);
+      await expectLayout('sending');
+
       await expect.poll(() => { release(); return form.getAttribute('data-state'); }).toBe('done');
-      await expectClear('done');
+      await expect(status).toHaveText(/\S/);
+      await expect(form.getByRole('textbox')).toHaveCount(0);
+      await expect(form.getByRole('button')).toHaveCount(0);
+      await expectLayout('done');
     }
   }
 });
