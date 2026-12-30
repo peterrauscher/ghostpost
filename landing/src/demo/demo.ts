@@ -77,7 +77,7 @@ export function mountDemo(root: HTMLElement) {
     root.dataset.mode = mode;
     root.dataset.paused = String(mode === 'auto' && (reduceMotion || userPaused));
     if (pauseButton && pauseLabel) {
-      pauseButton.hidden = !(mode === 'auto' && !reduceMotion);
+      pauseButton.dataset.visible = String(mode === 'auto' && !reduceMotion);
       pauseButton.dataset.paused = String(userPaused);
       pauseButton.setAttribute('aria-label', userPaused ? 'Resume demo' : 'Pause demo');
       pauseLabel.textContent = userPaused ? 'resume demo' : 'pause demo';

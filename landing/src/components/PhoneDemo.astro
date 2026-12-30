@@ -23,7 +23,7 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
 ---
 
 <div class="d-demo" data-demo data-icons={JSON.stringify(iconSrc)} data-mode="auto">
-  <button type="button" class="d-pause" data-demo-pause aria-controls="demo-phone" hidden>
+  <button type="button" class="d-pause" data-demo-pause aria-controls="demo-phone" data-visible="false">
     <Icon name="pause" size={16} strokeWidth={2.4} class="d-pause__pause" />
     <Icon name="play" size={16} strokeWidth={2.4} class="d-pause__play" />
     <span data-pause-label>pause demo</span>
@@ -218,9 +218,10 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
     font-weight: 600;
     cursor: pointer;
     box-shadow: var(--shadow-card);
+    visibility: hidden;
     transition: transform 0.15s var(--ease-out), background-color 0.2s ease;
   }
-  .d-pause[hidden] { display: none; }
+  .d-pause[data-visible='true'] { visibility: visible; }
   .d-pause .d-pause__play { display: none; }
   .d-pause[data-paused='true'] .d-pause__pause { display: none; }
   .d-pause[data-paused='true'] .d-pause__play { display: block; }
