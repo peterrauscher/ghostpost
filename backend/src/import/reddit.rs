@@ -1,4 +1,5 @@
 use super::*;
+use crate::domain::source_link;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use std::{cell::Cell, io::Read, rc::Rc};
 use unicode_normalization::UnicodeNormalization;
@@ -204,6 +205,8 @@ pub fn parse_csv<R: Read>(
         } else {
             None
         };
+        let source_url =
+            source_link::reddit_source_url(row.get(index("permalink")).unwrap(), id, is_comment);
         let parent_source_id = if is_comment {
             let parent = row
                 .get(index("parent"))
@@ -234,6 +237,7 @@ pub fn parse_csv<R: Read>(
             created_at: Some(date(row.get(index("date")).unwrap())?),
             title,
             body,
+            source_url,
             parent_source_id,
             quoted_source_id: None,
             relation_confidence: if is_comment {

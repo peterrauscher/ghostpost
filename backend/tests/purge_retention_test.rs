@@ -48,8 +48,14 @@ RETURNING id
 
     let content_id: Uuid = sqlx::query_scalar(
         r#"
-INSERT INTO content_items (tenant_id, user_id, platform, kind, authorship, body)
-VALUES ($1, $2, 'x', 'tweet', 'owner_authored', 'hidden')
+INSERT INTO content_items (
+  tenant_id, user_id, platform, kind, authorship, body,
+  source_url, deletion_pending_at
+)
+VALUES (
+  $1, $2, 'x', 'tweet', 'owner_authored', 'hidden',
+  'https://x.com/i/web/status/123', now() - interval '25 hours'
+)
 RETURNING id
 "#,
     )
@@ -111,6 +117,20 @@ VALUES ($1, 'test', $2, now() - interval '48 hours', now() - interval '48 hours'
         .expect("sweep again");
     assert!(n1 >= 1);
     assert_eq!(n2, 0, "idempotent second sweep");
+
+    let scrubbed: (Option<String>, Option<String>, bool) = sqlx::query_as(
+        r#"
+SELECT body, source_url, purged_at IS NOT NULL
+FROM content_items
+WHERE tenant_id = $1 AND id = $2
+"#,
+    )
+    .bind(tenant_id)
+    .bind(content_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(scrubbed, (None, None, true));
 }
 
 #[tokio::test]

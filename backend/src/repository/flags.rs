@@ -39,6 +39,9 @@ pub struct FlagListRow {
     pub platform: String,
     pub body: Option<String>,
     pub content_created_at: DateTime<Utc>,
+    pub rank_score: i32,
+    pub source_url: Option<String>,
+    pub source_revision_id: Option<String>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -61,14 +64,15 @@ pub async fn insert_flag_full(
     category: Option<&str>,
     reason_summary: Option<&str>,
     evidence: Option<&str>,
+    rank_score: i32,
 ) -> Result<FlaggedPost, sqlx::Error> {
     sqlx::query_as::<_, FlaggedPost>(
         r#"
 INSERT INTO flagged_posts (
   tenant_id, scan_id, content_item_id, user_id, risk_level,
-  category, reason_summary, evidence
+  category, reason_summary, evidence, rank_score
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING tenant_id, id, scan_id, content_item_id, user_id, risk_level, category,
           reason_summary, evidence, review_status, closed_at, created_at, updated_at, hidden_at
 "#,
@@ -81,6 +85,7 @@ RETURNING tenant_id, id, scan_id, content_item_id, user_id, risk_level, category
     .bind(category)
     .bind(reason_summary)
     .bind(evidence)
+    .bind(rank_score)
     .fetch_one(pool)
     .await
 }
@@ -88,7 +93,8 @@ RETURNING tenant_id, id, scan_id, content_item_id, user_id, risk_level, category
 const FLAG_SELECT: &str = r#"
 SELECT f.tenant_id, f.id, f.scan_id, f.content_item_id, f.user_id, f.risk_level, f.category,
        f.reason_summary, f.evidence, f.review_status, f.closed_at, f.created_at, f.updated_at,
-       f.hidden_at, c.platform, c.body, c.created_at AS content_created_at
+       f.hidden_at, c.platform, c.body, c.created_at AS content_created_at,
+       f.rank_score, c.source_url, c.source_revision_id
 FROM flagged_posts f
 JOIN content_items c
   ON c.tenant_id = f.tenant_id AND c.id = f.content_item_id
@@ -112,11 +118,12 @@ WHERE f.tenant_id = $1 AND f.id = $2 AND f.hidden_at IS NULL
         .await
 }
 
-/// Position in the review list order: risk rank, then `created_at DESC`,
-/// then `id ASC`.
+/// Position in the review list order: risk rank, then `rank_score DESC`,
+/// then `created_at DESC`, then `id ASC`.
 #[derive(Debug, Clone, Copy)]
 pub struct FlagCursor {
     pub risk_rank: i16,
+    pub rank_score: i32,
     pub created_at: DateTime<Utc>,
     pub id: Uuid,
 }
@@ -141,13 +148,16 @@ WHERE f.tenant_id = $1
   AND ($5::smallint IS NULL
        OR (CASE f.risk_level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END) > $5
        OR ((CASE f.risk_level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END) = $5
-           AND (f.created_at < $6
-                OR (f.created_at = $6 AND f.id > $7))))
+           AND (f.rank_score < $6
+                OR (f.rank_score = $6
+                    AND (f.created_at < $7
+                         OR (f.created_at = $7 AND f.id > $8))))))
 ORDER BY
   CASE f.risk_level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+  f.rank_score DESC,
   f.created_at DESC,
   f.id ASC
-LIMIT $8
+LIMIT $9
 "
     );
     sqlx::query_as::<_, FlagListRow>(&sql)
@@ -156,6 +166,7 @@ LIMIT $8
         .bind(risk)
         .bind(status)
         .bind(cursor.map(|c| c.risk_rank))
+        .bind(cursor.map(|c| c.rank_score))
         .bind(cursor.map(|c| c.created_at))
         .bind(cursor.map(|c| c.id))
         .bind(limit)

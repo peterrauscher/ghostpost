@@ -1,9 +1,11 @@
 //! Durable `scan_posts` worker: pack → classifier → validate → fenced persist.
 use crate::error::{AppError, AppResult};
+use crate::repository::scans::ScanRankingColumns;
 use crate::repository::work_items::WorkItem;
-use crate::scan::dto::{sort_coming_up, sort_concerns, ScanBatchInput, ScanInputItem, ScanPolicy};
+use crate::scan::dto::{ScanBatchInput, ScanInputItem, ScanPolicy};
 use crate::scan::llm::{self, ScanCompletionRequest, ScanLlmError, ScanLlmProvider};
 use crate::scan::persist::{self, FlagInsert, ModelAttemptRecord};
+use crate::scan::ranking::{self, RankingContext};
 use crate::scan::validate::parse_and_validate;
 use scan_text::{
     aggregate_source_results, pack_batches, AggregateEvidence, AggregateReason, Authorship,
@@ -218,12 +220,42 @@ ORDER BY c.source_logical_id NULLS LAST, c.id
         .await?
     };
 
-    let profile = crate::repository::onboarding::get(pool, tenant_id, user_id)
-        .await?
-        .ok_or_else(|| worker_err("onboarding profile required for scan"))?;
-
-    let coming_up = sort_coming_up(&profile.coming_up);
-    let concerns = sort_concerns(&profile.concerns);
+    let snapshot: Option<ScanRankingColumns> = sqlx::query_as(
+        r#"
+SELECT ranking_concerns, ranking_coming_up
+FROM scans
+WHERE tenant_id = $1 AND id = $2
+"#,
+    )
+    .bind(tenant_id)
+    .bind(scan_id)
+    .fetch_optional(pool)
+    .await?;
+    let context = match snapshot {
+        Some((Some(concerns), Some(coming_up))) => RankingContext::new(&concerns, &coming_up),
+        _ => {
+            let profile = crate::repository::onboarding::get(pool, tenant_id, user_id)
+                .await?
+                .ok_or_else(|| worker_err("onboarding profile required for scan"))?;
+            let context = RankingContext::new(&profile.concerns, &profile.coming_up);
+            sqlx::query(
+                r#"
+UPDATE scans
+SET ranking_concerns = $3, ranking_coming_up = $4
+WHERE tenant_id = $1 AND id = $2
+"#,
+            )
+            .bind(tenant_id)
+            .bind(scan_id)
+            .bind(&context.concerns)
+            .bind(&context.coming_up)
+            .execute(pool)
+            .await?;
+            context
+        }
+    };
+    let concerns = context.concerns.clone();
+    let coming_up = context.coming_up.clone();
     if concerns.is_empty() {
         return Err(worker_err("onboarding concerns empty"));
     }
@@ -418,10 +450,12 @@ ORDER BY c.source_logical_id NULLS LAST, c.id
             "high" | "medium" | "low" => a.risk.clone(),
             _ => continue,
         };
+        let rank_score = ranking::score(&cat, &context);
         flags.push(FlagInsert {
             content_item_id: a.content_item_id,
             risk_level: risk,
             category: cat,
+            rank_score,
             reasons: a
                 .reasons
                 .into_iter()

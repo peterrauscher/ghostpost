@@ -260,6 +260,16 @@ asserts this.
 - **Reddit** (`import/reddit.rs`): GDPR CSV files. `[deleted]` and `[removed]`
   rows become tombstones.
 
+Both parsers retain a strictly validated canonical HTTPS live-post link when
+the archive provides one: X derives `https://x.com/i/web/status/<tweet_id>` from
+the numeric tweet id, and Reddit builds
+`https://www.reddit.com/r/<sub>/comments/<post>/` (adding `comment/<id>/` for
+comments) from the archive permalink. The flag API returns it as `sourceUrl`,
+or `null` when missing; existing X rows can still derive it from their numeric
+`source_revision_id`, while old Reddit rows without a retained permalink stay
+`null`. The app only opens allowlisted canonical URLs and says Ghostpost did
+not change the live post. Purge paths clear `source_url` with the content body.
+
 **Fenced commit** (`import/commit.rs::commit_staged`). Inside one transaction,
 the commit first checks that this worker still owns the lease on the
 `import.normalize` job. Only then does it copy staged rows into
@@ -275,12 +285,15 @@ deleted right after a successful import, and in any case within 24 hours
 1. **Create** (`api/scans.rs::create_scan`). One transaction does all of the
    following: claim the idempotency key, check the entitlement, lock the
    imports (all must be `ready`), check that no other scan is active, insert
-   `scans`, link the imports, and enqueue a `scan_posts` work item. If two
-   requests race past the active-scan check, the partial unique index
+   `scans`, snapshot the canonical onboarding concerns and coming-up choices
+   onto the scan, link the imports, and enqueue a `scan_posts` work item. If
+   two requests race past the active-scan check, the partial unique index
    `scans_one_active_per_user_idx` stops the second one.
 2. **Load** (`jobs/scan_posts.rs::handle`). The worker loads the user's
-   `content_items` for those imports, plus the onboarding answers. The
-   onboarding answers become the scan policy.
+   `content_items` for those imports and uses the scan's snapshot as the scan
+   policy (legacy scans without a snapshot fall back to onboarding and save
+   one). The same snapshot is kept for the scan's lifetime, so editing
+   onboarding later does not change an existing scan's classification or order.
 3. **Pack** (`scan-text::pack_batches`). The worker cleans the text (HTML
    entities, URLs, whitespace) and splits long posts at paragraph, then
    sentence, then word, then grapheme boundaries. Then it packs the pieces
@@ -300,8 +313,13 @@ deleted right after a successful import, and in any case within 24 hours
    wins, then the highest confidence. At most 3 reasons and 3 evidence quotes
    are kept.
 7. **Persist** (`scan/persist.rs`). The worker writes one `flagged_posts` row
-   per flagged post and sets the scan to `succeeded`. It updates `progress`
-   (0–100) and `phase` as it goes, and the app polls those fields.
+   per flagged post and sets the scan to `succeeded`. Each flag also stores a
+   context-weighted `rank_score` computed from the scan-time snapshot. The
+   review list and dashboard preview sort by risk level first, then
+   `rank_score` descending, then `created_at` descending, then `id`; legacy
+   flags have `rank_score = 0` and keep the old order without a ranking note.
+   It updates `progress` (0–100) and `phase` as it goes, and the app polls
+   those fields.
 
 **The Jev provider** (`crates/scan-jev`) does not ask the model for free-form
 JSON. It asks TypeSafe's "System One" API structured questions: first a screen,
@@ -312,7 +330,9 @@ runs on the result.
 ### 5.5 Review
 
 - `GET /v1/flags`, `GET /v1/flags/{id}`, and `GET /v1/dashboard` are read-only.
-  Each one first checks `entitlement.review_access`.
+  Each one first checks `entitlement.review_access`. The list response includes
+  the scan's stored `ranking` snapshot (or `null` for legacy scans), and flag
+  payloads include `sourceUrl` (or `null`).
 - `POST /v1/flags/{id}/review-actions` accepts one of `resolve`, `archive`,
   `keep`, or `delete_local`. It locks the flag, checks that `expectedStatus`
   equals the current status (optimistic concurrency), and writes a

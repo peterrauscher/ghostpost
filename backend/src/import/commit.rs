@@ -37,9 +37,9 @@ const UPSERT_CONTENT_ITEM_SQL: &str = r#"
 INSERT INTO content_items (
     tenant_id, user_id, platform, kind, authorship, title, body,
     source_logical_id, source_revision_id, record_type, text_format,
-    content_state, content_hmac, relation_confidence
+    content_state, content_hmac, relation_confidence, source_url
 )
-SELECT tenant_id, user_id, $3, $4, $5, $6, $7, $8, $9, $4, $10, $11, $12, $13
+SELECT tenant_id, user_id, $3, $4, $5, $6, $7, $8, $9, $4, $10, $11, $12, $13, $14
 FROM archive_imports
 WHERE tenant_id = $1 AND id = $2
 ON CONFLICT (tenant_id, source_logical_id) WHERE source_logical_id IS NOT NULL
@@ -48,6 +48,7 @@ DO UPDATE SET
     title = EXCLUDED.title,
     body = EXCLUDED.body,
     content_hmac = EXCLUDED.content_hmac,
+    source_url = COALESCE(EXCLUDED.source_url, content_items.source_url),
     updated_at = now()
 RETURNING id
 "#;
@@ -101,6 +102,8 @@ struct StagedRecord {
     relation_confidence: String,
     title: Option<String>,
     body: Option<String>,
+    #[serde(default)]
+    source_url: Option<String>,
 }
 
 /// Returns `Ok(false)` when the lease was lost, or when the import row
@@ -173,6 +176,11 @@ async fn publish_record(
     row: &StagedRow,
 ) -> Result<(), sqlx::Error> {
     let record = &row.record_json.0;
+    let source_url = crate::domain::source_link::canonical_source_url(
+        &record.platform,
+        record.source_url.as_deref(),
+        Some(&record.source_revision_id),
+    );
 
     let content_item_id: Uuid = sqlx::query_scalar(UPSERT_CONTENT_ITEM_SQL)
         .bind(tenant_id)
@@ -188,6 +196,7 @@ async fn publish_record(
         .bind(&record.state)
         .bind(&row.content_hmac)
         .bind(&record.relation_confidence)
+        .bind(source_url)
         .fetch_one(&mut *conn)
         .await?;
 

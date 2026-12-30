@@ -3,6 +3,7 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
+use base64::Engine;
 use common::fixtures;
 use common::*;
 use std::collections::HashSet;
@@ -158,6 +159,56 @@ VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz)
         StatusCode::UNPROCESSABLE_ENTITY,
         "malformed cursor must be 422, got {}: {}",
         res.status,
+        res.text()
+    );
+    res.assert_problem_json();
+
+    // A cursor issued before the rolling deploy (v1, no rank_score) still
+    // continues the pre-upgrade order because legacy flags have rank_score 0.
+    let legacy_cursor = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(format!("v1|0|2026-01-01T00:00:03.500000Z|{high_newest}"));
+    let res = call(
+        &app,
+        Method::GET,
+        &format!("/v1/flags?scanId={scan_id}&limit=2&cursor={legacy_cursor}"),
+        Some(&mut jar),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text());
+    let body = res.json();
+    let next_ids: Vec<String> = body["posts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|post| post["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(next_ids, vec![high_older.to_string(), medium.to_string()]);
+
+    // A ranked scan must reject a legacy cursor so it can never skip scored
+    // flags by treating them as rank_score 0.
+    sqlx::query(
+        "UPDATE scans SET ranking_concerns = ARRAY['negativity'], ranking_coming_up = ARRAY[]::text[] WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(scan_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let res = call(
+        &app,
+        Method::GET,
+        &format!("/v1/flags?scanId={scan_id}&limit=2&cursor={legacy_cursor}"),
+        Some(&mut jar),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(
+        res.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "v1 cursor on a ranked scan must be rejected: {}",
         res.text()
     );
     res.assert_problem_json();

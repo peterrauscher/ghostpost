@@ -1,6 +1,10 @@
+use crate::scan::ranking::RankingContext;
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
+
+/// Raw `scans.ranking_concerns` / `ranking_coming_up` snapshot columns.
+pub type ScanRankingColumns = (Option<Vec<String>>, Option<Vec<String>>);
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Scan {
@@ -126,6 +130,30 @@ LIMIT 1
     .bind(user_id)
     .fetch_optional(pool)
     .await
+}
+
+/// Ranking context stored on the scan. `None` means the scan predates the
+/// snapshot columns (its flags were never context-ranked).
+pub async fn ranking_context(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    scan_id: Uuid,
+) -> Result<Option<RankingContext>, sqlx::Error> {
+    let snapshot: Option<ScanRankingColumns> = sqlx::query_as(
+        r#"
+SELECT ranking_concerns, ranking_coming_up
+FROM scans
+WHERE tenant_id = $1 AND id = $2
+"#,
+    )
+    .bind(tenant_id)
+    .bind(scan_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(match snapshot {
+        Some((Some(concerns), Some(coming_up))) => Some(RankingContext::new(&concerns, &coming_up)),
+        _ => None,
+    })
 }
 
 pub async fn create_scan_tx<'e, E>(

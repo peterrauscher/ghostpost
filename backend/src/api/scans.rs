@@ -214,6 +214,36 @@ FOR UPDATE
         .await
         .map_err(db_problem)?;
 
+    let snapshot: Option<(Vec<String>, Vec<String>)> = sqlx::query_as(
+        r#"
+SELECT concerns, coming_up
+FROM onboarding_profiles
+WHERE tenant_id = $1 AND user_id = $2
+"#,
+    )
+    .bind(session.tenant_id)
+    .bind(session.user_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_problem)?;
+    if let Some((concerns, coming_up)) = snapshot {
+        let ranking = crate::scan::ranking::RankingContext::new(&concerns, &coming_up);
+        sqlx::query(
+            r#"
+UPDATE scans
+SET ranking_concerns = $3, ranking_coming_up = $4
+WHERE tenant_id = $1 AND id = $2
+"#,
+        )
+        .bind(session.tenant_id)
+        .bind(scan.id)
+        .bind(&ranking.concerns)
+        .bind(&ranking.coming_up)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_problem)?;
+    }
+
     if let Err(e) = EntitlementService::consume_rescan(
         &mut tx,
         &entitlement,

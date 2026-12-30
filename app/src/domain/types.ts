@@ -60,6 +60,11 @@ export interface FocusArea {
   symbol: string;
 }
 
+export interface RankingContext {
+  concerns: string[];
+  comingUp: string[];
+}
+
 export interface FlaggedPost {
   id: string;
   platform: PlatformId;
@@ -75,6 +80,8 @@ export interface FlaggedPost {
   explanation: string;
   whyFlagged: string;
   status: 'open' | 'resolved' | 'deleted' | 'archived' | 'kept';
+  /** Canonical live-post link; null when the archive had no usable link. */
+  sourceUrl?: string | null;
 }
 
 export interface RiskSummary {
@@ -103,6 +110,8 @@ export interface ReviewListData {
   filters: ReviewFilters;
   nextCursor?: string | null;
   hasMore?: boolean;
+  /** Null for legacy scans whose flags were never context-ranked. */
+  ranking?: RankingContext | null;
 }
 
 export interface ScanStatus {

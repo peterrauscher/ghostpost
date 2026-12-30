@@ -78,6 +78,7 @@ fn comment(import_id: Uuid, revision: &str, body: &str) -> NormalizedArchiveReco
         ),
         title: None,
         body: Some(body.into()),
+        source_url: None,
         parent_source_id: Some("parent".into()),
         quoted_source_id: None,
         relation_confidence: RelationConfidence::Explicit,

@@ -18,6 +18,22 @@ use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
+type RedditCommittedRow = (
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+type XCommittedRow = (
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+);
+
 fn database_env() {
     if std::env::var_os("DATABASE_URL").is_none() {
         std::env::set_var(
@@ -170,7 +186,7 @@ async fn worker_reads_only_the_pinned_etag_then_atomically_commits_multifile_rec
     let archive = zip(&[
         (
             "comments.csv",
-            &b"id,permalink,date,subreddit,parent,body\nc1,/r/s/comments/t3_p1/c1,2026-07-23T12:01:00Z,s,t3_p1,comment body\n"[..],
+            &b"id,permalink,date,subreddit,parent,body\nc1,/r/s/comments/p1/title/c1,2026-07-23T12:01:00Z,s,t3_p1,comment body\n"[..],
         ),
         (
             "posts.csv",
@@ -259,8 +275,8 @@ async fn worker_reads_only_the_pinned_etag_then_atomically_commits_multifile_rec
         "the winning attempt reads the pinned ETag and immediately purges the key"
     );
 
-    let committed: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT source_revision_id,content_state,title,body FROM content_items WHERE tenant_id=$1 AND user_id=$2 ORDER BY source_revision_id",
+    let committed: Vec<RedditCommittedRow> = sqlx::query_as(
+        "SELECT source_revision_id,content_state,title,body,source_url FROM content_items WHERE tenant_id=$1 AND user_id=$2 ORDER BY source_revision_id",
     )
     .bind(tenant_id)
     .bind(user_id)
@@ -274,15 +290,23 @@ async fn worker_reads_only_the_pinned_etag_then_atomically_commits_multifile_rec
                 "c1".into(),
                 "active".into(),
                 None,
-                Some("comment body".into())
+                Some("comment body".into()),
+                Some("https://www.reddit.com/r/s/comments/p1/comment/c1/".into()),
             ),
             (
                 "p1".into(),
                 "active".into(),
                 Some("Active title".into()),
                 Some("post body".into()),
+                Some("https://www.reddit.com/r/s/comments/p1/".into()),
             ),
-            ("p2".into(), "deleted".into(), None, None),
+            (
+                "p2".into(),
+                "deleted".into(),
+                None,
+                None,
+                Some("https://www.reddit.com/r/s/comments/p2/".into()),
+            ),
         ],
         "archive-level normalization commits both selected files and preserves explicit tombstones"
     );
@@ -462,8 +486,8 @@ async fn x_worker_orders_shards_joins_notes_preserves_tombstones_and_coalesces_c
         .await
         .expect("the current lease commits the same archive-level X normalization");
 
-    let committed: Vec<(String, String, String, String, Option<String>)> = sqlx::query_as(
-        "SELECT source_logical_id,source_revision_id,content_state,text_format,body FROM content_items WHERE tenant_id=$1 AND user_id=$2 ORDER BY source_logical_id",
+    let committed: Vec<XCommittedRow> = sqlx::query_as(
+        "SELECT source_logical_id,source_revision_id,content_state,text_format,body,source_url FROM content_items WHERE tenant_id=$1 AND user_id=$2 ORDER BY source_logical_id",
     )
     .bind(tenant_id)
     .bind(user_id)
@@ -479,6 +503,7 @@ async fn x_worker_orders_shards_joins_notes_preserves_tombstones_and_coalesces_c
                 "active".into(),
                 "standard".into(),
                 Some("final edited body".into()),
+                Some("https://x.com/i/web/status/12".into()),
             ),
             (
                 "20".into(),
@@ -489,6 +514,7 @@ async fn x_worker_orders_shards_joins_notes_preserves_tombstones_and_coalesces_c
                     "Long-form orchestration preview extended through the real archive worker."
                         .into(),
                 ),
+                Some("https://x.com/i/web/status/20".into()),
             ),
             (
                 "30".into(),
@@ -496,6 +522,7 @@ async fn x_worker_orders_shards_joins_notes_preserves_tombstones_and_coalesces_c
                 "deleted".into(),
                 "standard".into(),
                 None,
+                Some("https://x.com/i/web/status/30".into()),
             ),
         ]
     );
