@@ -2,7 +2,7 @@
 import { getImage } from 'astro:assets';
 import worriedGhost from '@app-assets/images/ghosts/worried-ghost-clean.png';
 import logoGhost from '@app-assets/images/logo-trim.png';
-import { DEMO_POSTS, PLATFORMS, auditHeadline, overallRisk, riskLabel, type Platform } from '../demo/data';
+import { DEMO_POSTS, PLATFORMS, SUPPORTED_PLATFORMS, auditHeadline, overallRisk, riskLabel, type Platform } from '../demo/data';
 import { platformIcons } from '../lib/platform-icons';
 import Icon from './Icon.astro';
 
@@ -23,7 +23,12 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
 ---
 
 <div class="d-demo" data-demo data-icons={JSON.stringify(iconSrc)} data-mode="auto">
-  <div class="d-phone" role="group" aria-label="Interactive Ghostpost app demo">
+  <button type="button" class="d-pause" data-demo-pause aria-controls="demo-phone" data-visible="false">
+    <Icon name="pause" size={16} strokeWidth={2.4} class="d-pause__pause" />
+    <Icon name="play" size={16} strokeWidth={2.4} class="d-pause__play" />
+    <span data-pause-label>pause demo</span>
+  </button>
+  <div class="d-phone" id="demo-phone" role="group" aria-label="Interactive Ghostpost app demo">
     <div class="d-phone__buttons" aria-hidden="true"></div>
     <div class="d-screen" data-view="scan">
       <div class="d-status" aria-hidden="true">
@@ -42,14 +47,14 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
         <p class="d-scan__headline" data-field="scan-message" aria-live="polite">unpacking your exports…</p>
         <div class="d-track"><div class="d-track__fill" data-field="scan-progress"></div></div>
         <ul class="d-scan__platforms">
-          {PLATFORMS.map(({ id, label }) => (
+          {SUPPORTED_PLATFORMS.map(({ id, label }) => (
             <li class="d-scan__platform" data-platform={id}>
               <img src={iconSrc[id]} width="32" height="32" alt={label} />
               <span class="d-scan__check"><Icon name="check" size={10} strokeWidth={3.4} /></span>
             </li>
           ))}
         </ul>
-        <p class="d-scan__sub">1,284 posts across 5 platforms</p>
+        <p class="d-scan__sub">1,284 posts across {SUPPORTED_PLATFORMS.length} platforms</p>
       </section>
 
       <!-- Home: mirrors app/src/app/(tabs)/index.tsx -->
@@ -179,7 +184,6 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
       <span class="d-finger" data-finger aria-hidden="true"></span>
     </div>
   </div>
-
 </div>
 
 <script>
@@ -194,7 +198,37 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 28px;
+    gap: var(--space-4);
+  }
+  .d-pause {
+    order: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--fg);
+    font-family: var(--font);
+    font-size: var(--text-fine);
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: var(--shadow-card);
+    visibility: hidden;
+    transition: transform 0.15s var(--ease-out), background-color 0.2s ease;
+  }
+  .d-pause[data-visible='true'] { visibility: visible; }
+  .d-pause .d-pause__play { display: none; }
+  .d-pause[data-paused='true'] .d-pause__pause { display: none; }
+  .d-pause[data-paused='true'] .d-pause__play { display: block; }
+  .d-pause:active { transform: scale(0.97); }
+  .d-phone { order: 1; }
+  @media (hover: hover) and (pointer: fine) {
+    .d-pause:hover { background: var(--tag-bg); }
   }
 
   .d-phone {
@@ -203,12 +237,11 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
     height: calc(var(--scr-h) + 24px);
     padding: 12px;
     border-radius: 68px;
-    background: linear-gradient(145deg, #2a2632 0%, #121015 45%, #25212c 100%);
+    background: #1b1820;
     box-shadow:
-      inset 0 0 0 2px #3b3644,
+      inset 0 0 0 2px #35303d,
       inset 0 0 0 5px #0b0a0d,
-      0 50px 100px -20px rgb(40 20 80 / 0.35),
-      0 30px 60px -30px rgb(40 20 80 / 0.4);
+      0 24px 60px -24px rgb(40 20 80 / 0.32);
   }
   .d-phone__buttons::before,
   .d-phone__buttons::after {
@@ -236,6 +269,7 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
     text-align: left;
   }
   :where(.d-screen) button { border: 0; background: none; padding: 0; cursor: pointer; text-align: left; }
+  .d-screen button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; border-radius: 8px; }
 
   /* Status bar */
   .d-status {
@@ -283,7 +317,7 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
   .d-screen[data-view='scan'] .d-scan { opacity: 1; }
   .d-home { background: #fafafc; z-index: 1; }
   .d-screen[data-view='detail'] .d-home { transform: translateX(-28%); }
-  .d-detail { background: var(--grad-detail); z-index: 2; transform: translateX(100%); box-shadow: -10px 0 30px rgb(40 20 80 / 0.08); }
+  .d-detail { background: var(--grad-detail); z-index: 2; transform: translateX(100%); box-shadow: -6px 0 18px rgb(40 20 80 / 0.06); }
   .d-screen[data-view='detail'] .d-detail { transform: none; }
 
   /* Shared primitives (app/src/components/primitives) */
@@ -300,7 +334,7 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
 
   /* Scan */
   .d-scan { align-items: center; justify-content: center; gap: 24px; padding: 0 28px; }
-  .d-scan__ghost { width: 120px; height: auto; animation: bob 2.4s ease-in-out infinite; }
+  .d-scan__ghost { width: 120px; height: auto; }
   .d-scan__headline {
     min-height: 48px;
     font-size: 18px;
@@ -374,7 +408,7 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
   }
   .d-banner__label { margin-bottom: 8px; font-size: 12px; font-weight: 600; line-height: 16px; color: rgb(255 255 255 / 0.92); }
   .d-banner__headline { max-width: 170px; font-size: 18px; font-weight: 700; line-height: 24px; letter-spacing: -0.36px; }
-  .d-banner__ghost { position: absolute; right: 14px; top: 30px; width: 92px; height: auto; animation: bob 4s ease-in-out infinite; }
+  .d-banner__ghost { position: absolute; right: 14px; top: 30px; width: 92px; height: auto; }
   .d-banner__btn {
     margin-top: auto;
     align-self: flex-start;
@@ -385,9 +419,12 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
     color: #fff;
     font-size: 14px;
     font-weight: 600;
-    transition: transform 0.2s var(--ease-bounce);
+    transition: transform 0.15s var(--ease-out), background-color 0.15s ease;
   }
-  .d-banner__btn:active { transform: scale(0.96); }
+  .d-banner__btn:active { transform: scale(0.96); background: #1f1929; }
+  @media (hover: hover) and (pointer: fine) {
+    .d-banner__btn:hover { background: #1f1929; }
+  }
 
   .d-chips { display: flex; gap: 8px; }
   .d-focus {
@@ -426,7 +463,11 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
     transition: grid-template-rows 0.45s var(--ease-out), opacity 0.3s ease, border-color 0.3s ease;
   }
   .d-row.is-leaving { grid-template-rows: 0fr; opacity: 0; border-color: transparent; }
-  .d-row__btn { min-height: 0; overflow: clip; display: flex; align-items: center; gap: 10px; width: 100%; }
+  .d-row__btn { min-height: 0; overflow: clip; display: flex; align-items: center; gap: 10px; width: 100%; border-radius: 8px; transition: background-color 0.15s ease; }
+  .d-row__btn:active { background: var(--tag-bg); }
+  @media (hover: hover) and (pointer: fine) {
+    .d-row__btn:hover { background: var(--tag-bg); }
+  }
   .d-row__btn > * { margin-block: 8px; }
   .d-row__meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .d-row__quote { font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -477,9 +518,15 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
     gap: 2px;
     font-size: 11px;
     font-weight: 600;
-    color: #b0aab8;
+    color: #777080;
+    border-radius: 12px;
+    transition: color 0.15s ease, background-color 0.15s ease;
   }
-  .d-tab.is-active { color: var(--accent); }
+  .d-tab.is-active { color: var(--accent-deep); }
+  button.d-tab:active { color: var(--accent-deep); }
+  @media (hover: hover) and (pointer: fine) {
+    button.d-tab:hover { background: var(--tag-bg); color: var(--accent-deep); }
+  }
 
   .d-toast {
     position: absolute;
@@ -495,15 +542,19 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
     white-space: nowrap;
     box-shadow: var(--shadow-dark);
     opacity: 0;
-    transform: translate(-50%, 16px) scale(0.9);
-    transition: opacity 0.25s ease, transform 0.4s var(--ease-bounce);
+    transform: translate(-50%, 8px);
+    transition: opacity 0.2s ease, transform 0.25s var(--ease-out);
     pointer-events: none;
   }
-  .d-toast.is-shown { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  .d-toast.is-shown { opacity: 1; transform: translate(-50%, 0); }
 
   /* Detail */
   .d-nav { flex: none; height: 50px; margin-top: 54px; padding: 0 12px; display: flex; align-items: center; }
-  .d-back { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; }
+  .d-back { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; transition: background-color 0.15s ease; }
+  .d-back:active { background: var(--tag-bg); }
+  @media (hover: hover) and (pointer: fine) {
+    .d-back:hover { background: var(--tag-bg); }
+  }
   .d-detail__content { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 0 18px 12px; overflow: clip; }
   .d-riskhead { display: flex; justify-content: space-between; gap: 8px; min-height: 104px; }
   .d-riskhead__copy { flex: 1; max-width: 220px; display: flex; flex-direction: column; gap: 4px; }
@@ -512,7 +563,7 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
   .d-detail[data-risk='medium'] .d-riskhead__label { color: var(--risk-medium); }
   .d-detail[data-risk='low'] .d-riskhead__label { color: var(--risk-low); }
   .d-titlesm { font-size: 22px; font-weight: 700; line-height: 28px; letter-spacing: -0.4px; }
-  .d-riskhead__ghost { width: 54px; height: auto; align-self: flex-start; margin: 4px 14px 0 0; animation: bob 3s ease-in-out infinite; }
+  .d-riskhead__ghost { width: 54px; height: auto; align-self: flex-start; margin: 4px 14px 0 0; }
   .d-post { display: flex; flex-direction: column; gap: 8px; box-shadow: var(--shadow-card); }
   .d-post__row { display: flex; align-items: center; gap: 8px; }
   .d-post__date { margin-left: auto; font-size: 11px; color: var(--muted); }
@@ -527,9 +578,13 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
     gap: 12px;
     padding: 12px;
     background: #fff;
-    transition: transform 0.2s var(--ease-bounce), background-color 0.2s ease;
+    transition: transform 0.15s var(--ease-out), background-color 0.15s ease;
   }
-  .d-action.is-pressed { transform: scale(0.97); background: var(--tag-bg); }
+  .d-action.is-pressed,
+  .d-action:active { transform: scale(0.98); background: var(--tag-bg); }
+  @media (hover: hover) and (pointer: fine) {
+    .d-action:hover { background: var(--tag-bg); }
+  }
   .d-action__well { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 10px; }
   .d-action--danger .d-action__well { background: var(--risk-high-bg); color: var(--risk-high); }
   .d-action--accent .d-action__well { background: var(--accent-soft); color: var(--accent); }
@@ -545,12 +600,17 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
     display: grid;
     place-items: center;
     border-radius: 999px;
-    background: var(--grad-button);
+    background: var(--accent-deep);
     box-shadow: var(--shadow-button);
     color: #fff;
     font-size: 15px;
     font-weight: 600;
     text-align: center;
+    transition: transform 0.15s var(--ease-out), background-color 0.15s ease;
+  }
+  .d-btn:active { transform: scale(0.98); }
+  @media (hover: hover) and (pointer: fine) {
+    .d-btn:hover { background: var(--accent); }
   }
 
   /* Autoplay finger */
@@ -576,6 +636,12 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
     50% { scale: 0.78; background: rgb(127 74 224 / 0.3); }
   }
   .d-demo[data-mode='manual'] .d-finger { display: none; }
+
+  /* Before JS runs (or with JS off), reduced motion starts on the static review screen. */
+  @media (prefers-reduced-motion: reduce) {
+    .d-screen[data-view='scan'] .d-scan { visibility: hidden; opacity: 0; }
+    .d-screen[data-view='scan'] .d-home { visibility: visible; }
+  }
 
 
   @media (max-width: 379px) {

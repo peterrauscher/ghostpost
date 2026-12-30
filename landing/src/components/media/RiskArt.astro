@@ -1,46 +1,36 @@
 ---
 import { Image } from 'astro:assets';
 import logoGhost from '@app-assets/images/logo-trim.png';
-import { DEMO_POSTS } from '../../demo/data';
+import { DEMO_POSTS, overallRisk, riskLabel } from '../../demo/data';
 import PostCard from './PostCard.astro';
 
-const chips = [
-  { label: 'All', count: 8, tone: 'all' },
-  { label: 'High', count: 2, tone: 'high' },
-  { label: 'Medium', count: 4, tone: 'medium' },
-  { label: 'Low', count: 2, tone: 'low' },
-] as const;
+const post = DEMO_POSTS[0];
+const initial = overallRisk(DEMO_POSTS);
+const level = riskLabel(initial.level);
 const radius = 38;
 const circumference = 2 * Math.PI * radius;
+const dash = `${(circumference * initial.sweep) / 360} ${circumference}`;
 ---
 
-<div class="art">
+<div class="art" data-level={initial.level}>
   <div class="art__stack">
     <div class="art__summary">
       <div>
         <p class="art__cap">overall risk level</p>
-        <p class="art__level">Medium</p>
-        <p class="art__sub">8 flagged items</p>
+        <p class="art__level">{level}</p>
+        <p class="art__sub">{DEMO_POSTS.length} flagged items</p>
       </div>
       <div class="art__gauge">
         <svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true">
           <circle cx="44" cy="44" r={radius} class="art__track" />
-          <circle cx="44" cy="44" r={radius} class="art__arc" stroke-dasharray={`${circumference * 0.58} ${circumference}`} />
+          <circle cx="44" cy="44" r={radius} class="art__arc" stroke-dasharray={dash} />
         </svg>
         <Image src={logoGhost} alt="" width={38} densities={[1, 2]} />
       </div>
     </div>
-    <div class="art__chips">
-      {chips.map((chip) => (
-        <span class:list={['art__chip', { 'is-active': chip.tone === 'all' }]}>
-          {chip.tone !== 'all' && <i class={`art__dot art__dot--${chip.tone}`} />}
-          {chip.label}
-          <small>{chip.count}</small>
-        </span>
-      ))}
-    </div>
-    <div class="art__post">
-      <PostCard post={DEMO_POSTS[1]} tags={['negativity', 'work']} />
+    <div class="art__example">
+      <PostCard post={post} tags={[post.category]} />
+      <p class="art__why"><strong>why it matters:</strong> {post.explanation}</p>
     </div>
   </div>
 </div>
@@ -51,9 +41,7 @@ const circumference = 2 * Math.PI * radius;
     inset: 0;
     display: grid;
     place-items: center;
-    background:
-      radial-gradient(circle at 15% 85%, rgb(255 214 236 / 0.7), transparent 45%),
-      var(--grad-welcome);
+    background: var(--welcome-top);
   }
   .art__stack {
     width: min(380px, 86%);
@@ -69,37 +57,33 @@ const circumference = 2 * Math.PI * radius;
     border-radius: 22px;
     background: #fff;
     border: 1px solid var(--border);
-    box-shadow: var(--shadow-float);
-    rotate: -2deg;
+    box-shadow: var(--shadow-card);
   }
   .art__cap { font-size: 13px; font-weight: 600; }
-  .art__level { margin-top: 6px; font-size: 28px; font-weight: 800; line-height: 1; color: var(--risk-medium-text); letter-spacing: -0.02em; }
+  .art__level { margin-top: 6px; font-size: 28px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+  .art[data-level='high'] .art__level { color: var(--risk-high-text); }
+  .art[data-level='medium'] .art__level { color: var(--risk-medium-text); }
+  .art[data-level='low'] .art__level,
+  .art[data-level='clear'] .art__level { color: var(--risk-low-text); }
   .art__sub { margin-top: 4px; font-size: 12px; color: var(--muted); }
   .art__gauge { position: relative; width: 88px; height: 88px; display: grid; place-items: center; }
   .art__gauge svg { position: absolute; inset: 0; transform: rotate(-90deg); }
   .art__gauge circle { fill: none; stroke-width: 9; }
   .art__track { stroke: var(--gauge-track); }
-  .art__arc { stroke: var(--risk-medium); stroke-linecap: round; }
+  .art__arc { stroke: var(--risk-high); stroke-linecap: round; }
+  .art[data-level='medium'] .art__arc { stroke: var(--risk-medium); }
+  .art[data-level='low'] .art__arc,
+  .art[data-level='clear'] .art__arc { stroke: var(--risk-low); }
   .art__gauge img { position: relative; height: auto; }
-  .art__chips { display: flex; gap: 6px; flex-wrap: wrap; }
-  .art__chip {
-    height: 34px;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 0 11px;
-    border-radius: 17px;
+  .art__example { display: flex; flex-direction: column; gap: 10px; }
+  .art__why {
+    padding: 12px 14px;
+    border-radius: 16px;
     background: #fff;
     border: 1px solid var(--border);
     font-size: 13px;
-    font-weight: 500;
-    color: var(--muted);
+    line-height: 1.45;
+    color: rgb(23 23 23 / 0.78);
   }
-  .art__chip small { font-size: 11px; }
-  .art__chip.is-active { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: var(--shadow-button); }
-  .art__dot { width: 7px; height: 7px; border-radius: 999px; }
-  .art__dot--high { background: var(--risk-high); }
-  .art__dot--medium { background: var(--risk-medium); }
-  .art__dot--low { background: var(--risk-low); }
-  .art__post { rotate: 1.5deg; }
+  .art__why strong { color: var(--fg); font-weight: 700; }
 </style>

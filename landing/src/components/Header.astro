@@ -11,11 +11,21 @@ const links = [
 <header class="header" data-header>
   <div class="header__bar">
     <Logo />
-    <nav class="header__nav" aria-label="Primary">
+    <nav id="primary-nav" class="header__nav" aria-label="Primary">
       {links.map((link) => <a href={link.href}>{link.label}</a>)}
     </nav>
     <div class="header__actions">
       <a class="pill pill--dark pill--sm" href="/#join">join the waitlist</a>
+      <button
+        type="button"
+        class="header__toggle"
+        aria-label="Open menu"
+        aria-expanded="false"
+        aria-controls="primary-nav"
+        data-menu-toggle
+      >
+        <span class="header__bars" aria-hidden="true"><i></i><i></i><i></i></span>
+      </button>
     </div>
   </div>
 </header>
@@ -27,6 +37,40 @@ const links = [
     const update = () => header.classList.toggle('is-scrolled', window.scrollY > 12);
     update();
     window.addEventListener('scroll', update, { passive: true });
+
+    const toggle = header.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    const nav = header.querySelector<HTMLElement>('#primary-nav');
+    if (toggle && nav) {
+      const setMenu = (open: boolean, returnFocus = false) => {
+        nav.classList.toggle('is-open', open);
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+        if (open) nav.querySelector<HTMLElement>('a')?.focus();
+        else if (returnFocus) toggle.focus();
+      };
+      toggle.addEventListener('click', () => setMenu(toggle.getAttribute('aria-expanded') !== 'true'));
+      nav.addEventListener('click', (event) => {
+        if ((event.target as Element).closest('a')) setMenu(false);
+      });
+      header.addEventListener('focusout', (event) => {
+        if (toggle.getAttribute('aria-expanded') !== 'true') return;
+        const next = event.relatedTarget as Node | null;
+        if (next && !header.contains(next)) setMenu(false);
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+          event.preventDefault();
+          setMenu(false, true);
+        }
+      });
+      document.addEventListener('pointerdown', (event) => {
+        if (toggle.getAttribute('aria-expanded') !== 'true') return;
+        if (!header.contains(event.target as Node)) setMenu(false);
+      });
+      window.matchMedia('(min-width: 861px)').addEventListener('change', (event) => {
+        if (event.matches) setMenu(false);
+      });
+    }
   }
 </script>
 
@@ -39,8 +83,9 @@ const links = [
     pointer-events: none;
   }
   .header__bar {
+    position: relative;
     max-width: calc(var(--column) + 32px);
-    height: 58px;
+    min-height: 60px;
     margin-inline: auto;
     display: flex;
     align-items: center;
@@ -64,22 +109,93 @@ const links = [
     margin-left: var(--space-3);
   }
   .header__nav a {
-    padding: var(--space-2) var(--space-4);
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 var(--space-4);
     border-radius: 999px;
     font-size: var(--text-fine);
     font-weight: var(--weight-label);
     color: rgb(23 23 23 / 0.72);
     transition: background-color 0.2s ease, color 0.2s ease;
   }
-  .header__nav a:hover { background: rgb(127 74 224 / 0.08); color: var(--accent-deep); }
+  @media (hover: hover) and (pointer: fine) {
+    .header__nav a:hover { background: rgb(127 74 224 / 0.08); color: var(--accent-deep); }
+  }
   .header__actions { display: flex; align-items: center; gap: var(--space-2); }
+  .header__toggle {
+    display: none;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.75);
+    cursor: pointer;
+    transition: transform 0.15s var(--ease-out), background-color 0.2s ease;
+  }
+  .header__toggle:active { transform: scale(0.96); }
+  .header__bars { display: flex; flex-direction: column; gap: 4px; width: 18px; }
+  .header__bars i {
+    display: block;
+    width: 100%;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--fg);
+    transition: transform 0.2s var(--ease-out), opacity 0.2s ease;
+  }
+  .header__toggle[aria-expanded='true'] .header__bars i:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+  .header__toggle[aria-expanded='true'] .header__bars i:nth-child(2) { opacity: 0; }
+  .header__toggle[aria-expanded='true'] .header__bars i:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
 
   @media (max-width: 860px) {
-    .header__nav { display: none; }
+    .header__bar { gap: var(--space-2); padding: 0 var(--space-2) 0 var(--space-3); }
+    :global(.js) .header__toggle { display: grid; }
+    .header__nav {
+      display: none;
+      position: absolute;
+      top: calc(100% + var(--space-2));
+      left: 0;
+      right: 0;
+      margin: 0;
+      padding: var(--space-2);
+      flex-direction: column;
+      align-items: stretch;
+      gap: 2px;
+      border-radius: 24px;
+      border: 1px solid var(--border);
+      background: #fff;
+      box-shadow: 0 12px 30px rgb(61 36 101 / 0.12);
+    }
+    :global(.js) .header__nav.is-open { display: flex; }
+    .header__nav a {
+      min-height: 44px;
+      padding: 0 var(--space-4);
+      border-radius: 16px;
+      font-size: var(--text-body);
+    }
+    html:not(.js) .header { position: static; }
+    html:not(.js) .header__bar { min-height: 0; flex-wrap: wrap; padding-block: var(--space-2); }
+    html:not(.js) .header__toggle { display: none; }
+    html:not(.js) .header__nav {
+      display: flex;
+      position: static;
+      order: 3;
+      flex-basis: 100%;
+      flex-direction: row;
+      flex-wrap: wrap;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
   }
-  /* Below 360px the logo and the CTA pill don't fit the bar's default spacing. */
-  @media (max-width: 359px) {
+  /* Below 380px the logo word + signup pill + menu toggle don't fit the bar. */
+  @media (max-width: 379px) {
     .header__bar { gap: var(--space-1); padding: 0 var(--space-2); }
+    .header :global(.logo__word) { display: none; }
     .header__actions .pill { padding: 0 var(--space-3); }
   }
 </style>

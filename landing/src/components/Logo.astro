@@ -15,6 +15,8 @@ import logoGhost from '@app-assets/images/logo-trim.png';
     display: inline-flex;
     align-items: center;
     gap: 10px;
+    min-width: 44px;
+    min-height: 44px;
     border-radius: 12px;
   }
   /* Purple tile (app auditGradient family) so the white ghost reads on light backgrounds. */
@@ -24,12 +26,14 @@ import logoGhost from '@app-assets/images/logo-trim.png';
     display: grid;
     place-items: center;
     border-radius: 12px;
-    background: linear-gradient(135deg, #a78bfa 0%, #7f4ae0 100%);
-    box-shadow: 0 6px 14px rgb(127 74 224 / 0.3);
-    transition: transform 0.4s var(--ease-bounce);
+    background: var(--accent-deep);
+    box-shadow: var(--shadow-card);
+    transition: transform 0.15s var(--ease-out);
   }
   .logo__tile img { height: auto; }
-  .logo:hover .logo__tile { transform: rotate(-8deg) scale(1.06); }
+  @media (hover: hover) and (pointer: fine) {
+    .logo:hover .logo__tile { transform: scale(1.04); }
+  }
   .logo__word {
     font-size: 22px;
     font-weight: 800;

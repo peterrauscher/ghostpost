@@ -16,8 +16,8 @@ const { title, description, path, heading, body, action } = Astro.props;
 ---
 
 <Base title={title} description={description} path={path} noindex canvas="var(--welcome-top)">
-  <main class="notice">
-    <Image class="bob" src={logoGhost} alt="" width={120} densities={[1, 2]} loading="eager" />
+  <main id="main-content" tabindex="-1" class="notice">
+    <Image src={logoGhost} alt="" width={120} densities={[1, 2]} loading="eager" />
     <h1>{heading}</h1>
     <p>{body}</p>
     <a class="pill pill--primary pill--lg" href={action.href}>{action.label}</a>
@@ -33,7 +33,7 @@ const { title, description, path, heading, body, action } = Astro.props;
     justify-content: center;
     gap: 20px;
     padding: 24px;
-    background: var(--grad-welcome);
+    background: var(--welcome-top);
     text-align: center;
   }
   h1 { font-size: clamp(36px, 6vw, 56px); font-weight: 800; letter-spacing: -0.04em; line-height: 1.05; text-wrap: balance; }

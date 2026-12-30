@@ -2,7 +2,7 @@ import { DEMO_POSTS, auditHeadline, overallRisk, riskLabel, type DemoPost, type 
 
 type View = 'scan' | 'home' | 'detail';
 type ReviewAction = 'delete' | 'archive' | 'keep' | 'resolve';
-interface Run { cancelled: boolean }
+interface Run { cancelled: boolean; pausable: boolean }
 
 const SCAN_MESSAGES: readonly [progress: number, message: string][] = [
   [0, 'unpacking your exports…'],
@@ -20,9 +20,17 @@ const TOASTS: Record<ReviewAction, string> = {
 
 class Cancelled extends Error {}
 
+const wait = async (ms: number) => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  window.setTimeout(resolve, ms);
+  await promise;
+};
+
 /**
  * Drives the phone mockup rendered by PhoneDemo.astro. Autoplays a scan → review → clean-up loop
- * while on screen; the first real tap or key press hands control to the visitor.
+ * while on screen and motion is allowed; the visitor can pause/resume it, and the first real tap
+ * or key press hands control to the visitor. With reduced motion it starts on a static review
+ * screen with no cycling.
  */
 export function mountDemo(root: HTMLElement) {
   const $ = <T extends Element = HTMLElement>(selector: string): T => {
@@ -44,16 +52,37 @@ export function mountDemo(root: HTMLElement) {
   const scanFill = field('scan-progress');
   const scanMessage = field('scan-message');
   const scanPlatforms = [...root.querySelectorAll<HTMLElement>('.d-scan__platform')];
+  const pauseButton = root.querySelector<HTMLButtonElement>('[data-demo-pause]');
+  const pauseLabel = pauseButton?.querySelector<HTMLElement>('[data-pause-label]');
   const icons = JSON.parse(root.dataset.icons ?? '{}') as Record<Platform, string>;
   const pristineRows = [...list.children].map((row) => row.cloneNode(true));
   const circumference = Number(gauge.dataset.circumference);
+  const reduceQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   let posts: DemoPost[] = [...DEMO_POSTS];
   let current: DemoPost | null = null;
   let scanProgress = 0;
-  let run: Run = { cancelled: false };
+  let run: Run = { cancelled: false, pausable: false };
   let onScreen = false;
   let toastTimer = 0;
+  let reviewTimers: number[] = [];
+  let mode: 'auto' | 'manual' = 'auto';
+  let userPaused = false;
+  let reduceMotion = reduceQuery.matches;
+  let running = false;
+
+  const canAutoplay = () => mode === 'auto' && !reduceMotion && !userPaused;
+
+  const syncState = () => {
+    root.dataset.mode = mode;
+    root.dataset.paused = String(mode === 'auto' && (reduceMotion || userPaused));
+    if (pauseButton && pauseLabel) {
+      pauseButton.dataset.visible = String(mode === 'auto' && !reduceMotion);
+      pauseButton.dataset.paused = String(userPaused);
+      pauseButton.setAttribute('aria-label', userPaused ? 'Resume demo' : 'Pause demo');
+      pauseLabel.textContent = userPaused ? 'resume demo' : 'pause demo';
+    }
+  };
 
   const setView = (view: View) => {
     screen.dataset.view = view;
@@ -61,16 +90,22 @@ export function mountDemo(root: HTMLElement) {
     detail.inert = view !== 'detail';
   };
 
-  // Autoplay time only advances while the phone is visible, so nothing plays to an empty room.
+  // Autoplay time only advances while the phone is visible and not paused, so nothing plays to an empty room.
   const sleep = async (ms: number, owner: Run) => {
+    if (reduceMotion && !owner.pausable) return;
     let left = ms;
     while (left > 0) {
-      const step = Math.min(left, 80);
-      const { promise, resolve } = Promise.withResolvers<void>();
-      setTimeout(resolve, step);
-      await promise;
       if (owner.cancelled) throw new Cancelled();
-      if (onScreen && !document.hidden) left -= step;
+      if (owner.pausable && !canAutoplay()) {
+        await wait(80);
+        continue;
+      }
+      if (reduceMotion && !owner.pausable) return;
+      const step = Math.min(left, 80);
+      await wait(step);
+      if (owner.cancelled) throw new Cancelled();
+      if (!onScreen || document.hidden) continue;
+      if (!owner.pausable || canAutoplay()) left -= step;
     }
   };
 
@@ -94,6 +129,12 @@ export function mountDemo(root: HTMLElement) {
   };
 
   const reset = () => {
+    for (const timer of reviewTimers) clearTimeout(timer);
+    reviewTimers = [];
+    clearTimeout(toastTimer);
+    toast.classList.remove('is-shown');
+    finger.classList.remove('is-shown', 'is-pressing');
+    screen.querySelectorAll('.is-pressed').forEach((el) => el.classList.remove('is-pressed'));
     posts = [...DEMO_POSTS];
     current = null;
     scanProgress = 0;
@@ -122,13 +163,19 @@ export function mountDemo(root: HTMLElement) {
     current = null;
     posts = posts.filter((post) => post !== resolved);
     setView('home');
-    window.setTimeout(() => {
+    const resolveTimer = window.setTimeout(() => {
+      reviewTimers = reviewTimers.filter((timer) => timer !== resolveTimer);
       const row = list.querySelector<HTMLElement>(`[data-id="${resolved.id}"]`);
       row?.classList.add('is-leaving');
-      window.setTimeout(() => row?.remove(), 450);
-      renderHome();
-      showToast(TOASTS[action]);
+      const removeTimer = window.setTimeout(() => {
+        reviewTimers = reviewTimers.filter((timer) => timer !== removeTimer);
+        row?.remove();
+        renderHome();
+        showToast(TOASTS[action]);
+      }, 450);
+      reviewTimers.push(removeTimer);
     }, 380);
+    reviewTimers.push(resolveTimer);
   };
 
   // Resumable: a visitor taking over mid-scan finishes the same scan instead of restarting it.
@@ -157,8 +204,12 @@ export function mountDemo(root: HTMLElement) {
     void finger.offsetWidth;
     finger.classList.add('is-pressing');
     target.classList.add('is-pressed');
-    await sleep(200, owner);
-    target.classList.remove('is-pressed');
+    try {
+      await sleep(200, owner);
+    } finally {
+      target.classList.remove('is-pressed');
+      finger.classList.remove('is-pressing');
+    }
     target.click();
   };
 
@@ -181,21 +232,37 @@ export function mountDemo(root: HTMLElement) {
     }
   };
 
-  const start = (task: (owner: Run) => Promise<void>) => {
+  const start = (task: (owner: Run) => Promise<void>, pausable = false) => {
     run.cancelled = true;
-    const owner: Run = { cancelled: false };
+    running = false;
+    finger.classList.remove('is-shown', 'is-pressing');
+    screen.querySelectorAll('.is-pressed').forEach((el) => el.classList.remove('is-pressed'));
+    const owner: Run = { cancelled: false, pausable };
     run = owner;
-    task(owner).catch((error: unknown) => {
-      if (!(error instanceof Cancelled)) throw error;
-    });
+    running = true;
+    task(owner)
+      .catch((error: unknown) => {
+        if (!(error instanceof Cancelled)) throw error;
+      })
+      .finally(() => {
+        if (run === owner) running = false;
+      });
+  };
+
+  const stop = () => {
+    run.cancelled = true;
+    running = false;
+    finger.classList.remove('is-shown', 'is-pressing');
   };
 
   const takeOver = () => {
-    if (root.dataset.mode === 'manual') return;
-    root.dataset.mode = 'manual';
+    if (mode === 'manual') return;
+    mode = 'manual';
+    userPaused = false;
     finger.classList.remove('is-shown');
     if (screen.dataset.view === 'scan') start(runScan);
-    else run.cancelled = true;
+    else stop();
+    syncState();
   };
 
   const rescan = () => {
@@ -203,8 +270,33 @@ export function mountDemo(root: HTMLElement) {
     start(runScan);
   };
 
+  pauseButton?.addEventListener('click', () => {
+    if (mode !== 'auto' || reduceMotion) return;
+    userPaused = !userPaused;
+    syncState();
+    if (!userPaused && !running) start(autoplay, true);
+  });
+
+  reduceQuery.addEventListener('change', (event) => {
+    reduceMotion = event.matches;
+    if (reduceMotion) {
+      if (mode === 'auto') {
+        stop();
+        reset();
+        setView('home');
+      }
+    } else if (mode === 'auto' && !userPaused) {
+      start(autoplay, true);
+    }
+    syncState();
+  });
+
   screen.addEventListener('pointerdown', (event) => event.isTrusted && takeOver());
-  screen.addEventListener('keydown', (event) => event.isTrusted && takeOver());
+  screen.addEventListener('focusin', () => takeOver());
+  screen.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') return;
+    if (event.isTrusted) takeOver();
+  });
   screen.addEventListener('click', (event) => {
     const button = (event.target as Element).closest<HTMLElement>('[data-action]');
     const action = button?.dataset.action;
@@ -226,8 +318,16 @@ export function mountDemo(root: HTMLElement) {
   });
 
   root.querySelector<HTMLElement>('[data-replay]')?.addEventListener('click', () => {
-    root.dataset.mode = 'auto';
-    start(autoplay);
+    stop();
+    mode = 'auto';
+    userPaused = false;
+    if (reduceMotion) {
+      reset();
+      setView('home');
+    } else {
+      start(autoplay, true);
+    }
+    syncState();
   });
 
   new IntersectionObserver(([entry]) => {
@@ -235,5 +335,11 @@ export function mountDemo(root: HTMLElement) {
   }, { threshold: 0.15 }).observe(screen);
 
   setView('scan');
-  start(autoplay);
+  if (reduceMotion) {
+    reset();
+    setView('home');
+  } else {
+    start(autoplay, true);
+  }
+  syncState();
 }

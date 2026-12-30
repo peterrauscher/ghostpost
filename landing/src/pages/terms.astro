@@ -12,7 +12,7 @@ import { SITE } from '../lib/site';
 >
   <Header />
 
-  <main class="legal-page">
+  <main id="main-content" tabindex="-1" class="legal-page">
     <div class="container legal-page__inner">
       <article class="prose">
         <header class="prose__header">
@@ -46,7 +46,7 @@ import { SITE } from '../lib/site';
           <h2>2. Description of the Service</h2>
           <p>
             Ghostpost provides a privacy-first, automated social media audit platform. Users voluntarily upload official data
-            export archives (such as zip files from Instagram, TikTok, X, Facebook, and Reddit). Ghostpost parses and scans
+            export archives (such as zip files from X or Reddit). Ghostpost parses and scans
             these historical posts, comments, and media to highlight content that may pose reputational risks with college
             admissions committees, employers, athletic recruiters, or Greek life organizations.
           </p>
@@ -187,9 +187,7 @@ import { SITE } from '../lib/site';
   .legal-page {
     position: relative;
     padding: 144px 0 96px;
-    background:
-      radial-gradient(circle at 50% 0%, rgb(167 139 250 / 0.14), transparent 600px),
-      var(--tint);
+    background: var(--tint);
   }
   .legal-page__inner {
     max-width: 800px;
@@ -266,13 +264,13 @@ import { SITE } from '../lib/site';
     padding-left: 4px;
   }
   .prose a {
-    color: var(--accent);
+    color: var(--accent-deep);
     text-decoration: underline;
     text-underline-offset: 3px;
     transition: color 0.2s ease;
   }
-  .prose a:hover {
-    color: var(--accent-deep);
+  @media (hover: hover) and (pointer: fine) {
+    .prose a:hover { color: var(--accent); }
   }
   .prose__caps {
     font-size: 14px;

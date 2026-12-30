@@ -1,6 +1,7 @@
 // Sample content for the in-page app demo. Shapes follow app/src/domain/types.ts (FlaggedPost).
 export type Risk = 'high' | 'medium' | 'low';
 export type Platform = 'instagram' | 'tiktok' | 'x' | 'facebook' | 'reddit';
+export type SupportedPlatform = 'x' | 'reddit';
 
 export interface DemoPost {
   id: string;
@@ -16,13 +17,19 @@ export interface DemoPost {
   comments: number;
 }
 
-export const PLATFORMS: readonly { id: Platform; label: string }[] = [
-  { id: 'instagram', label: 'Instagram' },
-  { id: 'tiktok', label: 'TikTok' },
+// Mirrors backend/src/auth/catalog.rs: only X and Reddit archive uploads are enabled.
+export const SUPPORTED_PLATFORMS: readonly { id: SupportedPlatform; label: string }[] = [
   { id: 'x', label: 'X' },
-  { id: 'facebook', label: 'Facebook' },
   { id: 'reddit', label: 'Reddit' },
 ];
+
+export const UPCOMING_PLATFORMS: readonly { id: Platform; label: string }[] = [
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'tiktok', label: 'TikTok' },
+  { id: 'facebook', label: 'Facebook' },
+];
+
+export const PLATFORMS: readonly { id: Platform; label: string }[] = [...SUPPORTED_PLATFORMS, ...UPCOMING_PLATFORMS];
 
 export const DEMO_POSTS: readonly DemoPost[] = [
   {
@@ -41,8 +48,8 @@ export const DEMO_POSTS: readonly DemoPost[] = [
   },
   {
     id: 'p2',
-    platform: 'instagram',
-    platformLabel: 'Instagram',
+    platform: 'reddit',
+    platformLabel: 'Reddit',
     date: 'Aug 2022',
     risk: 'medium',
     category: 'Negativity',
@@ -55,8 +62,8 @@ export const DEMO_POSTS: readonly DemoPost[] = [
   },
   {
     id: 'p3',
-    platform: 'tiktok',
-    platformLabel: 'TikTok',
+    platform: 'x',
+    platformLabel: 'X',
     date: 'Jan 2023',
     risk: 'medium',
     category: 'Inappropriate language',

@@ -1,5 +1,4 @@
 ---
-import Divider from '../components/Divider.astro';
 import FeatureRow from '../components/FeatureRow.astro';
 import FinalCta from '../components/FinalCta.astro';
 import Footer from '../components/Footer.astro';
@@ -11,7 +10,6 @@ import CleanArt from '../components/media/CleanArt.astro';
 import ConnectArt from '../components/media/ConnectArt.astro';
 import PrivacyArt from '../components/media/PrivacyArt.astro';
 import RiskArt from '../components/media/RiskArt.astro';
-import ScanArt from '../components/media/ScanArt.astro';
 import Base from '../layouts/Base.astro';
 import { absoluteUrl, SITE } from '../lib/site';
 
@@ -45,11 +43,11 @@ const structuredData = {
       operatingSystem: 'iOS, Android',
       publisher: { '@id': absoluteUrl('/#organization') },
       featureList: [
-        'Upload data exports from Instagram, TikTok, X, Facebook, and Reddit, with no social passwords',
-        'Scan every post for content admissions officers, recruiters, and rush chairs notice',
+        'Upload official .zip data export archives from X and Reddit, with no social passwords',
+        'Scan uploaded posts on Ghostpost’s servers with an AI provider for content admissions officers, recruiters, and rush chairs notice',
         'One overall risk level with flagged posts sorted from high to low risk',
-        'Delete, archive, or keep each flagged post',
-        'Never posts, edits, or deletes anything on your live accounts',
+        'Keep, archive, or delete Ghostpost copies; live posts are never edited or deleted',
+        'Instagram, TikTok, and Facebook support is planned',
       ],
     },
   ],
@@ -59,116 +57,136 @@ const structuredData = {
 <Base title={SITE.title} description={SITE.description} canvas="var(--welcome-top)">
   <script slot="head" type="application/ld+json" is:inline set:html={JSON.stringify(structuredData)} />
   <Header />
-  <main>
+  <main id="main-content" tabindex="-1">
     <Hero />
     <div class="landing-body">
       <Statement />
-    <section class="features" id="how" aria-label="How Ghostpost works">
-      <div class="container features__stack">
-        <FeatureRow
-          eyebrow="connect"
-          title="bring every account along."
-          body="upload the data exports from instagram, tiktok, x, facebook, and reddit. no social passwords, no linking your live accounts."
-          bullets={[
-            { icon: 'layers', text: 'five platforms, one place' },
-            { icon: 'file-archive', text: 'just upload your export zip' },
-            { icon: 'key-round', text: 'no social passwords, ever' },
-          ]}
-        >
-          <ConnectArt />
-        </FeatureRow>
-        <Divider />
-        <FeatureRow
-          reverse
-          eyebrow="scan"
-          title="we read every post, so they don’t have to."
-          body="ghostpost combs through your history for the stuff admissions officers, recruiters, and rush chairs tend to notice."
-          bullets={[
-            { icon: 'message-circle-warning', text: 'language, drinking, hot takes & more' },
-            { icon: 'sparkles', text: 'tuned to what’s coming up for you' },
-            { icon: 'scan-search', text: 'every flag comes with a reason' },
-          ]}
-        >
-          <ScanArt />
-        </FeatureRow>
-        <Divider />
-        <FeatureRow
-          eyebrow="review"
-          title="see what they’d see."
-          body="get one clear risk level and a sorted list of the posts worth a second look, from high risk to low."
-          bullets={[
-            { icon: 'gauge', text: 'your risk level at a glance' },
-            { icon: 'list-filter', text: 'filter by high, medium, and low' },
-            { icon: 'chevron-right', text: 'tap any post for the full story' },
-          ]}
-        >
-          <RiskArt />
-        </FeatureRow>
-        <Divider />
-        <FeatureRow
-          reverse
-          eyebrow="clean up"
-          title="keep what you love, clear the rest."
-          body="go flag by flag and decide what stays. you make every call, ghostpost just makes it quick."
-          bullets={[
-            { icon: 'trash', text: 'delete, archive, or keep' },
-            { icon: 'heart', text: 'hold on to the posts you’re proud of' },
-            { icon: 'trending-down', text: 'watch your risk level drop' },
-          ]}
-        >
-          <CleanArt />
-        </FeatureRow>
-        <Divider />
-        <FeatureRow
-          id="privacy"
-          eyebrow="privacy"
-          title="private, like a ghost."
-          body="your uploads stay private. ghostpost never posts, edits, or deletes anything on your live accounts."
-          bullets={[
-            { icon: 'eye-off', text: 'never touches your live posts' },
-            { icon: 'shield-check', text: 'your results are for your eyes only' },
-            { icon: 'user-round-x', text: 'delete your account anytime' },
-          ]}
-        >
-          <PrivacyArt />
-        </FeatureRow>
-      </div>
-    </section>
+      <section class="features" id="how" aria-label="How Ghostpost works">
+        <div class="container features__stack">
+          <FeatureRow
+            eyebrow="1 · upload"
+            title="upload your export."
+            body="request your official data export and upload the .zip. no passwords, no linking your live accounts."
+            note="supported now: X and Reddit. planned: Instagram, TikTok, and Facebook."
+          >
+            <ConnectArt />
+          </FeatureRow>
+          <FeatureRow
+            reverse
+            eyebrow="2 · review"
+            title="see what they’d see."
+            body="Ghostpost reads every post and returns one overall risk level with a queue sorted from high to low. for example, a joke about heavy drinking is flagged high risk with the quote and why it matters."
+          >
+            <RiskArt />
+          </FeatureRow>
+          <FeatureRow
+            eyebrow="3 · resolve"
+            title="keep what you love, clear the rest."
+            body="go flag by flag and decide what stays: keep, archive, or delete the Ghostpost copy. you make every call, and your live post is never edited or deleted."
+          >
+            <CleanArt />
+          </FeatureRow>
+        </div>
+      </section>
 
-    <Receipts />
-    <FinalCta />
+      <section class="privacy-band" id="privacy" aria-labelledby="privacy-title">
+        <div class="container privacy-band__inner">
+          <div class="privacy-band__copy">
+            <p class="privacy-band__eyebrow">privacy</p>
+            <h2 id="privacy-title" class="privacy-band__title">private, like a ghost.</h2>
+            <p class="privacy-band__body">
+              your upload is processed on Ghostpost’s servers — not on your device — and post text is sent to an AI provider for classification. only you see your results.
+            </p>
+            <p class="privacy-band__callout">
+              resolving or deleting a Ghostpost copy never edits or deletes the live post.
+            </p>
+          </div>
+          <div class="privacy-band__media">
+            <PrivacyArt />
+          </div>
+        </div>
+      </section>
+
+      <Receipts />
+      <FinalCta />
     </div>
   </main>
   <Footer />
 </Base>
 
-<script>
-  // One observer reveals every [data-reveal] block as it enters the viewport.
-  const observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        entry.target.classList.add('is-visible');
-        observer.unobserve(entry.target);
-      }
-    },
-    { rootMargin: '0px 0px -10% 0px' },
-  );
-  document.querySelectorAll('[data-reveal]').forEach((el) => observer.observe(el));
-</script>
-
 <style>
   .landing-body {
     background: var(--tint);
   }
-  /* Feature band: 128px vertical padding, 64px between rows and dividers. */
+  /* Feature band: 128px vertical padding, 64px between rows. */
   .features { padding: var(--space-32) 0; }
   .features__stack { display: flex; flex-direction: column; gap: var(--space-16); }
+  .privacy-band {
+    padding: var(--space-24) 0;
+    background: var(--surface);
+    border-block: 1px solid var(--border);
+  }
+  .privacy-band__inner {
+    display: flex;
+    align-items: center;
+    gap: var(--space-16);
+  }
+  .privacy-band__copy { flex: 1; min-width: 0; }
+  .privacy-band__eyebrow {
+    font-size: var(--text-fine);
+    font-weight: var(--weight-label);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .privacy-band__title {
+    margin-top: var(--space-3);
+    font-size: var(--text-feature);
+    font-weight: var(--weight-heading);
+    line-height: 1.12;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  .privacy-band__body {
+    max-width: 520px;
+    margin-top: var(--space-4);
+    font-size: var(--text-body);
+    line-height: 1.55;
+    color: var(--muted);
+    text-wrap: pretty;
+  }
+  .privacy-band__callout {
+    max-width: 520px;
+    margin-top: var(--space-6);
+    padding: var(--space-4) var(--space-6);
+    border-radius: 18px;
+    background: var(--accent-soft);
+    font-size: var(--text-body);
+    line-height: 1.55;
+    color: var(--fg);
+    text-wrap: pretty;
+  }
+  .privacy-band__media {
+    position: relative;
+    flex: none;
+    width: 540px;
+    height: 440px;
+    border-radius: 32px;
+    overflow: hidden;
+    isolation: isolate;
+  }
   @media (max-width: 1023px) {
     .features { padding: var(--space-24) 0; }
+    .privacy-band { padding: var(--space-24) 0; }
+    .privacy-band__inner { flex-direction: column; align-items: stretch; gap: var(--space-12); }
+    .privacy-band__media { width: 100%; height: auto; aspect-ratio: 540 / 440; }
   }
   @media (max-width: 767px) {
     .features { padding: var(--space-16) 0; }
     .features__stack { gap: var(--space-12); }
+    .privacy-band { padding: var(--space-16) 0; }
+  }
+  @media (max-width: 560px) {
+    .privacy-band__media { height: 420px; aspect-ratio: auto; }
   }
 </style>
