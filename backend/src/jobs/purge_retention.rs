@@ -27,6 +27,7 @@ WHERE created_at < now() - interval '24 hours'
 UPDATE content_items
 SET body = NULL,
     title = NULL,
+    source_url = NULL,
     purged_at = COALESCE(purged_at, now()),
     updated_at = now()
 WHERE deletion_pending_at IS NOT NULL

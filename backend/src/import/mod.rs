@@ -83,6 +83,8 @@ pub struct NormalizedArchiveRecord {
     pub created_at: Option<DateTime<Utc>>,
     pub title: Option<String>,
     pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
     pub parent_source_id: Option<String>,
     pub quoted_source_id: Option<String>,
     pub relation_confidence: RelationConfidence,

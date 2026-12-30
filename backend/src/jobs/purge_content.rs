@@ -31,6 +31,7 @@ pub async fn handle(pool: &PgPool, item: &WorkItem) -> AppResult<()> {
 UPDATE content_items
 SET body = NULL,
     title = NULL,
+    source_url = NULL,
     purged_at = COALESCE(purged_at, now()),
     updated_at = now()
 WHERE tenant_id = $1 AND id = $2

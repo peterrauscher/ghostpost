@@ -4,6 +4,7 @@
 //! that spill to Postgres, so memory does not grow with the archive.
 use super::staging::{BoundedIndex, IndexCursor, SpillTarget};
 use super::*;
+use crate::domain::source_link;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -346,6 +347,7 @@ pub fn parse_tweet(
             *text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         }
     }
+    let source_url = source_link::x_source_url_from_id(&revision_id);
     let (record_type, authorship, parent_source_id, relation_confidence) = if repost {
         (
             RecordType::Repost,
@@ -394,6 +396,7 @@ pub fn parse_tweet(
             created_at: Some(created_at),
             title: None,
             body: if deleted_source { None } else { body },
+            source_url,
             parent_source_id,
             quoted_source_id: quoted,
             relation_confidence,

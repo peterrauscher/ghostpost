@@ -1,7 +1,8 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Check } from 'lucide-react-native';
-import { StyleSheet, View } from 'react-native';
+import { Check, ExternalLink } from 'lucide-react-native';
+import { useState } from 'react';
+import { Linking, StyleSheet, View } from 'react-native';
 
 import {
   ActionRow,
@@ -16,6 +17,7 @@ import { FlaggedPostSkeleton } from '@/components/FlaggedContent';
 import { InlineError } from '@/components/primitives/InlineError';
 import { SkeletonBar } from '@/components/primitives/SkeletonBar';
 import { formatCount, formatPostText } from '@/domain/format';
+import { allowedSourceUrl, sourceLinkLabel } from '@/domain/source-link';
 import { usePostQuery, useReviewActionMutation } from '@/features/hooks';
 import { useFailureToast } from '@/features/failure-toast';
 import { ApiError, isUnexpectedFailure } from '@/services/api/problem';
@@ -27,6 +29,7 @@ export default function FlagDetailScreen() {
   const postQuery = usePostQuery(id);
   const actionMutation = useReviewActionMutation();
   const reportFailure = useFailureToast();
+  const [linkError, setLinkError] = useState(false);
   const post = postQuery.data;
 
   const goBack = () => {
@@ -94,6 +97,13 @@ export default function FlagDetailScreen() {
   }
 
   const riskLabel = `${post.risk.charAt(0).toUpperCase() + post.risk.slice(1)} Risk`;
+  const sourceUrl = allowedSourceUrl(post.platform, post.sourceUrl);
+
+  const openSourceLink = () => {
+    if (!sourceUrl) return;
+    setLinkError(false);
+    void Linking.openURL(sourceUrl).catch(() => setLinkError(true));
+  };
 
   return (
     <Screen tone="detail" padded={false} scroll edges={['top', 'bottom']}>
@@ -156,6 +166,40 @@ export default function FlagDetailScreen() {
               ) : null}
             </View>
           ) : null}
+        </SurfaceCard>
+
+        <SurfaceCard style={styles.sourceCard}>
+          <AppText
+            variant="caption"
+            color={colors.fg}
+            weight="700"
+            style={{ fontSize: 13 }}>
+            Find the live post
+          </AppText>
+          {sourceUrl ? (
+            <Button
+              label={sourceLinkLabel(post.platform)}
+              variant="dark"
+              icon={ExternalLink}
+              onPress={openSourceLink}
+            />
+          ) : (
+            <AppText
+              variant="bodyRegular"
+              color={colors.muted}
+              style={{ lineHeight: 19 }}>
+              No live link is available for this post.
+            </AppText>
+          )}
+          <InlineError
+            message={linkError ? 'Could not open the link. Try again.' : null}
+          />
+          <AppText
+            variant="label"
+            color={colors.muted}
+            style={{ lineHeight: 16 }}>
+            Ghostpost did not change your live post.
+          </AppText>
         </SurfaceCard>
 
         <View style={styles.section}>
@@ -253,6 +297,9 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   postCard: {
+    gap: 8,
+  },
+  sourceCard: {
     gap: 8,
   },
   platformRow: {
