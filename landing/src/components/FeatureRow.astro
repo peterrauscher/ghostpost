@@ -84,4 +84,7 @@ const { id, eyebrow, title, body, note, reverse = false } = Astro.props;
   @media (max-width: 767px) {
     .feature__note { margin-top: var(--space-4); }
   }
+  @media (max-width: 560px) {
+    .feature__media { height: 420px; aspect-ratio: auto; }
+  }
 </style>

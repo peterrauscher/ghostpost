@@ -292,7 +292,11 @@ export function mountDemo(root: HTMLElement) {
   });
 
   screen.addEventListener('pointerdown', (event) => event.isTrusted && takeOver());
-  screen.addEventListener('keydown', (event) => event.isTrusted && takeOver());
+  screen.addEventListener('focusin', () => takeOver());
+  screen.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') return;
+    if (event.isTrusted) takeOver();
+  });
   screen.addEventListener('click', (event) => {
     const button = (event.target as Element).closest<HTMLElement>('[data-action]');
     const action = button?.dataset.action;

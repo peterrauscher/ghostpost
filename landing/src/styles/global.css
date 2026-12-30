@@ -147,8 +147,6 @@ button, [role='button'] { user-select: none; -webkit-user-select: none; }
 }
 
 main:focus { outline: none; }
-main[id],
-main :is(section, h1, h2, h3, div)[id] { scroll-margin-top: 96px; }
 
 .skip-link {
   position: fixed;
@@ -228,7 +226,7 @@ main :is(section, h1, h2, h3, div)[id] { scroll-margin-top: 96px; }
   box-shadow: var(--shadow-card);
 }
 .pill--sm { min-height: 44px; height: 44px; padding: 0 var(--space-4); font-size: var(--text-fine); }
-.pill--md { height: 40px; padding: 0 var(--space-4); font-size: var(--text-control); }
+.pill--md { min-height: 44px; height: 44px; padding: 0 var(--space-4); font-size: var(--text-control); }
 .pill--lg { height: 52px; padding: 0 var(--space-6); font-size: var(--text-control); }
 
 @media (hover: hover) and (pointer: fine) {

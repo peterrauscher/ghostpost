@@ -70,8 +70,18 @@ const year = new Date().getFullYear();
   .footer__brand .footer__legal { margin-top: var(--space-6); }
   .footer__cols { display: flex; flex-wrap: wrap; gap: var(--space-16) var(--space-24); }
   .footer__cols h3 { font-size: var(--text-body); font-weight: var(--weight-heading); line-height: 1; letter-spacing: -0.02em; }
-  .footer__cols ul { display: flex; flex-direction: column; gap: var(--space-6); margin-top: var(--space-6); }
-  .footer__cols a { font-size: var(--text-fine); font-weight: var(--weight-label); line-height: 1; color: rgb(23 23 23 / 0.7); transition: color 0.2s ease; }
+  .footer__cols ul { display: flex; flex-direction: column; gap: 0; margin-top: var(--space-4); }
+  .footer__cols a {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    font-size: var(--text-fine);
+    font-weight: var(--weight-label);
+    line-height: 1;
+    color: rgb(23 23 23 / 0.7);
+    transition: color 0.2s ease;
+  }
   @media (hover: hover) and (pointer: fine) {
     .footer__cols a:hover { color: var(--accent-deep); }
   }

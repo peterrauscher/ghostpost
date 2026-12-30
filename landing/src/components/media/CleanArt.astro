@@ -40,6 +40,7 @@ const actions: readonly { tone: string; icon: IconName; title: string; sub: stri
   .art__stack {
     position: relative;
     z-index: 1;
+    min-width: 0;
     width: min(340px, 78%);
     display: flex;
     flex-direction: column;
@@ -49,6 +50,8 @@ const actions: readonly { tone: string; icon: IconName; title: string; sub: stri
   .art__stack > :global(.post) { margin-bottom: 6px; rotate: -1.5deg; }
   .art__action {
     height: 60px;
+    min-width: 0;
+    max-width: 100%;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -62,7 +65,7 @@ const actions: readonly { tone: string; icon: IconName; title: string; sub: stri
   .art__action--danger .art__well { background: var(--risk-high-bg); color: var(--risk-high); }
   .art__action--accent .art__well { background: var(--accent-soft); color: var(--accent); }
   .art__action--success .art__well { background: var(--risk-low-bg); color: var(--risk-low); }
-  .art__copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .art__copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow: hidden; }
   .art__copy strong { font-size: 14px; font-weight: 600; line-height: 19px; }
   .art__action--danger strong { color: var(--risk-high); }
   .art__copy span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

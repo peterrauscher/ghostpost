@@ -125,6 +125,33 @@ test('discoverability: robots, sitemap, llms.txt, manifest, social card, and str
   }
 });
 
+test('feature and privacy artwork stays inside its frame on phones', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'widths are set explicitly in this test');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    const frames = [
+      ['#how article:nth-of-type(1) .feature__media', '.art__file'],
+      ['#how article:nth-of-type(2) .feature__media', '.art__why'],
+      ['#how article:nth-of-type(3) .feature__media', '.art__action:last-of-type'],
+      ['#privacy .privacy-band__media', '.art__ghost'],
+      ['#privacy .privacy-band__media', '.art__pills'],
+    ] as const;
+    for (const [frame, inner] of frames) {
+      const result = await page.locator(frame).evaluate((el, selector) => {
+        const f = el.getBoundingClientRect();
+        const i = el.querySelector(selector)!.getBoundingClientRect();
+        return { top: i.top - f.top, bottom: i.bottom - f.bottom, left: i.left - f.left, right: i.right - f.right };
+      }, inner);
+      expect(result.top, `${width}px ${frame} ${inner} top`).toBeGreaterThanOrEqual(-1);
+      expect(result.bottom, `${width}px ${frame} ${inner} bottom`).toBeLessThanOrEqual(1);
+      expect(result.left, `${width}px ${frame} ${inner} left`).toBeGreaterThanOrEqual(-1);
+      expect(result.right, `${width}px ${frame} ${inner} right`).toBeLessThanOrEqual(1);
+    }
+  }
+});
+
 test('content and artwork stay visible when landing scripts fail to load', async ({ page }) => {
   await page.route('**/_astro/*.js', (route) => route.abort());
   await page.goto('/');
@@ -206,14 +233,18 @@ test('mobile navigation, skip link, focus clearance, and touch targets', async (
       expect(box.width, `${width}px target width`).toBeGreaterThanOrEqual(44);
       expect(box.height, `${width}px target height`).toBeGreaterThanOrEqual(44);
     }
-    await toggle.click();
+    await toggle.focus();
+    await page.keyboard.press('Enter');
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(toggle).toHaveAccessibleName(/close menu/i);
+    await expect(page.locator('header').getByRole('link', { name: 'how it works' })).toBeFocused();
     for (const name of ['how it works', 'privacy', 'the receipts']) {
       const link = page.locator('header').getByRole('link', { name });
       await expect(link, `${width}px ${name}`).toBeVisible();
       expect((await link.boundingBox())!.height, `${width}px ${name} height`).toBeGreaterThanOrEqual(44);
     }
+    await page.keyboard.press('Tab');
+    await expect(page.locator('header').getByRole('link', { name: 'privacy' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(toggle).toHaveAccessibleName(/open menu/i);
@@ -252,6 +283,25 @@ test('mobile navigation, skip link, focus clearance, and touch targets', async (
     const bar = (await page.locator('.header__bar').boundingBox())!;
     expect(box.y, `${id} heading under fixed header`).toBeGreaterThanOrEqual(bar.y + bar.height);
   }
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  for (const path of ['/contact', '/faq']) {
+    await page.goto(path);
+    const selectors = [
+      '.header .logo',
+      'footer .logo',
+      'footer .footer__cols a',
+      ...(path === '/contact' ? ['.contact-card__link', '.contact-page__primary .pill'] : ['.faq__cta-card .pill']),
+    ];
+    for (const selector of selectors) {
+      const size = await page.locator(selector).first().evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return { width: rect.width, height: rect.height };
+      });
+      expect(size.width, `${path} ${selector} width`).toBeGreaterThanOrEqual(44);
+      expect(size.height, `${path} ${selector} height`).toBeGreaterThanOrEqual(44);
+    }
+  }
 });
 
 test('demo autoplay can be paused and resumed from the keyboard', async ({ page }) => {
@@ -264,7 +314,10 @@ test('demo autoplay can be paused and resumed from the keyboard', async ({ page 
   await expect(pause).toBeVisible();
   await expect(pause).toHaveAccessibleName(/pause demo/i);
 
-  await pause.focus();
+  await page.locator('#waitlist-hero').focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(pause).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(pause).toHaveAccessibleName(/resume demo/i);
   const message = await demo.locator('[data-field="scan-message"]').textContent();
@@ -276,10 +329,15 @@ test('demo autoplay can be paused and resumed from the keyboard', async ({ page 
   await expect(pause).toHaveAccessibleName(/pause demo/i);
   await expect(screen).toHaveAttribute('data-view', 'home', { timeout: 10_000 });
 
-  await demo.locator('.d-row__btn').first().click();
+  const firstRow = demo.locator('.d-row__btn').first();
+  await firstRow.focus();
   await expect(demo).toHaveAttribute('data-mode', 'manual');
-  await expect(screen).toHaveAttribute('data-view', 'detail');
   await expect(pause).toBeHidden();
+  await page.waitForTimeout(2600);
+  await expect(screen).toHaveAttribute('data-view', 'home');
+  await expect(firstRow).toBeFocused();
+  await firstRow.click();
+  await expect(screen).toHaveAttribute('data-view', 'detail');
 });
 
 test('reduced motion shows a static review state and follows preference changes', async ({ page }) => {

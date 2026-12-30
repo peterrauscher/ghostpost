@@ -45,11 +45,17 @@ const links = [
         nav.classList.toggle('is-open', open);
         toggle.setAttribute('aria-expanded', String(open));
         toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
-        if (!open && returnFocus) toggle.focus();
+        if (open) nav.querySelector<HTMLElement>('a')?.focus();
+        else if (returnFocus) toggle.focus();
       };
       toggle.addEventListener('click', () => setMenu(toggle.getAttribute('aria-expanded') !== 'true'));
       nav.addEventListener('click', (event) => {
         if ((event.target as Element).closest('a')) setMenu(false);
+      });
+      header.addEventListener('focusout', (event) => {
+        if (toggle.getAttribute('aria-expanded') !== 'true') return;
+        const next = event.relatedTarget as Node | null;
+        if (!next || !header.contains(next)) setMenu(false);
       });
       document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
