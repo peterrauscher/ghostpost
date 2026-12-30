@@ -1,23 +1,20 @@
 ---
 import { Image } from 'astro:assets';
 import suitGhost from '@app-assets/images/ghosts/connect-ghost-suit.png';
-import { PLATFORMS } from '../../demo/data';
+import { SUPPORTED_PLATFORMS } from '../../demo/data';
 import { platformIcons } from '../../lib/platform-icons';
 import Icon from '../Icon.astro';
 
 const spots = [
-  '--x:-170px; --y:-130px; --r:-14deg; --bob-delay:0s',
-  '--x:150px; --y:-150px; --r:12deg; --bob-delay:-1s',
-  '--x:190px; --y:10px; --r:-6deg; --bob-delay:-2s',
-  '--x:-200px; --y:30px; --r:9deg; --bob-delay:-3s',
-  '--x:175px; --y:115px; --r:4deg; --bob-delay:-1.6s',
+  '--x:-160px; --y:-120px; --r:-10deg',
+  '--x:160px; --y:-70px; --r:8deg',
 ];
 ---
 
 <div class="art art--connect">
   <span class="art__ring art__ring--a" aria-hidden="true"></span>
   <span class="art__ring art__ring--b" aria-hidden="true"></span>
-  {PLATFORMS.map(({ id, label }, i) => (
+  {SUPPORTED_PLATFORMS.map(({ id, label }, i) => (
     <span class="art__tile bob" style={spots[i]}>
       <Image src={platformIcons[id]} alt={label} width={38} densities={[1, 2]} />
     </span>
@@ -26,8 +23,8 @@ const spots = [
   <div class="art__file">
     <span class="art__file-icon"><Icon name="file-archive" size={18} strokeWidth={2} /></span>
     <span class="art__file-copy">
-      <strong>instagram-export.zip</strong>
-      <span>uploaded · ready to scan</span>
+      <strong>x-export.zip</strong>
+      <span>official export · ready to scan</span>
     </span>
     <span class="art__file-check"><Icon name="check" size={12} strokeWidth={3.2} /></span>
   </div>

@@ -1,113 +1,104 @@
 ---
-// CareerBuilder / Harris Poll survey of 1,000+ hiring managers, published Aug 2018.
+// CareerBuilder survey conducted by The Harris Poll, April 4–May 1, 2018,
+// among 1,012 U.S. hiring and human resource managers.
 const SOURCE =
   'https://www.prnewswire.com/news-releases/more-than-half-of-employers-have-found-content-on-social-media-that-caused-them-not-to-hire-a-candidate-according-to-recent-careerbuilder-survey-300694437.html';
 
 const stats = [
-  { value: 70, label: 'check your socials', sub: 'of employers research job candidates on social media.' },
-  { value: 57, label: 'found a dealbreaker', sub: 'of those found something that made them pass on a hire.' },
+  { value: '70%', text: 'of employers said they used social networking sites to research job candidates during the hiring process.' },
+  { value: '57%', text: 'of those employers who said they screened candidates on social media said they found content that made them pass on a hire.' },
 ];
 ---
 
 <section class="receipts" id="receipts" aria-labelledby="receipts-title">
   <div class="container receipts__inner" data-reveal>
-    <span class="receipts__pill"><i aria-hidden="true"></i>the receipts</span>
     <h2 id="receipts-title" class="receipts__title">people are looking.</h2>
+    <p class="receipts__intro">
+      a 2018 CareerBuilder survey asked 1,012 U.S. hiring and HR managers how they used social media when hiring.
+    </p>
     <div class="receipts__grid">
       {stats.map((stat) => (
         <div class="receipts__stat">
-          <p class="receipts__value"><span data-count-to={stat.value}>{stat.value}</span>%</p>
-          <h3 class="receipts__label">{stat.label}</h3>
-          <p class="receipts__sub">{stat.sub}</p>
+          <p class="receipts__value">{stat.value}</p>
+          <p class="receipts__sub">{stat.text}</p>
         </div>
       ))}
     </div>
     <p class="receipts__source">
-      source: <a href={SOURCE} rel="noopener" target="_blank">careerbuilder hiring survey, 2018</a>
+      source: <a href={SOURCE} rel="noopener noreferrer" target="_blank">CareerBuilder survey, 2018</a> (The Harris Poll, April 4–May 1, 2018).
     </p>
   </div>
 </section>
 
-<script>
-  // Count up from 0 the first time the numbers scroll into view.
-  const counters = document.querySelectorAll<HTMLElement>('[data-count-to]');
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!reduced && counters.length) {
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        observer.unobserve(entry.target);
-        const el = entry.target as HTMLElement;
-        const target = Number(el.dataset.countTo);
-        const started = performance.now();
-        const frame = (now: number) => {
-          const t = Math.min(1, (now - started) / 1400);
-          el.textContent = String(Math.round(target * (1 - Math.pow(1 - t, 3))));
-          if (t < 1) requestAnimationFrame(frame);
-        };
-        requestAnimationFrame(frame);
-      }
-    }, { threshold: 0.6 });
-    counters.forEach((el) => {
-      el.textContent = '0';
-      observer.observe(el);
-    });
-  }
-</script>
-
 <style>
-  .receipts { padding: var(--space-24) 0; }
-  .receipts__inner { display: flex; flex-direction: column; align-items: center; text-align: center; }
-  .receipts__pill {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    height: var(--space-8);
-    padding: 0 var(--space-3);
-    border-radius: 999px;
-    background: var(--accent-soft);
-    color: var(--accent-deep);
-    font-size: var(--text-fine);
-    font-weight: var(--weight-label);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+  .receipts { padding: var(--space-24) 0; border-top: 1px solid var(--border); }
+  .receipts__inner {
+    max-width: calc(860px + var(--gutter) * 2);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
   }
-  .receipts__pill i { width: 7px; height: 7px; border-radius: 999px; background: var(--accent); }
   .receipts__title {
-    margin-top: var(--space-6);
     font-size: var(--text-section);
     font-weight: var(--weight-heading);
     line-height: 1.1;
     letter-spacing: -0.03em;
   }
+  .receipts__intro {
+    max-width: 660px;
+    margin-top: var(--space-4);
+    font-size: var(--text-body);
+    line-height: 1.55;
+    color: var(--muted);
+    text-wrap: pretty;
+  }
   .receipts__grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    width: min(100%, 860px);
-    margin-top: var(--space-16);
+    gap: var(--space-8);
+    width: 100%;
+    margin-top: var(--space-8);
   }
-  .receipts__stat { padding: 0 var(--space-8); }
-  .receipts__stat + .receipts__stat { border-left: 1px solid var(--border); }
+  .receipts__stat {
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--border);
+  }
   .receipts__value {
-    font-size: var(--text-stat);
+    font-size: var(--text-feature);
     font-weight: var(--weight-heading);
-    line-height: 1;
-    letter-spacing: -0.04em;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
     font-variant-numeric: tabular-nums;
-    background: linear-gradient(135deg, #a78bfa 0%, #7f4ae0 45%, #5925be 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    color: var(--fg);
   }
-  .receipts__label { margin-top: var(--space-4); font-size: var(--text-lead); font-weight: var(--weight-heading); letter-spacing: -0.02em; }
-  .receipts__sub { max-width: 280px; margin: var(--space-2) auto 0; font-size: var(--text-fine); line-height: 1.5; color: var(--muted); }
-  .receipts__source { margin-top: var(--space-12); font-size: var(--text-fine); color: var(--muted); }
-  .receipts__source a { text-decoration: underline; text-decoration-color: var(--dot-inactive); text-underline-offset: 3px; }
-  .receipts__source a:hover { color: var(--accent); }
+  .receipts__sub {
+    max-width: 380px;
+    margin-top: var(--space-2);
+    font-size: var(--text-body);
+    line-height: 1.5;
+    color: rgb(23 23 23 / 0.78);
+    text-wrap: pretty;
+  }
+  .receipts__source {
+    margin-top: var(--space-6);
+    font-size: 15px;
+    line-height: 1.6;
+    color: rgb(23 23 23 / 0.7);
+    text-wrap: pretty;
+  }
+  .receipts__source a {
+    color: var(--fg);
+    text-decoration: underline;
+    text-decoration-color: var(--accent);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .receipts__source a:hover { color: var(--accent-deep); }
+  }
 
   @media (max-width: 640px) {
     .receipts { padding: var(--space-16) 0; }
-    .receipts__grid { grid-template-columns: 1fr; gap: var(--space-8); }
-    .receipts__stat + .receipts__stat { border-left: 0; border-top: 1px solid var(--border); padding-top: var(--space-8); }
+    .receipts__grid { grid-template-columns: 1fr; gap: var(--space-6); }
   }
 </style>

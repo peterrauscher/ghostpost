@@ -1,16 +1,14 @@
 ---
-import Icon, { type IconName } from './Icon.astro';
-
 interface Props {
   id?: string;
   eyebrow: string;
   title: string;
   body: string;
-  bullets: readonly { icon: IconName; text: string }[];
+  note?: string;
   reverse?: boolean;
 }
 
-const { id, eyebrow, title, body, bullets, reverse = false } = Astro.props;
+const { id, eyebrow, title, body, note, reverse = false } = Astro.props;
 ---
 
 <article class:list={['feature', { 'feature--reverse': reverse }]} id={id}>
@@ -18,14 +16,7 @@ const { id, eyebrow, title, body, bullets, reverse = false } = Astro.props;
     <p class="feature__eyebrow">{eyebrow}</p>
     <h2 class="feature__title">{title}</h2>
     <p class="feature__body">{body}</p>
-    <ul class="feature__list">
-      {bullets.map((bullet) => (
-        <li>
-          <span class="feature__icon"><Icon name={bullet.icon} size={15} strokeWidth={2.4} /></span>
-          {bullet.text}
-        </li>
-      ))}
-    </ul>
+    {note && <p class="feature__note">{note}</p>}
   </div>
   <div class="feature__media" data-reveal style="--reveal-delay: 120ms">
     <slot />
@@ -33,7 +24,7 @@ const { id, eyebrow, title, body, bullets, reverse = false } = Astro.props;
 </article>
 
 <style>
-  /* Desktop rhythm: 440px media, 64px gap, title → 12 → body → 48 → list. */
+  /* Desktop rhythm: 540px media, 64px gap. */
   .feature {
     display: flex;
     align-items: center;
@@ -45,7 +36,9 @@ const { id, eyebrow, title, body, bullets, reverse = false } = Astro.props;
     margin-bottom: var(--space-3);
     font-size: var(--text-fine);
     font-weight: var(--weight-label);
-    color: var(--accent);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
   .feature__title {
     font-size: var(--text-feature);
@@ -55,36 +48,23 @@ const { id, eyebrow, title, body, bullets, reverse = false } = Astro.props;
     text-wrap: balance;
   }
   .feature__body {
-    max-width: 470px;
-    margin-top: var(--space-3);
+    max-width: 500px;
+    margin-top: var(--space-4);
     font-size: var(--text-body);
-    line-height: 1.5;
+    line-height: 1.55;
     color: var(--muted);
     text-wrap: pretty;
   }
-  .feature__list {
-    max-width: 470px;
-    margin-top: var(--space-12);
-  }
-  .feature__list li {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-3) 0;
-    font-size: var(--text-body);
-    font-weight: var(--weight-text);
+  .feature__note {
+    max-width: 500px;
+    margin-top: var(--space-6);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--tag-bg);
+    font-size: var(--text-fine);
+    line-height: 1.5;
     color: rgb(23 23 23 / 0.78);
-  }
-  .feature__list li + li { border-top: 1px solid var(--border); }
-  .feature__icon {
-    width: 26px;
-    height: 26px;
-    flex: none;
-    display: grid;
-    place-items: center;
-    border-radius: 999px;
-    background: var(--accent-soft);
-    color: var(--accent);
   }
   .feature__media {
     position: relative;
@@ -102,6 +82,6 @@ const { id, eyebrow, title, body, bullets, reverse = false } = Astro.props;
     .feature__media { width: 100%; height: auto; aspect-ratio: 540 / 440; }
   }
   @media (max-width: 767px) {
-    .feature__list { margin-top: var(--space-8); }
+    .feature__note { margin-top: var(--space-4); }
   }
 </style>

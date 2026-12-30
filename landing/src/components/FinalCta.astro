@@ -1,16 +1,13 @@
 ---
 import { Image } from 'astro:assets';
 import logoGhost from '@app-assets/images/logo-trim.png';
-import { PLATFORMS } from '../demo/data';
+import { SUPPORTED_PLATFORMS } from '../demo/data';
 import { platformIcons } from '../lib/platform-icons';
 import WaitlistForm from './WaitlistForm.astro';
 
 const spots = [
-  'left:3%; top:4%; --r:-14deg; --bob-delay:0s',
-  'right:2%; top:14%; --r:12deg; --bob-delay:-1.5s',
-  'left:9%; top:38%; --r:10deg; --bob-delay:-3s',
-  'right:8%; top:58%; --r:-8deg; --bob-delay:-2s',
-  'left:0; top:72%; --r:4deg; --bob-delay:-0.8s',
+  'left:10%; top:18%; --r:-10deg',
+  'right:10%; top:26%; --r:8deg',
 ];
 ---
 
@@ -18,7 +15,7 @@ const spots = [
   <div class="container">
     <div class="cta__card" data-reveal>
       <div class="cta__art" aria-hidden="true">
-        {PLATFORMS.map(({ id }, i) => (
+        {SUPPORTED_PLATFORMS.map(({ id }, i) => (
           <span class="cta__tile bob" style={spots[i]}>
             <Image src={platformIcons[id]} alt="" width={34} densities={[1, 2]} />
           </span>

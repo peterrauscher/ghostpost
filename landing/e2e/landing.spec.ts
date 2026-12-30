@@ -135,6 +135,51 @@ test('discoverability: robots, sitemap, llms.txt, manifest, social card, and str
   }
 });
 
+test('walkthrough, FAQ, structured data, and survey agree on supported platforms', async ({ page, request }) => {
+  await page.goto('/');
+  const how = page.locator('#how');
+  await expect(how).toContainText(/upload your export/i);
+  await expect(how).toContainText(/see what they’d see/i);
+  await expect(how).toContainText(/keep what you love, clear the rest/i);
+  await expect(how).toContainText(/supported now: X and Reddit/i);
+  await expect(how).toContainText(/planned: Instagram, TikTok, and Facebook/i);
+  await expect(how).toContainText(/\.zip/);
+  await expect(how).toContainText(/joke about heavy drinking is flagged high risk/i);
+  await expect(how).toContainText(/why it matters/i);
+  await expect(how).toContainText(/never drinking again/i);
+
+  const privacy = page.locator('#privacy');
+  await expect(privacy).toBeVisible();
+  await expect(privacy).toContainText(/never edits or deletes the live post/i);
+  await expect(privacy).toContainText(/not on your device/i);
+
+  const receipts = page.locator('#receipts');
+  await expect(receipts).toContainText('70%');
+  await expect(receipts).toContainText('57%');
+  await expect(receipts).toContainText(/of those employers who said they screened candidates on social media/i);
+  await expect(receipts).toContainText(/2018/);
+  await expect(receipts.getByRole('link', { name: /CareerBuilder survey, 2018/i })).toHaveAttribute('href', /careerbuilder-survey/);
+
+  const graph = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!)['@graph'];
+  const app = graph.find((node: { '@type': string }) => node['@type'] === 'MobileApplication');
+  const features = app.featureList.join(' ');
+  expect(features).toContain('X and Reddit');
+  expect(features).toContain('planned');
+  expect(features).not.toMatch(/Upload data exports from Instagram/i);
+
+  await page.goto('/faq');
+  await expect(page.locator('.faq__list')).toContainText('X and Reddit');
+  await expect(page.locator('.faq__list')).toContainText('not yet available for upload');
+  const faqSchema = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
+  const answers = faqSchema.mainEntity.map((item: { acceptedAnswer: { text: string } }) => item.acceptedAnswer.text).join(' ');
+  expect(answers).toMatch(/X and Reddit/);
+  expect(answers).toMatch(/not on your device/);
+
+  const llms = await (await request.get('/llms.txt')).text();
+  expect(llms).toContain('official .zip data export archives from X or Reddit');
+  expect(llms).toMatch(/57% of employers who said they screened/);
+});
+
 test('page renders, CTAs lead to the waitlist, demo autoplays scan → review → clean up', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/');
@@ -184,7 +229,7 @@ test('visitor can take over mid-scan and drive the demo', async ({ page }) => {
 
   await demo.locator('.d-row__btn[data-id="p3"]').click();
   await expect(screen).toHaveAttribute('data-view', 'detail');
-  await expect(demo.locator('[data-field="d-platform"]')).toHaveText('TikTok');
+  await expect(demo.locator('[data-field="d-platform"]')).toHaveText('X');
   await demo.locator('[data-action="back"]').click();
   await expect(screen).toHaveAttribute('data-view', 'home');
   await expect(demo.locator('[data-field="count"]')).toHaveText('4');
@@ -326,7 +371,7 @@ test('signup: icons stay clear of the form in every state, errors describe the i
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await expect(page.locator('.cta__tile')).toHaveCount(5);
+    await expect(page.locator('.cta__tile')).toHaveCount(2);
     for (const source of ['hero', 'cta']) {
       const form = page.locator(`form[data-waitlist]:has(#waitlist-${source})`);
       const input = form.getByRole('textbox', { name: 'email or phone number' });

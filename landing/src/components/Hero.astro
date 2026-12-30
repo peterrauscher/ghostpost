@@ -1,17 +1,14 @@
 ---
 import { Image } from 'astro:assets';
-import { PLATFORMS } from '../demo/data';
+import { SUPPORTED_PLATFORMS } from '../demo/data';
 import { platformIcons } from '../lib/platform-icons';
 import PhoneDemo from './PhoneDemo.astro';
 import WaitlistForm from './WaitlistForm.astro';
 
 // Orbiting platform tiles around the phone, echoing the app's welcome-screen art.
 const orbit = [
-  { style: '--x:-270px; --y:120px; --r:-12deg; --bob-delay:0s' },
-  { style: '--x:262px; --y:40px; --r:14deg; --bob-delay:-1.2s' },
-  { style: '--x:285px; --y:360px; --r:-8deg; --bob-delay:-2.4s' },
-  { style: '--x:-285px; --y:480px; --r:10deg; --bob-delay:-3.1s' },
-  { style: '--x:258px; --y:620px; --r:6deg; --bob-delay:-0.6s' },
+  { style: '--x:-270px; --y:180px; --r:-8deg' },
+  { style: '--x:262px; --y:300px; --r:8deg' },
 ];
 ---
 
@@ -30,7 +27,7 @@ const orbit = [
     </div>
 
     <div class="hero__stage">
-      {PLATFORMS.map(({ id, label }, i) => (
+      {SUPPORTED_PLATFORMS.map(({ id, label }, i) => (
         <span class="hero__tile bob" style={orbit[i].style} aria-hidden="true">
           <Image src={platformIcons[id]} alt={label} width={34} densities={[1, 2]} />
         </span>

@@ -2,7 +2,7 @@
 import { getImage } from 'astro:assets';
 import worriedGhost from '@app-assets/images/ghosts/worried-ghost-clean.png';
 import logoGhost from '@app-assets/images/logo-trim.png';
-import { DEMO_POSTS, PLATFORMS, auditHeadline, overallRisk, riskLabel, type Platform } from '../demo/data';
+import { DEMO_POSTS, PLATFORMS, SUPPORTED_PLATFORMS, auditHeadline, overallRisk, riskLabel, type Platform } from '../demo/data';
 import { platformIcons } from '../lib/platform-icons';
 import Icon from './Icon.astro';
 
@@ -42,14 +42,14 @@ const capitalize = (value: string) => value[0].toUpperCase() + value.slice(1);
         <p class="d-scan__headline" data-field="scan-message" aria-live="polite">unpacking your exports…</p>
         <div class="d-track"><div class="d-track__fill" data-field="scan-progress"></div></div>
         <ul class="d-scan__platforms">
-          {PLATFORMS.map(({ id, label }) => (
+          {SUPPORTED_PLATFORMS.map(({ id, label }) => (
             <li class="d-scan__platform" data-platform={id}>
               <img src={iconSrc[id]} width="32" height="32" alt={label} />
               <span class="d-scan__check"><Icon name="check" size={10} strokeWidth={3.4} /></span>
             </li>
           ))}
         </ul>
-        <p class="d-scan__sub">1,284 posts across 5 platforms</p>
+        <p class="d-scan__sub">1,284 posts across {SUPPORTED_PLATFORMS.length} platforms</p>
       </section>
 
       <!-- Home: mirrors app/src/app/(tabs)/index.tsx -->

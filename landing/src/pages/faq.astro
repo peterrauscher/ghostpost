@@ -8,11 +8,11 @@ import { SITE } from '../lib/site';
 const faqs = [
   {
     q: 'What is Ghostpost?',
-    a: 'Ghostpost is a privacy-first social media audit tool. It scans your historical posts, comments, and activity across major platforms and highlights content that could hold you back from college admissions, recruiting, job offers, or Greek life rush.',
+    a: 'Ghostpost is a privacy-first social media audit tool. It scans the historical posts and comments in the X and Reddit data exports you upload, highlighting content that could hold you back from college admissions, recruiting, job offers, or Greek life rush.',
   },
   {
     q: 'How does Ghostpost work?',
-    a: 'Instead of connecting live accounts or giving away your passwords, you request an official data archive from each platform (Instagram, TikTok, X, Facebook, and Reddit) and upload the .zip file to Ghostpost. Our analyzer parses the archive, highlights posts that might raise eyebrows, and lets you review them one by one.',
+    a: 'Instead of connecting live accounts or giving away your passwords, you request an official data export from X or Reddit and upload the .zip file to Ghostpost. Our analyzer processes it in a private, isolated Ghostpost environment, highlights posts that might raise eyebrows, and lets you review them one by one.',
   },
   {
     q: 'Does Ghostpost need my social media passwords?',
@@ -20,7 +20,7 @@ const faqs = [
   },
   {
     q: 'Will Ghostpost ever post, edit, or delete anything on my live profiles?',
-    a: 'No. Ghostpost is strictly read-only and local to your session. It helps you find flagged content and gives you direct links and context so you can make decisions on your own terms. We never have permission to modify or post anything to your live social accounts.',
+    a: 'No. Ghostpost is strictly read-only: reviewing, archiving, or deleting a Ghostpost copy never edits or deletes the live post on the platform. We never have permission to modify or post anything to your live social accounts.',
   },
   {
     q: 'What kinds of posts does Ghostpost flag?',
@@ -28,11 +28,11 @@ const faqs = [
   },
   {
     q: 'How does privacy work?',
-    a: 'Your privacy is the core of our product. Your archives are processed in an isolated environment solely to generate your audit. We never sell your data, never share it with advertisers, and never use it to train public AI models. You can permanently delete your scan data at any time with a single click.',
+    a: 'Your privacy is the core of our product. Your archives are processed in an isolated Ghostpost environment on its servers — not on your device — solely to generate your audit. We never sell your data, never share it with advertisers, and never use it to train public AI models. You can permanently delete your scan data at any time with a single click.',
   },
   {
     q: 'Which platforms are supported?',
-    a: 'We currently support official data export archives from Instagram, TikTok, X, Facebook, and Reddit.',
+    a: 'Ghostpost currently supports official .zip data export archives from X and Reddit. Instagram, TikTok, and Facebook are planned and are not yet available for upload.',
   },
   {
     q: 'How much does Ghostpost cost?',
