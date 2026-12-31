@@ -43,6 +43,27 @@ const MAX_PATH_SEGMENTS: usize = 12;
 
 const KNOWN_LABEL_VALUES: &[&str] = &["Caption", "Comment"];
 
+const GENERIC_MEDIA_STEMS: &[&str] = &[
+    "media",
+    "image",
+    "images",
+    "img",
+    "photo",
+    "photos",
+    "picture",
+    "video",
+    "videos",
+    "file",
+    "files",
+    "attachment",
+    "attachments",
+    "thumb",
+    "thumbnail",
+    "download",
+    "unnamed",
+    "unknown",
+];
+
 const REDACTION_TRANSFORM_DESCRIPTION: &str = "Per-run keyed HMAC-SHA256 pseudonymization of every string value and unknown object key; plausible timestamps that survive sampling mapped across the run to synthetic ordered values with a random synthetic start and random gaps unrelated to the originals (seconds/milliseconds correspondence and numeric type preserved; implausible and zero sentinels stay 0; mapping not recorded); non-timestamp numbers pseudonymized; known schema keys and structural constants pass through; one sample record per distinct shape; fresh ZIP metadata with fixed timestamps and no comments or extra fields; allowlisted paths only; self-check verifies no raw input string remains.";
 
 const CATEGORY_LABELS: &[&str] = &[
@@ -607,6 +628,13 @@ impl RedactionContext {
         placeholder
     }
 
+    fn pseudonym_uri(&self, value: &str) -> String {
+        match media_reference_stem(value) {
+            Some(stem) => self.pseudonym_string(&stem),
+            None => String::new(),
+        }
+    }
+
     fn pseudonym_string(&self, value: &str) -> String {
         if value.is_empty() {
             return String::new();
@@ -829,6 +857,18 @@ impl RedactionContext {
                         );
                     let value = if preserve_label {
                         value
+                    } else if raw_key == "uri" {
+                        match value {
+                            OrderedValue::String(text) => {
+                                OrderedValue::String(self.pseudonym_uri(&text))
+                            }
+                            other => self.sanitize_value(
+                                other,
+                                &child_path,
+                                Some(&raw_key),
+                                unknown_paths,
+                            ),
+                        }
                     } else {
                         self.sanitize_value(value, &child_path, Some(&raw_key), unknown_paths)
                     };
@@ -1149,6 +1189,44 @@ fn looks_mojibake(value: &str) -> bool {
         .any(|character| matches!(character, 'Ã' | 'Â' | 'ð' | 'â' | 'Å'))
 }
 
+fn media_reference_stem(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let without_query = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
+    let file = without_query
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(without_query)
+        .trim();
+    if file.is_empty() {
+        return None;
+    }
+    let stem = match file.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() && !extension.is_empty() => stem,
+        _ => file.trim_end_matches('.'),
+    };
+    let normalized = stem.trim().to_lowercase();
+    if normalized.is_empty() || GENERIC_MEDIA_STEMS.contains(&normalized.as_str()) {
+        None
+    } else {
+        Some(normalized)
+    }
+}
+
+fn known_label_shape(key: &str, value: &OrderedValue) -> Option<String> {
+    if key != "label" {
+        return None;
+    }
+    let OrderedValue::String(text) = value else {
+        return None;
+    };
+    KNOWN_LABEL_VALUES
+        .contains(&text.as_str())
+        .then(|| format!("known_label:{text}"))
+}
+
 fn shape_signature(value: &OrderedValue) -> String {
     match value {
         OrderedValue::Null => "null".to_owned(),
@@ -1206,7 +1284,9 @@ fn shape_signature(value: &OrderedValue) -> String {
                     } else {
                         key.as_str()
                     };
-                    format!("{key_name}:{}", shape_signature(value))
+                    let value_shape =
+                        known_label_shape(key, value).unwrap_or_else(|| shape_signature(value));
+                    format!("{key_name}:{value_shape}")
                 })
                 .collect();
             parts.sort();
@@ -1290,7 +1370,9 @@ fn raw_shape_signature(value: &OrderedValue) -> String {
                     } else {
                         "unknown_key"
                     };
-                    format!("{key_name}:{}", raw_field_shape(key, value))
+                    let value_shape = known_label_shape(key, value)
+                        .unwrap_or_else(|| raw_field_shape(key, value));
+                    format!("{key_name}:{value_shape}")
                 })
                 .collect();
             parts.sort();
@@ -3271,7 +3353,7 @@ mod tests {
                 &[
                     (
                         "your_instagram_activity/media/posts.json",
-                        br#"[{"title":"Caption","creation_timestamp":1700000000,"label_values":[{"label":"Caption","value":"Secret caption"},{"label":"Comment","value":"Comment","timestamp":1700000000}]}]"#,
+                        br#"[{"title":"Caption","creation_timestamp":1700000000,"label_values":[{"label":"Has collaborators","value":"No"},{"label":"Caption","value":"Secret caption"},{"label":"You edited the caption after posting","value":"Yes"},{"label":"Comment","value":"Comment","timestamp":1700000000}]}]"#,
                     ),
                     (
                         "your_instagram_activity/media/igtv_videos_1.json",
@@ -3364,14 +3446,102 @@ mod tests {
             record["title"], "Caption",
             "user text must be pseudonymized"
         );
-        assert_eq!(record["label_values"][0]["label"], "Caption");
-        assert_eq!(record["label_values"][1]["label"], "Comment");
-        assert_ne!(record["label_values"][0]["value"], "Secret caption");
+        let labels = record["label_values"].as_array().expect("labels");
+        let caption = labels
+            .iter()
+            .find(|entry| entry["label"] == "Caption")
+            .expect("Caption label survives sampling");
+        let comment = labels
+            .iter()
+            .find(|entry| entry["label"] == "Comment")
+            .expect("Comment label survives sampling");
+        assert_ne!(caption["value"], "Secret caption");
         assert_ne!(
-            record["label_values"][1]["value"], "Comment",
+            comment["value"], "Comment",
             "known label constants pass only in a label field"
         );
         assert!(!manifest.contains("Secret"));
+        assert!(!serialized.contains("Has collaborators"));
+        assert!(!serialized.contains("You edited"));
+        assert!(!manifest.contains("Has collaborators"));
+        assert!(!manifest.contains("You edited"));
+    }
+
+    #[test]
+    fn media_uri_redaction_preserves_normalized_stem_equality() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let input = dir.path().join("raw.zip");
+        fs::write(
+            &input,
+            zip_bytes(
+                &[
+                    (
+                        "your_instagram_activity/media/posts.json",
+                        br#"[{"title":"A","creation_timestamp":1700000000,"media":[{"uri":"media/posts/album/My_Photo.JPG?token=1"}]}]"#,
+                    ),
+                    (
+                        "your_instagram_activity/media/archived_posts.json",
+                        br#"{"archived_posts":[{"title":"B","creation_timestamp":1700000001,"media":[{"uri":"photos_and_videos/other/My_Photo.webp"}]}]}"#,
+                    ),
+                    (
+                        "your_instagram_activity/media/stories.json",
+                        br#"{"stories":[{"title":"C","uri":"media/stories/image.jpg"}]}"#,
+                    ),
+                ],
+                None,
+            ),
+        )
+        .expect("write");
+        let (output, _manifest) = run_to_temp(&[input], dir.path(), "media-stems").expect("run");
+        let (names, values, manifest) = read_zip_json(&output);
+        let uri_for = |path: &str| -> String {
+            let index = names
+                .iter()
+                .position(|name| name == path)
+                .expect("output path");
+            let value: serde_json::Value =
+                serde_json::from_str(&serde_json::to_string(&values[index]).expect("serialize"))
+                    .expect("json");
+            if path.ends_with("archived_posts.json") {
+                value["archived_posts"][0]["media"][0]["uri"]
+                    .as_str()
+                    .expect("archived uri")
+                    .to_owned()
+            } else if path.ends_with("posts.json") {
+                value[0]["media"][0]["uri"]
+                    .as_str()
+                    .expect("posts uri")
+                    .to_owned()
+            } else {
+                value["stories"][0]["uri"]
+                    .as_str()
+                    .expect("story uri")
+                    .to_owned()
+            }
+        };
+        let posts_uri = uri_for("your_instagram_activity/media/posts.json");
+        let archived_uri = uri_for("your_instagram_activity/media/archived_posts.json");
+        assert!(!posts_uri.is_empty());
+        assert_eq!(
+            posts_uri, archived_uri,
+            "directory, query and extension are ignored"
+        );
+        assert_eq!(
+            uri_for("your_instagram_activity/media/stories.json"),
+            "",
+            "generic media stems are dropped"
+        );
+        let serialized = serde_json::to_string(&values).expect("serialize");
+        for raw in [
+            "My_Photo",
+            "album",
+            "photos_and_videos",
+            "image.jpg",
+            "token=1",
+        ] {
+            assert!(!serialized.contains(raw));
+            assert!(!manifest.contains(raw));
+        }
     }
 
     #[test]

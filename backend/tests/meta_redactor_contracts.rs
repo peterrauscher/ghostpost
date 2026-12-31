@@ -174,11 +174,15 @@ fn redacted_current_and_legacy_meta_layouts_still_parse() {
             (
                 "your_instagram_activity/media/posts.json",
                 br#"[
-                  {"title":"Caption A","creation_timestamp":1700000100,"media":[{"uri":"media/posts/a.jpg"}]},
-                  {"timestamp":1700000101,"label_values":[{"label":"Caption","value":"Caption B"}],"media":[]},
-                  {"title":"","creation_timestamp":1700000102,"media":[{"uri":"media/posts/c.jpg","title":"Media caption C"}]},
+                  {"creation_timestamp":1700000100,"label_values":[{"label":"Has collaborators","value":"No"}],"media":[]},
+                  {"creation_timestamp":1700000101,"label_values":[{"label":"Has collaborators","value":"No"},{"label":"Caption","value":"Real label caption"},{"label":"You edited the caption after posting","value":"Yes"}],"media":[]},
+                  {"media":[{"uri":"media/posts/a.jpg"},{"uri":"media/posts/b.jpg","title":"Later media caption","creation_timestamp":1700000102}]},
                   {"title":"Undated A","media":[]}
                 ]"#,
+            ),
+            (
+                "your_instagram_activity/media/archived_posts.json",
+                r#"{"archived_posts":[{"creation_timestamp":1700000103,"label_values":[{"label":"Caption","value":"CafÃ© archived caption"}],"media":[]}]}"#.as_bytes(),
             ),
             (
                 "your_instagram_activity/media/igtv_videos.json",
@@ -211,7 +215,7 @@ fn redacted_current_and_legacy_meta_layouts_still_parse() {
             ),
             (
                 "comments/comments.json",
-                br#"{"comments_media_comments":[{"title":"owner","string_list_data":[{"value":"Legacy comment","timestamp":1700000220}],"media_list_data":[]}]}"#,
+                br#"{"comments_media_comments":[{"title":"owner","string_list_data":[{"href":"https://example.invalid"},{"value":""},{"value":"Legacy comment","timestamp":1700000220}],"media_list_data":[]}]}"#,
             ),
         ],
     );
@@ -224,7 +228,7 @@ fn redacted_current_and_legacy_meta_layouts_still_parse() {
         &[
             (
                 "your_facebook_activity/posts/your_posts.json",
-                br#"[{"timestamp":1700000300,"data":[{"post":"Timeline post"}],"attachments":[]}]"#,
+                br#"[{"timestamp":1700000300,"data":[{"update_timestamp":1700000300},{"post":""},{"post":"Timeline post"}],"attachments":[]}]"#,
             ),
             (
                 "your_facebook_activity/posts/posts_on_other_pages_and_profiles.json",
@@ -236,15 +240,15 @@ fn redacted_current_and_legacy_meta_layouts_still_parse() {
             ),
             (
                 "your_facebook_activity/groups/group_posts_and_comments.json",
-                br#"{"group_posts_v2":[{"timestamp":1700000303,"data":[{"post":"Group post"}]}]}"#,
+                br#"{"group_posts_v2":[{"timestamp":1700000303,"data":[{"post":"Group post"}]},{"timestamp":1700000306,"data":[{"comment":{"timestamp":1700000306,"comment":"Own group comment"}}]}]}"#,
             ),
             (
                 "your_facebook_activity/comments_and_reactions/comments.json",
-                br#"{"comments_v2":[{"timestamp":1700000304,"data":[{"comment":{"timestamp":1700000304,"comment":"FB comment"}}]}]}"#,
+                br#"{"comments_v2":[{"timestamp":1700000304,"data":[{"reaction":"LIKE"},{"comment":{"comment":""}},{"comment":{"timestamp":1700000304,"comment":"FB comment"}}]}]}"#,
             ),
             (
                 "your_facebook_activity/groups/your_comments_in_groups.json",
-                br#"{"group_comments_v2":[{"timestamp":1700000305,"data":[{"comment":{"timestamp":1700000305,"comment":"Group comment"}}]}]}"#,
+                br#"{"group_comments_v2":[{"timestamp":1700000305,"label_values":[{"label":"Group","value":"Example"},{"label":"Comment","value":"Group label comment"},{"label":"Reaction","value":"LIKE"}]}]}"#,
             ),
         ],
     );
@@ -269,7 +273,7 @@ fn redacted_current_and_legacy_meta_layouts_still_parse() {
             ),
             (
                 "groups/your_comments_in_groups.json",
-                br#"[{"timestamp":1700000430,"label_values":[{"label":"Comment","value":"Legacy group label comment"}]}]"#,
+                br#"[{"timestamp":1700000430,"label_values":[{"label":"Group","value":"Example"},{"label":"Comment","value":"Legacy group label comment"},{"label":"Reaction","value":"LIKE"}]}]"#,
             ),
         ],
     );
