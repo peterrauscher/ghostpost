@@ -240,12 +240,6 @@ async fn reupload_while_the_original_is_processing_defers_without_spending_attem
     let archive = reddit_zip(&[("w1", "waiting body")]);
     let blob = Arc::new(InMemoryBlobStore::default());
 
-    // Only this test's rows may be claimable while it drives the queue.
-    sqlx::query("UPDATE work_items SET status='cancelled', finished_at=now(), updated_at=now() WHERE status IN ('pending','running')")
-        .execute(&pool)
-        .await
-        .unwrap();
-
     // The original holds the fingerprint but is mid-parse.
     let (original, original_key, original_job) = queued_import(
         &pool,
@@ -277,7 +271,7 @@ async fn reupload_while_the_original_is_processing_defers_without_spending_attem
     )
     .await;
     blob.put(&again_key, "\"etag-a\"", "application/zip", archive.clone());
-    sqlx::query("UPDATE work_items SET status='pending',attempt_count=0,lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,run_after=now() WHERE tenant_id=$1 AND id=$2")
+    sqlx::query("UPDATE work_items SET status='pending',attempt_count=0,lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,run_after=now(),priority=1000000,created_at=now()-interval '1 day' WHERE tenant_id=$1 AND id=$2")
         .bind(tenant_id).bind(again_job.id).execute(&pool).await.unwrap();
     let claimed = queue::claim_one(&pool, "owner", Duration::from_secs(60))
         .await
