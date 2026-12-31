@@ -118,6 +118,11 @@ fn safe_zip_rejects_noncanonical_paths_before_any_content_is_read() {
         ("empty segment", "safe//comments.csv"),
         ("too many segments", too_many_segments),
         ("overlong raw name", overlong.as_str()),
+        ("directory traversal", "../"),
+        ("nested directory traversal", "safe/../"),
+        ("directory with empty segment", "safe//sub/"),
+        ("bare separator", "/"),
+        ("nested archive directory", "nested.zip/"),
     ];
 
     for (name, path) in cases {
@@ -154,6 +159,44 @@ fn safe_zip_rejects_noncanonical_paths_before_any_content_is_read() {
         "unsafe_zip_entry",
         "entry names must be valid UTF-8"
     );
+}
+
+#[test]
+fn x_archive_accepts_directory_entries_with_repeated_trailing_slashes() {
+    let tweets = br#"window.YTD.tweets.part0 = [{"tweet":{"id_str":"1","full_text":"body","created_at":"Thu Jul 23 12:00:00 +0000 2026"}}]"#;
+    let deflated = CompressionMethod::Deflated;
+    let bytes = zip(&[
+        ZipEntry {
+            name: "data/",
+            bytes: b"",
+            compression: deflated,
+        },
+        ZipEntry {
+            name: "assets//",
+            bytes: b"",
+            compression: deflated,
+        },
+        ZipEntry {
+            name: "assets/images/twemoji/v/latest/svg//",
+            bytes: b"",
+            compression: deflated,
+        },
+        ZipEntry {
+            name: "data/tweets_media/",
+            bytes: b"",
+            compression: deflated,
+        },
+        ZipEntry {
+            name: "data/tweets.js",
+            bytes: tweets,
+            compression: deflated,
+        },
+    ]);
+
+    let archive = SafeArchive::index(Cursor::new(bytes), ArchivePlatform::X)
+        .expect("X directory entries are skipped, not rejected");
+    let selected: Vec<&str> = archive.selected.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(selected, ["data/tweets.js"]);
 }
 
 #[test]
@@ -729,6 +772,89 @@ fn x_accepts_modern_and_classic_wrappers_bare_or_enveloped_tweets_and_exact_ids_
         1,
     );
     assert_eq!(parse_x(singular.as_bytes()).unwrap().len(), 2);
+
+    let string_id = br#"window.YTD.tweets.part0 = [{"tweet":{"id_str":"18446744073709551615","id":"18446744073709551615","full_text":"string id","created_at":"Thu Jul 23 12:00:00 +0000 2026"}}]"#;
+    let rows = parse_x(string_id).expect("newer exports write id as a string matching id_str");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].source_revision_id, "18446744073709551615");
+}
+
+#[test]
+fn x_notes_join_real_archive_previews_and_unmatched_truncation_is_kept() {
+    use ghostpost_backend::r#import::x::{parse_note, parse_tweet, CollectSink, XResolver};
+
+    let note = parse_note(&serde_json::json!({
+        "noteTweet": {
+            "createdAt": "2026-12-28T16:15:19.000Z",
+            "core": { "text": "Long-form reply body continued in full." }
+        }
+    }))
+    .expect("note");
+    let tweet = |id: &str, text: &str, created_at: &str| {
+        let value = serde_json::json!({
+            "tweet": {
+                "id_str": id,
+                "id": id,
+                "full_text": text,
+                "created_at": created_at,
+                "in_reply_to_status_id_str": "99"
+            }
+        });
+        parse_tweet(
+            &value,
+            1,
+            Uuid::nil(),
+            "data/tweets.js",
+            FormatFamily::XGdpr,
+            false,
+        )
+        .expect("tweet")
+    };
+    let joined = tweet(
+        "1",
+        "@someone @other Long-form reply body… https://t.co/note123",
+        "Mon Dec 28 16:15:19 +0000 2026",
+    );
+    let repost = tweet(
+        "2",
+        "RT @someone: unrelated reshare…",
+        "Mon Dec 28 16:15:19 +0000 2026",
+    );
+    let truncated = tweet(
+        "3",
+        "A regular post cut off mid-sentence…",
+        "Mon Dec 28 17:00:00 +0000 2026",
+    );
+
+    let records = block_on(async {
+        let mut resolver = XResolver::new(None);
+        let mut sink = CollectSink::default();
+        resolver.add_note(note).await.expect("add note");
+        for item in [joined, repost, truncated] {
+            resolver.add_tweet(item, &mut sink).await.expect("tweet");
+        }
+        resolver.finish(&mut sink).await.expect("finish");
+        Ok::<_, ghostpost_backend::r#import::ImportError>(sink.into_records())
+    })
+    .expect("resolve records");
+    let by_id = |id: &str| {
+        records
+            .iter()
+            .find(|record| record.source_revision_id == id)
+            .expect("record")
+    };
+    assert_eq!(
+        by_id("1").body.as_deref(),
+        Some("Long-form reply body continued in full.")
+    );
+    assert_eq!(by_id("1").text_format, TextFormat::LongFormNote);
+    assert_eq!(by_id("2").body.as_deref(), Some("unrelated reshare…"));
+    assert_eq!(by_id("2").text_format, TextFormat::Standard);
+    assert_eq!(
+        by_id("3").body.as_deref(),
+        Some("A regular post cut off mid-sentence…")
+    );
+    assert_eq!(by_id("3").text_format, TextFormat::Standard);
 }
 
 #[test]

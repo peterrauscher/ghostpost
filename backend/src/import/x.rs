@@ -154,21 +154,32 @@ fn exact_id(value: &Value) -> Result<String, ImportError> {
         if string.is_empty() || !string.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(ImportErrorCode::InvalidRecord.into());
         }
-        if let Some(number) = value.get("id") {
-            let number = number
-                .as_u64()
-                .ok_or_else(|| ImportError::from(ImportErrorCode::InvalidRecord))?;
-            if number.to_string() != string {
+        if let Some(id) = value.get("id") {
+            // X writes `id` as a number in older exports and as a string in
+            // newer ones; either must agree with `id_str` exactly.
+            let agrees = match id {
+                Value::String(id) => id == string,
+                Value::Number(number) => number.as_u64().is_some_and(|id| id.to_string() == string),
+                _ => false,
+            };
+            if !agrees {
                 return Err(ImportErrorCode::InvalidRecord.into());
             }
         }
         return Ok(string.into());
     }
-    value
-        .get("id")
-        .and_then(Value::as_u64)
-        .map(|number| number.to_string())
-        .ok_or_else(|| ImportErrorCode::InvalidRecord.into())
+    match value.get("id") {
+        Some(Value::String(id))
+            if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            Ok(id.clone())
+        }
+        Some(Value::Number(number)) => number
+            .as_u64()
+            .map(|number| number.to_string())
+            .ok_or_else(|| ImportError::from(ImportErrorCode::InvalidRecord)),
+        _ => Err(ImportErrorCode::InvalidRecord.into()),
+    }
 }
 
 fn valid_reference(value: Option<&Value>) -> Result<Option<String>, ImportError> {
@@ -468,6 +479,79 @@ pub fn stream_file<R: Read>(
     Ok(())
 }
 
+/// Replaces t.co tokens with a bare prefix so a preview and its note match
+/// even when X issued different tokens for the same link.
+fn canonical_links(text: &str) -> String {
+    const PREFIX: &str = "https://t.co/";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(index) = rest.find(PREFIX) {
+        out.push_str(&rest[..index]);
+        out.push_str(PREFIX);
+        rest = &rest[index + PREFIX.len()..];
+        let end = rest
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap_or(rest.len());
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Preview variants of an X tweet body: X truncates a long-form post to a
+/// preview ending in `…`, often followed by the note's t.co link (and a
+/// media or quote link), and keeps the reply's leading @mentions that the
+/// note text omits.
+fn preview_variants(body: &str) -> Vec<String> {
+    let mut variants = vec![body.to_owned()];
+    let mut trimmed = body;
+    while let Some((head, tail)) = trimmed.rsplit_once(|c: char| c.is_whitespace()) {
+        if !tail.starts_with("https://t.co/") || tail.len() <= "https://t.co/".len() {
+            break;
+        }
+        trimmed = head.trim_end();
+        variants.push(trimmed.to_owned());
+    }
+    for variant in variants.clone() {
+        if let Some(stripped) = variant.strip_suffix('…') {
+            variants.push(stripped.to_owned());
+        }
+    }
+    let mut candidates = variants.clone();
+    for variant in &variants {
+        let mut rest = variant.as_str();
+        while let Some((mention, tail)) = rest.split_once(' ') {
+            if !mention.starts_with('@')
+                || mention.len() < 2
+                || !mention[1..]
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            {
+                break;
+            }
+            rest = tail;
+            candidates.push(rest.to_owned());
+        }
+    }
+    candidates
+}
+
+/// The full note text when exactly one note at the tweet's timestamp starts
+/// with a preview variant; `None` leaves the tweet's own text in place.
+fn note_matches<'n>(body: &str, notes: &'n [Note]) -> Option<&'n str> {
+    let previews: Vec<String> = preview_variants(body)
+        .into_iter()
+        .filter(|preview| !preview.is_empty())
+        .map(|preview| canonical_links(&preview))
+        .collect();
+    let mut matched = notes.iter().filter(|note| {
+        let text = canonical_links(&note.text);
+        previews.iter().any(|preview| text.starts_with(preview))
+    });
+    let first = matched.next()?;
+    matched.next().is_none().then_some(first.text.as_str())
+}
+
 /// Receives resolved X records. Production stages into Postgres; pure parsing
 /// collects in memory.
 #[async_trait::async_trait]
@@ -492,7 +576,8 @@ fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, ImportError
 }
 
 /// Cross-record X rules with bounded memory:
-/// - previews ending in `…` join exactly one long-form note with the same timestamp;
+/// - an owner-authored tweet whose preview matches exactly one long-form note
+///   with the same timestamp takes the note's full text;
 /// - a revision seen twice: a deleted copy wins, two active copies conflict;
 /// - every edit chain must be complete and identical for its head, and only
 ///   the chain's last revision is kept.
@@ -539,33 +624,19 @@ impl<'p> XResolver<'p> {
         if self.parsed > limits::MAX_NORMALIZED_RECORDS {
             return Err(ImportErrorCode::ResourceLimit.into());
         }
-        if item.record.state == ContentState::Active {
-            if let Some(preview) = item
-                .record
-                .body
-                .as_deref()
-                .and_then(|text| text.strip_suffix('…'))
+        if item.record.state == ContentState::Active
+            && item.record.record_type != RecordType::Repost
+        {
+            if let (Some(created_at), Some(body)) =
+                (item.record.created_at, item.record.body.as_deref())
             {
-                let created_at = item
-                    .record
-                    .created_at
-                    .ok_or(ImportErrorCode::AmbiguousNoteJoin)?;
-                let candidates: Vec<Note> =
-                    match self.notes.get(&Self::note_key(&created_at)).await? {
-                        Some(payload) => decode(&payload)?,
-                        None => Vec::new(),
-                    };
-                let matches: Vec<&Note> = candidates
-                    .iter()
-                    .filter(|note| {
-                        note.text.starts_with(preview) && note.text.len() > preview.len()
-                    })
-                    .collect();
-                if matches.len() != 1 {
-                    return Err(ImportErrorCode::AmbiguousNoteJoin.into());
+                if let Some(payload) = self.notes.get(&Self::note_key(&created_at)).await? {
+                    let notes: Vec<Note> = decode(&payload)?;
+                    if let Some(text) = note_matches(body, &notes) {
+                        item.record.body = Some(text.to_owned());
+                        item.record.text_format = TextFormat::LongFormNote;
+                    }
                 }
-                item.record.body = Some(matches[0].text.clone());
-                item.record.text_format = TextFormat::LongFormNote;
             }
         }
         if let Some(chain) = &item.chain {
