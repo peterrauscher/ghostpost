@@ -175,12 +175,14 @@ FOR UPDATE
         }
     }
     let platforms: BTreeSet<&str> = rows.iter().map(|(_, p, _)| p.as_str()).collect();
-    if platforms.len() as i32 > entitlement.platform_limit {
-        return Err(problem(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Platform limit exceeded for entitlement",
-            Some("PLATFORM_LIMIT_EXCEEDED"),
-        ));
+    if let Some(limit) = entitlement.platform_limit {
+        if platforms.len() as i32 > limit {
+            return Err(problem(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Platform limit exceeded for entitlement",
+                Some("PLATFORM_LIMIT_EXCEEDED"),
+            ));
+        }
     }
 
     if scans::has_active_scan_tx(&mut tx, session.tenant_id, session.user_id)
@@ -194,21 +196,26 @@ FOR UPDATE
         ));
     }
 
-    let scan = scans::create_scan_tx(&mut *tx, session.tenant_id, session.user_id)
-        .await
-        .map_err(|err| {
-            // unique active index race
-            if let sqlx::Error::Database(db) = &err {
-                if db.constraint() == Some("scans_one_active_per_user_idx") {
-                    return problem(
-                        StatusCode::CONFLICT,
-                        "A scan is already running",
-                        Some("SCAN_ALREADY_RUNNING"),
-                    );
-                }
+    let scan = scans::create_scan_tx(
+        &mut *tx,
+        session.tenant_id,
+        session.user_id,
+        entitlement.post_limit,
+    )
+    .await
+    .map_err(|err| {
+        // unique active index race
+        if let sqlx::Error::Database(db) = &err {
+            if db.constraint() == Some("scans_one_active_per_user_idx") {
+                return problem(
+                    StatusCode::CONFLICT,
+                    "A scan is already running",
+                    Some("SCAN_ALREADY_RUNNING"),
+                );
             }
-            db_problem(err)
-        })?;
+        }
+        db_problem(err)
+    })?;
 
     scans::link_scan_imports_tx(&mut tx, session.tenant_id, scan.id, &ids)
         .await

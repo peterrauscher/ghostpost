@@ -132,7 +132,7 @@ another tenant.
 | Content | `content_items`, `deleted_content_keys` | One row per normalized post or comment, deduplicated on `(tenant_id, source_logical_id)`. `content_created_at` is the post's date from the archive (nullable; never guessed). `deleted_content_keys` keeps only keyed identifiers for locally deleted posts. |
 | Scans | `scans`, `scan_archive_imports`, `scan_batches`, `model_attempts` | A scan run, the imports it covers, each LLM batch, and each LLM HTTP call. Attempts store only hashes, token counts, cost, and latency, never text. |
 | Review | `flagged_posts`, `review_actions` | One flag per risky post per scan, plus an audit row for each user action. |
-| Billing | `entitlement_grants`, `entitlement_usages` | Server-side entitlements. Only `free_beta` exists: review access, unlimited rescans, 2 platforms. |
+| Billing | `entitlement_grants`, `entitlement_usages` | Server-side entitlements. `free_beta` grants review access, unlimited rescans, 2 platforms, and the 100 most recent posts; paid product keys are unbounded (the service treats them as unlimited platforms and posts). Active paid grants take precedence over `free_beta`; expired and revoked grants are excluded, and scan-exhausted or review-denied grants fall through to the next active grant. |
 | Infrastructure | `work_items`, `work_item_attempts`, `idempotency_keys`, `webhook_events`, `ghostpost_restore_guard` | The job queue, an audit row per job attempt, HTTP idempotency, WorkOS webhook deduplication, and a guard used only during database restores. |
 
 Two database roles exist. `ghostpost_migrator` owns the schema and runs
@@ -325,17 +325,26 @@ deleted right after a successful import, and in any case within 24 hours
 ### 5.4 Scan
 
 1. **Create** (`api/scans.rs::create_scan`). One transaction does all of the
-   following: claim the idempotency key, check the entitlement, lock the
-   imports (all must be `ready`), check that no other scan is active, insert
-   `scans`, snapshot the canonical onboarding concerns and coming-up choices
-   onto the scan, link the imports, and enqueue a `scan_posts` work item. If
-   two requests race past the active-scan check, the partial unique index
-   `scans_one_active_per_user_idx` stops the second one.
+   following: claim the idempotency key, check the entitlement, check the
+   platform limit when the entitlement has one, lock the imports (all must be
+   `ready`), check that no other scan is active, insert `scans` with a snapshot
+   of the entitlement's `post_limit`, snapshot the canonical onboarding
+   concerns and coming-up choices onto the scan, link the imports, and enqueue
+   a `scan_posts` work item. If two requests race past the active-scan check,
+   the partial unique index `scans_one_active_per_user_idx` stops the second
+   one. A NULL `post_limit` on the scan means unlimited; legacy scans also have
+   NULL counts and are never described as partial.
 2. **Load** (`jobs/scan_posts.rs::handle`). The worker loads the user's
-   `content_items` for those imports and uses the scan's snapshot as the scan
-   policy (legacy scans without a snapshot fall back to onboarding and save
-   one). The same snapshot is kept for the scan's lifetime, so editing
-   onboarding later does not change an existing scan's classification or order.
+   `content_items` for those imports, ordered by `content_created_at`
+   descending (unknown dates last) with a stable tie-break, and applies the
+   scan's `post_limit` snapshot. It stores the number of selected posts
+   (`scanned_post_count`) and the total eligible count before the limit
+   (`total_eligible_post_count`) on the scan; the dashboard, review list, and
+   notifications use those counts to describe a partial scan. It then uses the
+   scan's snapshot as the scan policy (legacy scans without a snapshot fall
+   back to onboarding and save one). The same snapshot is kept for the scan's
+   lifetime, so editing onboarding later does not change an existing scan's
+   classification or order.
 3. **Pack** (`scan-text::pack_batches`). The worker cleans the text (HTML
    entities, URLs, whitespace) and splits long posts at paragraph, then
    sentence, then word, then grapheme boundaries. Then it packs the pieces

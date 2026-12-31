@@ -20,6 +20,9 @@ pub struct ScanStatusResponse {
     pub created_at: DateTime<Utc>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<DateTime<Utc>>,
+    pub post_limit: Option<i32>,
+    pub scanned_post_count: Option<i64>,
+    pub total_eligible_post_count: Option<i64>,
 }
 
 pub fn scan_message(status: &str, phase: &str, progress01: f64) -> String {
@@ -74,6 +77,9 @@ pub fn scan_to_response(scan: &Scan) -> ScanStatusResponse {
         error_code,
         created_at: scan.created_at,
         finished_at,
+        post_limit: scan.post_limit,
+        scanned_post_count: scan.scanned_post_count,
+        total_eligible_post_count: scan.total_eligible_post_count,
     }
 }
 
@@ -117,6 +123,8 @@ pub struct DashboardResponse {
     pub focus_areas: Vec<FocusArea>,
     pub flagged_preview: Vec<FlaggedPostResponse>,
     pub risk: RiskSummary,
+    pub scanned_post_count: Option<i64>,
+    pub total_eligible_post_count: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -155,6 +163,8 @@ pub struct ReviewListResponse {
     pub next_cursor: Option<String>,
     pub has_more: bool,
     pub ranking: Option<RankingContext>,
+    pub scanned_post_count: Option<i64>,
+    pub total_eligible_post_count: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -181,7 +191,37 @@ pub struct EntitlementResponse {
 pub struct EntitlementCaps {
     pub review_access: bool,
     pub rescans_remaining: Option<i32>,
-    pub platform_limit: i32,
+    pub platform_limit: Option<i32>,
+    pub post_limit: Option<i32>,
+}
+
+pub fn format_count(value: i64) -> String {
+    let digits = value.abs().to_string();
+    let mut out = String::new();
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    if value < 0 {
+        format!("-{out}")
+    } else {
+        out
+    }
+}
+
+/// `100 of 3,496 posts checked` for a partial scan, or `None` for legacy and
+/// complete scans.
+pub fn post_check_label(scanned: Option<i64>, total: Option<i64>) -> Option<String> {
+    match (scanned, total) {
+        (Some(scanned), Some(total)) if scanned < total => Some(format!(
+            "{} of {} posts checked",
+            format_count(scanned),
+            format_count(total)
+        )),
+        _ => None,
+    }
 }
 
 pub fn platform_label(platform: &str) -> &'static str {

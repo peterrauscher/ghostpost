@@ -53,7 +53,12 @@ function entitlement(reviewAccess: boolean): Entitlement {
     validFrom: '2026-01-01T00:00:00Z',
     expiresAt: null,
     scanId: reviewAccess ? 'scan-1' : null,
-    capabilities: { reviewAccess, rescansRemaining: null, platformLimit: 2 },
+    capabilities: {
+      reviewAccess,
+      rescansRemaining: null,
+      platformLimit: 2,
+      postLimit: 100,
+    },
   };
 }
 

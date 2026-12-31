@@ -113,14 +113,15 @@ export interface ReserveArchiveResponse {
 
 export interface Entitlement {
   status: string;
-  productId: 'free_beta';
+  productId: 'free_beta' | 'single' | 'sevenDay' | 'thirtyDay';
   validFrom: string;
   expiresAt: string | null;
   scanId: string | null;
   capabilities: {
     reviewAccess: boolean;
     rescansRemaining: number | null;
-    platformLimit: number;
+    platformLimit: number | null;
+    postLimit: number | null;
   };
 }
 

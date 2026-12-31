@@ -14,6 +14,7 @@ import {
 import { FlaggedPostSkeleton } from '@/components/FlaggedContent';
 import { InlineError } from '@/components/primitives/InlineError';
 import { webScrollProps } from '@/components/primitives/mobileWeb';
+import { postCheckProgress } from '@/domain/plan';
 import { useReviewQuery } from '@/features/hooks';
 import { colors, layout } from '@/theme';
 import type { FlaggedPost, RiskLevel } from '@/domain/types';
@@ -54,7 +55,13 @@ export default function ReviewScreen() {
     [review.data],
   );
 
-  const ranking = review.data?.pages[0]?.ranking;
+  const firstPage = review.data?.pages[0];
+  const ranking = firstPage?.ranking;
+
+  const partialLabel = postCheckProgress(
+    firstPage?.scannedPostCount,
+    firstPage?.totalEligiblePostCount,
+  );
 
   return (
     <Screen tone="tint" padded={false} edges={['top', 'bottom']}>
@@ -86,6 +93,14 @@ export default function ReviewScreen() {
           />
         ))}
       </View>
+      {partialLabel ? (
+        <AppText
+          variant="label"
+          color={colors.muted}
+          style={styles.rankingNote}>
+          {partialLabel}
+        </AppText>
+      ) : null}
       {ranking ? (
         <AppText
           variant="label"
@@ -121,7 +136,9 @@ export default function ReviewScreen() {
           ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
           ListEmptyComponent={
             <AppText color={colors.muted} align="center">
-              No flagged posts in this filter.
+              {partialLabel
+                ? `No flagged posts in this filter — ${partialLabel}.`
+                : 'No flagged posts in this filter.'}
             </AppText>
           }
           renderItem={({ item }) => (

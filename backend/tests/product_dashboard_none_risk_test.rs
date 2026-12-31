@@ -59,4 +59,35 @@ RETURNING id
     assert_eq!(body["risk"]["gaugeSweep"], 0);
     assert!(body["flaggedPreview"].as_array().unwrap().is_empty());
     assert_eq!(body["auditHeadline"], "no flagged posts found");
+    assert!(body["scannedPostCount"].is_null());
+    assert!(body["totalEligiblePostCount"].is_null());
+
+    let poll = call(
+        &app,
+        Method::GET,
+        &format!("/v1/scans/{scan_id}"),
+        Some(&mut jar),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(poll.status, StatusCode::OK, "{}", poll.text());
+    let poll = poll.json();
+    assert!(poll["scannedPostCount"].is_null());
+    assert!(poll["totalEligiblePostCount"].is_null());
+
+    let review = call(
+        &app,
+        Method::GET,
+        &format!("/v1/flags?scanId={scan_id}"),
+        Some(&mut jar),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(review.status, StatusCode::OK, "{}", review.text());
+    let review = review.json();
+    assert!(review["scannedPostCount"].is_null());
+    assert!(review["totalEligiblePostCount"].is_null());
+    assert!(review["posts"].as_array().unwrap().is_empty());
 }

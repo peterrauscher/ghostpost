@@ -54,8 +54,8 @@ pub struct ReviewAction {
     pub created_at: DateTime<Utc>,
 }
 
-pub async fn insert_flag_full(
-    pool: &PgPool,
+pub async fn insert_flag_full<'e, E>(
+    executor: E,
     tenant_id: Uuid,
     scan_id: Uuid,
     content_item_id: Uuid,
@@ -65,7 +65,10 @@ pub async fn insert_flag_full(
     reason_summary: Option<&str>,
     evidence: Option<&str>,
     rank_score: i32,
-) -> Result<FlaggedPost, sqlx::Error> {
+) -> Result<FlaggedPost, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = Postgres>,
+{
     sqlx::query_as::<_, FlaggedPost>(
         r#"
 INSERT INTO flagged_posts (
@@ -86,7 +89,7 @@ RETURNING tenant_id, id, scan_id, content_item_id, user_id, risk_level, category
     .bind(reason_summary)
     .bind(evidence)
     .bind(rank_score)
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await
 }
 

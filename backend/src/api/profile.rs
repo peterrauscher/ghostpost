@@ -1,8 +1,9 @@
 //! Dashboard + read-only entitlement routes.
 use crate::api::problem::Problem;
 use crate::api::product_dto::{
-    flag_row_to_response, focus_label, focus_symbol, gauge_for_level, DashboardResponse,
-    EntitlementCaps, EntitlementResponse, FocusArea, RiskSummary, UserBrief,
+    flag_row_to_response, focus_label, focus_symbol, format_count, gauge_for_level,
+    post_check_label, DashboardResponse, EntitlementCaps, EntitlementResponse, FocusArea,
+    RiskSummary, UserBrief,
 };
 use crate::api::router::AppState;
 use crate::auth::extract::AuthSession;
@@ -105,12 +106,24 @@ pub async fn dashboard(
         top_risk.unwrap_or_else(|| "low".into())
     };
 
-    let audit_headline = if flagged_count == 0 {
-        "no flagged posts found".into()
-    } else if flagged_count == 1 {
-        "we found 1 post that could raise red flags".into()
-    } else {
-        format!("we found {flagged_count} posts that could raise red flags")
+    let scanned_post_count = scan.as_ref().and_then(|s| s.scanned_post_count);
+    let total_eligible_post_count = scan.as_ref().and_then(|s| s.total_eligible_post_count);
+    let partial = post_check_label(scanned_post_count, total_eligible_post_count);
+    let audit_headline = match (partial, flagged_count) {
+        (Some(progress), 0) => format!("{progress} — no flagged posts found"),
+        (Some(progress), 1) => {
+            format!("{progress} — we found 1 post that could raise red flags")
+        }
+        (Some(progress), count) => format!(
+            "{progress} — we found {} posts that could raise red flags",
+            format_count(count)
+        ),
+        (None, 0) => "no flagged posts found".into(),
+        (None, 1) => "we found 1 post that could raise red flags".into(),
+        (None, count) => format!(
+            "we found {} posts that could raise red flags",
+            format_count(count)
+        ),
     };
 
     let onboarding =
@@ -148,6 +161,8 @@ pub async fn dashboard(
             flagged_count,
             gauge_sweep: gauge_for_level(&level),
         },
+        scanned_post_count,
+        total_eligible_post_count,
     }))
 }
 
@@ -198,6 +213,7 @@ pub async fn entitlement(
             review_access: effective.review_access,
             rescans_remaining: effective.rescans_remaining,
             platform_limit: effective.platform_limit,
+            post_limit: effective.post_limit,
         },
     }))
 }
