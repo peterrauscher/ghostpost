@@ -335,7 +335,7 @@ impl<R: Read + Seek> SafeArchive<R> {
             .by_name(name)
             .map_err(|_| ImportError::from(ImportErrorCode::IntegrityMismatch))?;
         let mut reader = VerifiedReader {
-            inner: file,
+            inner: BufReader::with_capacity(64 * 1024, file),
             limit: expected,
             read: 0,
             io_failed: false,

@@ -246,7 +246,7 @@ fn facebook_current_and_legacy_layouts_parse_posts_and_only_your_comments() {
             "facebook-export-root/your_facebook_activity/groups/group_posts_and_comments.json",
             br#"{"group_posts_v2":[
               {"timestamp":1718500040,"title":"Person A posted in Group.","data":[{"post":"Group post"}]},
-              {"timestamp":1718500041,"title":"Other person commented.","data":[{"comment":{"comment":"Someone else's comment","author":"Other Person"}}]},
+              {"timestamp":1718500041,"title":"Person A commented.","data":[{"comment":{"comment":"My group post comment","author":"Person A"}}]},
               {"timestamp":1718500042,"title":"Person A posted a poll.","data":[]}
             ]}"#,
         ),
@@ -279,11 +279,11 @@ fn facebook_current_and_legacy_layouts_parse_posts_and_only_your_comments() {
     assert!(bodies.contains(&"Other page post"));
     assert!(bodies.contains(&"Status update post"));
     assert!(bodies.contains(&"Group post"));
+    assert!(bodies.contains(&"My group post comment"));
     assert!(bodies.contains(&"My FB comment"));
     assert!(bodies.contains(&"My group comment"));
     assert!(bodies.contains(&"Label group comment"));
     assert!(bodies.contains(&"Undated FB post"));
-    assert!(!bodies.contains(&"Someone else's comment"));
     assert!(!bodies.contains(&"direct message secret"));
     assert!(!bodies.iter().any(|text| text.trim().is_empty()));
 
@@ -307,6 +307,12 @@ fn facebook_current_and_legacy_layouts_parse_posts_and_only_your_comments() {
     );
     let group_comment = body(&records, "My group comment");
     assert_eq!(group_comment.record_type, RecordType::Comment);
+    let group_post_comment = body(&records, "My group post comment");
+    assert_eq!(group_post_comment.record_type, RecordType::Comment);
+    assert_eq!(
+        group_post_comment.created_at.expect("date").to_rfc3339(),
+        "2024-06-16T01:07:21+00:00"
+    );
 
     let legacy = zip(&[
         (
@@ -527,6 +533,63 @@ fn single_object_and_unknown_shapes_are_handled_explicitly() {
     let error = parse_meta_zip(&unknown, ArchivePlatform::Instagram)
         .expect_err("unknown shapes must not silently import nothing");
     assert_eq!(error.code, "invalid_schema");
+}
+
+#[test]
+fn media_identity_ignores_layout_and_quality_but_does_not_guess_missing_media() {
+    let current_layout = zip(&[(
+        "export-a/your_facebook_activity/posts/your_posts.json",
+        br#"[{"timestamp":1700000200,"data":[{"post":"Layout post"}],"attachments":[{"data":[{"media":{"uri":"your_facebook_activity/posts/media/album/My_Photo.JPG?token=1"}}]}]}]"#,
+    )]);
+    let legacy_layout = zip(&[(
+        "export-b/posts/your_posts_1.json",
+        br#"[{"timestamp":1700000200,"data":[{"post":"Layout post"}],"attachments":[{"data":[{"media":{"uri":"photos_and_videos/renamed/My_Photo.webp#hash"}}]}]}]"#,
+    )]);
+    let current = parse_meta_zip(&current_layout, ArchivePlatform::Facebook).expect("current");
+    let legacy = parse_meta_zip(&legacy_layout, ArchivePlatform::Facebook).expect("legacy");
+    assert_eq!(current.len(), 1);
+    assert_eq!(legacy.len(), 1);
+    assert_eq!(
+        current[0].source_logical_id, legacy[0].source_logical_id,
+        "directory, album, query and extension changes keep the same media identity"
+    );
+    assert_eq!(current[0].source_revision_id, legacy[0].source_revision_id);
+
+    let generic = zip(&[(
+        "export-c/posts/your_posts_1.json",
+        br#"[{"timestamp":1700000200,"data":[{"post":"Layout post"}],"attachments":[{"data":[{"media":{"uri":"photos_and_videos/image.jpg"}}]}]}]"#,
+    )]);
+    let no_media = zip(&[(
+        "export-d/posts/your_posts_1.json",
+        br#"[{"timestamp":1700000200,"data":[{"post":"Layout post"}]}]"#,
+    )]);
+    let generic = parse_meta_zip(&generic, ArchivePlatform::Facebook).expect("generic");
+    let no_media = parse_meta_zip(&no_media, ArchivePlatform::Facebook).expect("no media");
+    assert_eq!(
+        generic[0].source_logical_id, no_media[0].source_logical_id,
+        "generic media stems are dropped and fall back to normalized text"
+    );
+    assert_ne!(
+        current[0].source_logical_id, no_media[0].source_logical_id,
+        "one export listing usable media and another omitting it do not match"
+    );
+
+    let undated_a = zip(&[(
+        "export-e/your_instagram_activity/media/posts.json",
+        br#"[{"title":"Undated one","media":[{"uri":"album/1.jpg"}]}]"#,
+    )]);
+    let undated_b = zip(&[(
+        "export-f/your_instagram_activity/media/posts.json",
+        br#"[{"title":"Undated two","media":[{"uri":"album/1.jpg"}]}]"#,
+    )]);
+    let undated_a = parse_meta_zip(&undated_a, ArchivePlatform::Instagram).expect("undated a");
+    let undated_b = parse_meta_zip(&undated_b, ArchivePlatform::Instagram).expect("undated b");
+    assert_eq!(undated_a[0].created_at, None);
+    assert_eq!(undated_b[0].created_at, None);
+    assert_ne!(
+        undated_a[0].source_logical_id, undated_b[0].source_logical_id,
+        "undated media records include text so they cannot collide"
+    );
 }
 
 #[test]

@@ -17,6 +17,10 @@ import { DisclosureConsent } from '@/components/DisclosureConsent';
 import { InlineError } from '@/components/primitives/InlineError';
 import { PendingMark } from '@/components/primitives/PendingMark';
 import { PlatformIcon } from '@/components/PlatformIcon';
+import {
+  PLATFORM_DISPLAY_LABELS,
+  PLATFORM_DISPLAY_ORDER,
+} from '@/components/PlatformPills';
 import { formatCount } from '@/domain/format';
 import type { PlatformId } from '@/domain/types';
 import {
@@ -108,13 +112,32 @@ export default function ScanTabScreen() {
   const save = useSubmitOnboardingMutation();
   const reportFailure = useFailureToast();
 
-  const supported = (catalog.data?.platforms ?? [])
-    .filter((item) => item.archiveEnabled)
-    .map((item) => ({ id: item.id, label: item.label }));
+  const orderPlatforms = (items: { id: PlatformId; label: string }[]) =>
+    items
+      .slice()
+      .sort(
+        (a, b) =>
+          PLATFORM_DISPLAY_ORDER.indexOf(a.id) -
+          PLATFORM_DISPLAY_ORDER.indexOf(b.id),
+      );
 
-  const upcoming = (catalog.data?.platforms ?? [])
-    .filter((item) => !item.archiveEnabled)
-    .map((item) => ({ id: item.id, label: item.label }));
+  const supported = orderPlatforms(
+    (catalog.data?.platforms ?? [])
+      .filter((item) => item.archiveEnabled)
+      .map((item) => ({
+        id: item.id,
+        label: PLATFORM_DISPLAY_LABELS[item.id] ?? item.label,
+      })),
+  );
+
+  const upcoming = orderPlatforms(
+    (catalog.data?.platforms ?? [])
+      .filter((item) => !item.archiveEnabled)
+      .map((item) => ({
+        id: item.id,
+        label: PLATFORM_DISPLAY_LABELS[item.id] ?? item.label,
+      })),
+  );
 
   const [busy, setBusy] = useState<PlatformId | null>(null);
 
@@ -495,7 +518,25 @@ export default function ScanTabScreen() {
             (item) => item.status === 'failed' || item.status === 'rejected',
           );
 
-          const failedImport = failedImports[failedImports.length - 1];
+          const failedImport = failedImports.reduce<
+            (typeof failedImports)[number] | undefined
+          >((latest, item) => {
+            if (!latest) return item;
+
+            const latestTime = latest.createdAt
+              ? Date.parse(latest.createdAt)
+              : Number.NaN;
+
+            const itemTime = item.createdAt
+              ? Date.parse(item.createdAt)
+              : Number.NaN;
+
+            if (Number.isNaN(latestTime) || Number.isNaN(itemTime)) {
+              return item;
+            }
+
+            return itemTime >= latestTime ? item : latest;
+          }, undefined);
 
           const failedMessage =
             failed && failedImport?.errorCode === 'html_export'

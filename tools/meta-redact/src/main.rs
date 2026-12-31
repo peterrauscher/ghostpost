@@ -23,6 +23,7 @@ use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
+use unicode_normalization::UnicodeNormalization;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
@@ -1189,6 +1190,18 @@ fn looks_mojibake(value: &str) -> bool {
         .any(|character| matches!(character, 'Ã' | 'Â' | 'ð' | 'â' | 'Å'))
 }
 
+fn repair_meta_text(value: &str) -> String {
+    if value.chars().all(|character| (character as u32) <= 0xFF) {
+        let bytes: Vec<u8> = value.chars().map(|character| character as u8).collect();
+        if let Ok(decoded) = String::from_utf8(bytes) {
+            if decoded != value {
+                return decoded;
+            }
+        }
+    }
+    value.to_owned()
+}
+
 fn media_reference_stem(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -1203,11 +1216,12 @@ fn media_reference_stem(value: &str) -> Option<String> {
     if file.is_empty() {
         return None;
     }
-    let stem = match file.rsplit_once('.') {
+    let repaired = repair_meta_text(file);
+    let stem = match repaired.rsplit_once('.') {
         Some((stem, extension)) if !stem.is_empty() && !extension.is_empty() => stem,
-        _ => file.trim_end_matches('.'),
+        _ => repaired.trim_end_matches('.'),
     };
-    let normalized = stem.trim().to_lowercase();
+    let normalized: String = stem.nfc().collect::<String>().trim().to_ascii_lowercase();
     if normalized.is_empty() || GENERIC_MEDIA_STEMS.contains(&normalized.as_str()) {
         None
     } else {
@@ -1304,6 +1318,14 @@ fn number_shape(number: &Number) -> &'static str {
 }
 
 fn raw_field_shape(key: &str, value: &OrderedValue) -> String {
+    if key == "uri" {
+        if let OrderedValue::String(text) = value {
+            return match media_reference_stem(text) {
+                Some(stem) => shape_signature(&OrderedValue::String(stem)),
+                None => shape_signature(&OrderedValue::String(String::new())),
+            };
+        }
+    }
     if let OrderedValue::Number(number) = value {
         if let Some(unit) = timestamp_unit(key) {
             if timestamp_canonical_key(number, unit).is_some() {

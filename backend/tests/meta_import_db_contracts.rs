@@ -381,8 +381,8 @@ async fn deleted_meta_post_stays_deleted_when_later_export_renumbers_and_reorder
     let first_archive = zip(&[(
         "export-a/your_instagram_activity/media/posts_1.json",
         br#"[
-          {"title":"Delete me","creation_timestamp":1718409600,"media":[]},
-          {"title":"Keep me","creation_timestamp":1718409660,"media":[]}
+          {"title":"Delete me","creation_timestamp":1718409600,"media":[{"uri":"media/posts/album/Delete_Me.JPG?token=1"}]},
+          {"title":"Keep me","creation_timestamp":1718409660,"media":[{"uri":"media/posts/album/Keep_Me.png"}]}
         ]"#,
     )]);
     normalize_archive(
@@ -397,6 +397,14 @@ async fn deleted_meta_post_stays_deleted_when_later_export_renumbers_and_reorder
     .await;
     let (deleted_id, deleted_logical): (Uuid, String) = sqlx::query_as(
         "SELECT id, source_logical_id FROM content_items WHERE tenant_id=$1 AND user_id=$2 AND body='Delete me'",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let keep_logical: String = sqlx::query_scalar(
+        "SELECT source_logical_id FROM content_items WHERE tenant_id=$1 AND user_id=$2 AND body='Keep me'",
     )
     .bind(tenant_id)
     .bind(user_id)
@@ -430,8 +438,8 @@ async fn deleted_meta_post_stays_deleted_when_later_export_renumbers_and_reorder
     let second_archive = zip(&[(
         "export-b/your_instagram_activity/media/posts_12.json",
         br#"[
-          {"title":"Keep me","creation_timestamp":1718409660,"media":[]},
-          {"title":"Delete me","creation_timestamp":1718409600,"media":[]}
+          {"title":"Keep me","creation_timestamp":1718409660,"media":[{"uri":"photos_and_videos/renamed/Keep_Me.webp"}]},
+          {"title":"Delete me","creation_timestamp":1718409600,"media":[{"uri":"photos_and_videos/renamed/Delete_Me.JPEG?x=2"}]}
         ]"#,
     )]);
     let second_import = normalize_archive(
@@ -455,6 +463,10 @@ async fn deleted_meta_post_stays_deleted_when_later_export_renumbers_and_reorder
     .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].1, "Keep me");
+    assert_eq!(
+        rows[0].0, keep_logical,
+        "a directory/quality/extension change keeps the existing row"
+    );
     assert!(rows[0].0 != deleted_logical);
     let links: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint FROM archive_import_content_items WHERE tenant_id=$1 AND import_id=$2",

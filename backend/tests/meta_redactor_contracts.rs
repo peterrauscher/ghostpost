@@ -90,6 +90,16 @@ fn parse_meta_zip(
     Ok(records)
 }
 
+fn logical_equality(records: &[NormalizedArchiveRecord]) -> Vec<Vec<bool>> {
+    (0..records.len())
+        .map(|left| {
+            (0..records.len())
+                .map(|right| records[left].source_logical_id == records[right].source_logical_id)
+                .collect()
+        })
+        .collect()
+}
+
 fn date_signature(records: &[NormalizedArchiveRecord]) -> Vec<Option<usize>> {
     let mut unique: Vec<DateTime<Utc>> = records
         .iter()
@@ -158,6 +168,11 @@ fn assert_same_after_redaction(
         date_signature(&raw),
         "{name} date order and equality"
     );
+    assert_eq!(
+        logical_equality(&redacted),
+        logical_equality(&raw),
+        "{name} shared-media relationship"
+    );
 }
 
 #[test]
@@ -177,7 +192,12 @@ fn redacted_current_and_legacy_meta_layouts_still_parse() {
                   {"creation_timestamp":1700000100,"label_values":[{"label":"Has collaborators","value":"No"}],"media":[]},
                   {"creation_timestamp":1700000101,"label_values":[{"label":"Has collaborators","value":"No"},{"label":"Caption","value":"Real label caption"},{"label":"You edited the caption after posting","value":"Yes"}],"media":[]},
                   {"media":[{"uri":"media/posts/a.jpg"},{"uri":"media/posts/b.jpg","title":"Later media caption","creation_timestamp":1700000102}]},
-                  {"title":"Undated A","media":[]}
+                  {"title":"Undated A","media":[]},
+                  {"title":"Specific media","creation_timestamp":1700000104,"media":[{"uri":"media/posts/album/specific_photo.jpg"}]},
+                  {"title":"Generic media","creation_timestamp":1700000105,"media":[{"uri":"media/posts/album/image.jpg"}]},
+                  {"title":"Shared A","creation_timestamp":1700000106,"media":[{"uri":"media/posts/album/shared_photo.jpg"}],"description":"a"},
+                  {"title":"Shared B","creation_timestamp":1700000106,"media":[{"uri":"photos_and_videos/renamed/shared_photo.webp"}],"name":"b"},
+                  {"title":"Different","creation_timestamp":1700000106,"media":[{"uri":"media/posts/album/different_photo.jpg"}],"tags":"c"}
                 ]"#,
             ),
             (

@@ -3,9 +3,17 @@
 //! Meta exports have no stable post IDs. Records get versioned, content-derived
 //! logical and revision IDs that never include the ZIP path or record ordinal:
 //! the logical ID is stable across re-exports of the same item (platform, kind,
-//! real date, falling back to text only when no date exists), and the revision
-//! ID also covers the normalized text. Unknown revision order is resolved by
-//! the commit path, which keeps the existing row.
+//! real date, and normalized media file stems when usable; normalized text is
+//! included when the record is undated or has no usable media stem). Media stems ignore directory layout,
+//! query strings and extensions but retain the normalized file name stem so
+//! the same media is recognized across layout and quality changes; generic or
+//! empty stems are dropped. If one export lists usable media and another omits
+//! it (or lists only generic stems), the media-backed ID and text fallback ID
+//! differ: the later record does not match the earlier row or its deletion
+//! tombstone, by design, rather than guessing. Same-second records with the
+//! same date and identical usable stems, or text-only collisions, can still
+//! collide; a renamed stem or a quality suffix in the file name breaks
+//! identity. Unknown revision order keeps the existing row.
 //!
 //! Files are streamed one top-level array element at a time (bare arrays or
 //! the single array a wrapper object holds). Excluded files are never opened.
@@ -24,6 +32,27 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 const MAX_META_KEY_BYTES: usize = 4_096;
+
+const GENERIC_MEDIA_STEMS: &[&str] = &[
+    "media",
+    "image",
+    "images",
+    "img",
+    "photo",
+    "photos",
+    "picture",
+    "video",
+    "videos",
+    "file",
+    "files",
+    "attachment",
+    "attachments",
+    "thumb",
+    "thumbnail",
+    "download",
+    "unnamed",
+    "unknown",
+];
 
 /// Wrapper members used by current and legacy Meta export files. A file is
 /// either a bare array or an object holding one of these arrays.
@@ -919,37 +948,62 @@ fn timestamp_field_any(value: &Value) -> Option<DateTime<Utc>> {
     None
 }
 
-fn collect_media_uris(value: &Value, out: &mut Vec<String>) {
+fn media_reference_stem(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let without_query = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
+    let file = without_query
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(without_query)
+        .trim();
+    if file.is_empty() {
+        return None;
+    }
+    let repaired = repair_meta_text(file);
+    let stem = match repaired.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() && !extension.is_empty() => stem,
+        _ => repaired.trim_end_matches('.'),
+    };
+    let normalized: String = stem.nfc().collect::<String>().trim().to_ascii_lowercase();
+    if normalized.is_empty() || GENERIC_MEDIA_STEMS.contains(&normalized.as_str()) {
+        None
+    } else {
+        Some(normalized)
+    }
+}
+
+fn collect_media_stems(value: &Value, out: &mut Vec<String>) {
     match value {
         Value::Object(map) => {
-            if let Some(uri) = map
-                .get("uri")
-                .and_then(Value::as_str)
-                .filter(|uri| nonblank(uri))
-            {
-                out.push(uri.to_owned());
+            if let Some(uri) = map.get("uri").and_then(Value::as_str) {
+                if let Some(stem) = media_reference_stem(uri) {
+                    out.push(stem);
+                }
             }
             for (key, child) in map {
                 if key != "uri" {
-                    collect_media_uris(child, out);
+                    collect_media_stems(child, out);
                 }
             }
         }
         Value::Array(items) => {
             for item in items {
-                collect_media_uris(item, out);
+                collect_media_stems(item, out);
             }
         }
         _ => {}
     }
 }
 
-fn identity_media_uris(value: &Value) -> Vec<String> {
-    let mut uris = Vec::new();
-    collect_media_uris(value, &mut uris);
-    uris.sort();
-    uris.dedup();
-    uris
+fn identity_media_stems(value: &Value) -> Vec<String> {
+    let mut stems = Vec::new();
+    collect_media_stems(value, &mut stems);
+    stems.sort();
+    stems.dedup();
+    stems
 }
 
 fn collect_media_timestamps(value: &Value, out: &mut Vec<DateTime<Utc>>) {
@@ -1045,16 +1099,17 @@ fn record_type_name(record_type: RecordType) -> &'static str {
     }
 }
 
-/// Versioned logical identity: platform, kind, real archive date, and stable
-/// media references when present. Text is used only when no media reference
-/// exists, so an edited media post keeps the same logical ID while a text-only
-/// record at the same second cannot collide with another text-only record.
+/// Versioned logical identity: platform, kind, real archive date, and
+/// normalized non-generic media file stems when usable. Dated media-backed
+/// edits keep the same logical ID; text-only and undated records include the
+/// normalized text so they cannot collide at the same second or with no date.
+/// A media-backed export and a media-less export intentionally do not match.
 fn logical_content_id(
     platform: ArchivePlatform,
     record_type: RecordType,
     created_at: Option<DateTime<Utc>>,
     body: &str,
-    media_uris: &[String],
+    media_stems: &[String],
 ) -> String {
     let mut hasher = Sha256::new();
     hasher.update(b"ghostpost.meta.logical.v1\0");
@@ -1069,14 +1124,21 @@ fn logical_content_id(
         }
         None => hasher.update(b"date:none"),
     }
-    if media_uris.is_empty() {
+    if created_at.is_some() && !media_stems.is_empty() {
+        hasher.update(b"\0media:");
+        for stem in media_stems {
+            hasher.update(b"\0");
+            hasher.update(stem.as_bytes());
+        }
+    } else {
         hasher.update(b"\0body:");
         hasher.update(body.as_bytes());
-    } else {
-        hasher.update(b"\0media:");
-        for uri in media_uris {
-            hasher.update(b"\0");
-            hasher.update(uri.as_bytes());
+        if !media_stems.is_empty() {
+            hasher.update(b"\0media:");
+            for stem in media_stems {
+                hasher.update(b"\0");
+                hasher.update(stem.as_bytes());
+            }
         }
     }
     format!(
@@ -1093,7 +1155,7 @@ fn revision_content_id(
     record_type: RecordType,
     created_at: Option<DateTime<Utc>>,
     body: &str,
-    media_uris: &[String],
+    media_stems: &[String],
 ) -> String {
     let mut hasher = Sha256::new();
     hasher.update(b"ghostpost.meta.revision.v1\0");
@@ -1108,11 +1170,11 @@ fn revision_content_id(
         }
         None => hasher.update(b"date:none"),
     }
-    if !media_uris.is_empty() {
+    if !media_stems.is_empty() {
         hasher.update(b"\0media:");
-        for uri in media_uris {
+        for stem in media_stems {
             hasher.update(b"\0");
-            hasher.update(uri.as_bytes());
+            hasher.update(stem.as_bytes());
         }
     }
     hasher.update(b"\0body:");
@@ -1134,14 +1196,14 @@ fn build_record(
     record_type: RecordType,
     raw_body: &str,
     created_at: Option<DateTime<Utc>>,
-    media_uris: &[String],
+    media_stems: &[String],
 ) -> Result<Option<NormalizedArchiveRecord>, ImportError> {
     let body = normalize_text(raw_body)?;
     if !nonblank(&body) {
         return Ok(None);
     }
-    let logical_id = logical_content_id(platform, record_type, created_at, &body, media_uris);
-    let revision_id = revision_content_id(platform, record_type, created_at, &body, media_uris);
+    let logical_id = logical_content_id(platform, record_type, created_at, &body, media_stems);
+    let revision_id = revision_content_id(platform, record_type, created_at, &body, media_stems);
     Ok(Some(NormalizedArchiveRecord {
         schema_version: 1,
         import_id,
@@ -1353,7 +1415,7 @@ fn emit_element(
         return Ok((0, false));
     }
     let recognized = element_is_recognized(kind, value);
-    let media_uris = identity_media_uris(value);
+    let media_stems = identity_media_stems(value);
     let platform = kind.platform();
     let mut emitted = 0usize;
     let mut emit_record = |record_type: RecordType,
@@ -1369,7 +1431,7 @@ fn emit_element(
             record_type,
             raw_body,
             created_at,
-            &media_uris,
+            &media_stems,
         )? {
             emit(record)?;
             emitted += 1;
@@ -1392,10 +1454,19 @@ fn emit_element(
                 emit_record(RecordType::Comment, &text, time)?;
             }
         }
-        MetaFileKind::FacebookPosts | MetaFileKind::FacebookGroupPosts => {
+        MetaFileKind::FacebookPosts => {
             if let Some(text) = facebook_post_text(value) {
                 let created_at = timestamp_field_any(value);
                 emit_record(RecordType::Post, text, created_at)?;
+            }
+        }
+        MetaFileKind::FacebookGroupPosts => {
+            if let Some(text) = facebook_post_text(value) {
+                let created_at = timestamp_field_any(value);
+                emit_record(RecordType::Post, text, created_at)?;
+            }
+            for (text, time) in facebook_comment_texts(value) {
+                emit_record(RecordType::Comment, &text, time)?;
             }
         }
         MetaFileKind::FacebookComments | MetaFileKind::FacebookGroupComments => {
