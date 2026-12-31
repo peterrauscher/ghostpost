@@ -34,6 +34,12 @@ fn database_env() {
     if std::env::var_os("GHOSTPOST_ENV").is_none() {
         std::env::set_var("GHOSTPOST_ENV", "development");
     }
+    if std::env::var_os("ARCHIVE_FINGERPRINT_KEYS").is_none() {
+        std::env::set_var(
+            "ARCHIVE_FINGERPRINT_KEYS",
+            r#"[{"version":7,"secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]"#,
+        );
+    }
 }
 
 async fn migrated_pool() -> PgPool {

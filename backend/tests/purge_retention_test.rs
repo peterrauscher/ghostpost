@@ -12,6 +12,10 @@ static SWEEP_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tokio::test]
 async fn purge_retention_hides_and_sweeps() {
+    std::env::set_var(
+        "ARCHIVE_FINGERPRINT_KEYS",
+        r#"[{"version":7,"secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]"#,
+    );
     ensure_migrated().await;
     let pool = app_pool().await;
     let mock = Arc::new(MockWorkos::new());
@@ -50,10 +54,12 @@ RETURNING id
         r#"
 INSERT INTO content_items (
   tenant_id, user_id, platform, kind, authorship, body,
+  source_logical_id, source_revision_id, content_state,
   source_url, deletion_pending_at
 )
 VALUES (
   $1, $2, 'x', 'tweet', 'owner_authored', 'hidden',
+  '123', '123', 'active',
   'https://x.com/i/web/status/123', now() - interval '25 hours'
 )
 RETURNING id
@@ -95,6 +101,27 @@ RETURNING id
         "hidden flag not readable"
     );
 
+    let doomed_tenant = common::fixtures::create_tenant(&pool).await.unwrap();
+    let doomed_user =
+        common::fixtures::create_user(&pool, doomed_tenant.id, None, None, Some("Deleted User"))
+            .await
+            .unwrap();
+    sqlx::query("UPDATE users SET deleted_at=now() WHERE tenant_id=$1 AND id=$2")
+        .bind(doomed_tenant.id)
+        .bind(doomed_user.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO deleted_content_keys(tenant_id,user_id,platform,key_version,identifier) VALUES($1,$2,'x',7,$3)",
+    )
+    .bind(doomed_tenant.id)
+    .bind(doomed_user.id)
+    .bind([0xDD_u8; 32].as_slice())
+    .execute(&pool)
+    .await
+    .unwrap();
+
     // Seed expired idempotency row and sweep.
     let _sweep_guard = SWEEP_LOCK.lock().await;
     sqlx::query(
@@ -118,23 +145,70 @@ VALUES ($1, 'test', $2, now() - interval '48 hours', now() - interval '48 hours'
     assert!(n1 >= 1);
     assert_eq!(n2, 0, "idempotent second sweep");
 
-    let scrubbed: (Option<String>, Option<String>, bool) = sqlx::query_as(
-        r#"
-SELECT body, source_url, purged_at IS NOT NULL
-FROM content_items
-WHERE tenant_id = $1 AND id = $2
-"#,
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM content_items WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant_id)
     .bind(content_id)
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(scrubbed, (None, None, true));
+    assert_eq!(remaining, 0, "retention finishes the full content purge");
+    let flags: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM flagged_posts WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant_id)
+    .bind(flag_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(flags, 0, "flags and their evidence are purged");
+    let identifiers: Vec<(i16, Vec<u8>)> = sqlx::query_as(
+        "SELECT key_version, identifier FROM deleted_content_keys WHERE tenant_id = $1",
+    )
+    .bind(tenant_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(identifiers.len(), 1, "one keyed identifier is retained");
+    assert_eq!(identifiers[0].0, 7);
+    assert_eq!(identifiers[0].1.len(), 32);
+    let stored_raw: i64 = sqlx::query_scalar(
+        r#"
+SELECT count(*)::bigint
+FROM information_schema.columns
+WHERE table_schema = current_schema()
+  AND table_name = 'deleted_content_keys'
+  AND column_name IN ('source_logical_id', 'source_revision_id', 'body', 'source_url')
+"#,
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        stored_raw, 0,
+        "deleted-content identity stores no text, URL or raw ID"
+    );
+    let doomed_identifiers: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM deleted_content_keys WHERE tenant_id=$1 AND user_id=$2",
+    )
+    .bind(doomed_tenant.id)
+    .bind(doomed_user.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        doomed_identifiers, 0,
+        "the sweep removes identifiers for tombstoned accounts"
+    );
 }
 
 #[tokio::test]
 async fn purge_retention_sweeps_expired_auth_flows_and_stale_webhook_events() {
+    std::env::set_var(
+        "ARCHIVE_FINGERPRINT_KEYS",
+        r#"[{"version":7,"secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]"#,
+    );
     ensure_migrated().await;
     let pool = app_pool().await;
     let _sweep_guard = SWEEP_LOCK.lock().await;

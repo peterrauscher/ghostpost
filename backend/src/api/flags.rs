@@ -433,7 +433,7 @@ ON CONFLICT (tenant_id, kind, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHIN
         r#"
 SELECT f.tenant_id, f.id, f.scan_id, f.content_item_id, f.user_id, f.risk_level, f.category,
        f.reason_summary, f.evidence, f.review_status, f.closed_at, f.created_at, f.updated_at,
-       f.hidden_at, c.platform, c.body, c.created_at AS content_created_at,
+       f.hidden_at, c.platform, c.body, c.content_created_at,
        f.rank_score, c.source_url, c.source_revision_id
 FROM flagged_posts f
 JOIN content_items c

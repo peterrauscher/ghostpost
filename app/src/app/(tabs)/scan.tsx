@@ -3,7 +3,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { ArrowRight, FileUp, Plus, ShieldCheck } from 'lucide-react-native';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -17,7 +17,9 @@ import { DisclosureConsent } from '@/components/DisclosureConsent';
 import { InlineError } from '@/components/primitives/InlineError';
 import { PendingMark } from '@/components/primitives/PendingMark';
 import { PlatformIcon } from '@/components/PlatformIcon';
+import { formatCount } from '@/domain/format';
 import {
+  useCoverageQuery,
   useOnboardingQuery,
   useStartScanMutation,
   useSubmitOnboardingMutation,
@@ -30,7 +32,10 @@ import {
   putArchiveBytes,
 } from '@/services/api/archive-upload';
 import { errorMessage } from '@/services/api/problem';
-import { isArchiveProcessing } from '@/services/api/types';
+import {
+  isArchiveProcessing,
+  type CoveragePlatform,
+} from '@/services/api/types';
 import { colors, radii, typography } from '@/theme';
 
 type SupportedPlatform = 'reddit' | 'x';
@@ -60,6 +65,33 @@ const pillTones: Record<PillTone, { backgroundColor: string; color: string }> =
     idle: { backgroundColor: colors.tagBg, color: colors.muted },
   };
 
+function formatCoverageDate(value: string) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return 'date unavailable';
+
+  return new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
+}
+
+function coverageSummary(entry: CoveragePlatform) {
+  const count = `${formatCount(entry.itemCount)} ${entry.itemCount === 1 ? 'item' : 'items'}`;
+
+  if (!entry.earliest || !entry.latest) return `${count} · date unavailable`;
+
+  const earliest = formatCoverageDate(entry.earliest);
+  const latest = formatCoverageDate(entry.latest);
+  const range = earliest === latest ? earliest : `${earliest} – ${latest}`;
+
+  return entry.undatedCount > 0
+    ? `${count} · ${range} · ${formatCount(entry.undatedCount)} undated`
+    : `${count} · ${range}`;
+}
+
 function StatusPill({ label, tone }: { label: string; tone: PillTone }) {
   const palette = pillTones[tone];
 
@@ -81,6 +113,7 @@ export default function ScanTabScreen() {
 
   const onboarding = useOnboardingQuery();
   const lifecycle = useLifecycle();
+  const coverage = useCoverageQuery();
   const startScan = useStartScanMutation();
   const save = useSubmitOnboardingMutation();
   const reportFailure = useFailureToast();
@@ -117,6 +150,24 @@ export default function ScanTabScreen() {
     lifecycle.imports
       .filter((item) => item.status === 'ready')
       .map((item) => item.platform),
+  );
+
+  const readyImportIds = lifecycle.imports
+    .filter((item) => item.status === 'ready')
+    .map((item) => item.id)
+    .join(',');
+
+  const lastReadyImportIds = useRef(readyImportIds);
+  const refetchCoverage = coverage.refetch;
+
+  useEffect(() => {
+    if (lastReadyImportIds.current === readyImportIds) return;
+    lastReadyImportIds.current = readyImportIds;
+    void refetchCoverage();
+  }, [readyImportIds, refetchCoverage]);
+
+  const coverageByPlatform = new Map(
+    (coverage.data?.platforms ?? []).map((entry) => [entry.platform, entry]),
   );
 
   const allReady =
@@ -394,6 +445,17 @@ export default function ScanTabScreen() {
             />
           </SurfaceCard>
         ) : null}
+        {coverage.isError && !coverage.data ? (
+          <SurfaceCard style={[styles.card, wide && styles.cardWide]}>
+            <AppText accessibilityRole="alert">
+              Could not load your coverage.
+            </AppText>
+            <Button
+              label="Retry loading coverage"
+              onPress={() => void coverage.refetch()}
+            />
+          </SurfaceCard>
+        ) : null}
 
         {platformCards.map(({ id, label }) => {
           const isSelected = selected.includes(id);
@@ -419,6 +481,7 @@ export default function ScanTabScreen() {
           const uploading = busy === id;
           const adding = savingPlatform === id;
           const disabled = locked || (isSelected && (processing || !consented));
+          const platformCoverage = coverageByPlatform.get(id);
 
           const status = (
             uploading
@@ -484,6 +547,20 @@ export default function ScanTabScreen() {
                   </AppText>
                 </View>
               </View>
+
+              {platformCoverage ? (
+                <View style={styles.coverage}>
+                  <AppText variant="caption" color={colors.muted}>
+                    Imported coverage
+                  </AppText>
+                  <AppText
+                    variant="bodyRegular"
+                    color={colors.fg}
+                    style={styles.coverageText}>
+                    {coverageSummary(platformCoverage)}
+                  </AppText>
+                </View>
+              ) : null}
 
               <Pressable
                 accessibilityRole="button"
@@ -644,6 +721,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   platformNote: { fontSize: 13, lineHeight: 18 },
+  coverage: { gap: 2, minWidth: 0, alignSelf: 'stretch' },
+  coverageText: { flexShrink: 1 },
   pill: { borderRadius: radii.full, paddingHorizontal: 9, paddingVertical: 5 },
   dropzone: {
     borderWidth: 1.5,

@@ -84,6 +84,20 @@ export interface ArchiveImport {
   errorCode?: string | null;
   upload?: SignedPut;
   expiresAt?: string;
+  coverageGaps?: string[] | null;
+}
+
+export interface CoveragePlatform {
+  platform: PlatformId;
+  itemCount: number;
+  undatedCount: number;
+  earliest: string | null;
+  latest: string | null;
+  gaps: string[];
+}
+
+export interface CoverageResponse {
+  platforms: CoveragePlatform[];
 }
 
 export interface ArchiveImportList {
@@ -137,6 +151,7 @@ export interface GhostpostApi {
   ): Promise<OnboardingState>;
   getPlatforms(): Promise<PlatformCatalog>;
   getEntitlement(): Promise<Entitlement>;
+  getCoverage(): Promise<CoverageResponse>;
   listArchiveImports(
     cursor?: string,
     signal?: AbortSignal,

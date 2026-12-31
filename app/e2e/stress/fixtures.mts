@@ -15,6 +15,7 @@ import type { OnboardingState } from '../../src/domain/onboarding.ts';
 import { ARCHIVE_IMPORT_STATUSES } from '../../src/services/api/types.ts';
 import type {
   ArchiveImport,
+  CoverageResponse,
   Entitlement,
   PlatformCatalog,
 } from '../../src/services/api/types.ts';
@@ -107,7 +108,10 @@ function flag(index: number, state: State): FlaggedPost {
     id: uuid(index + 1),
     platform,
     platformLabel: platform === 'x' ? 'X' : 'Reddit',
-    date: ['Dec 31, 2025', 'Jan 1, 1970', 'Sep 30, 2014'][variant],
+    date:
+      state === 'one'
+        ? null
+        : ['Dec 31, 2025', 'Jan 1, 1970', 'Sep 30, 2014'][variant],
     quote:
       (state === 'huge' && index === 146) || (state === 'worst' && index === 50)
         ? 'I posted the screenshots before checking who was included.'
@@ -347,6 +351,86 @@ export function makeData(state: State, screen: string) {
   }
 
   const posts = Array.from({ length: sizes[state] }, (_, i) => flag(i, state));
+
+  const coverage: CoverageResponse =
+    state === 'empty'
+      ? { platforms: [] }
+      : state === 'one'
+        ? {
+            platforms: [
+              {
+                platform: 'x',
+                itemCount: 1,
+                undatedCount: 1,
+                earliest: null,
+                latest: null,
+                gaps: ['x_notes_missing'],
+              },
+            ],
+          }
+        : state === 'worst'
+          ? {
+              platforms: [
+                {
+                  platform: 'x',
+                  itemCount: 1_234_567,
+                  undatedCount: 42,
+                  earliest: '2006-03-21T00:00:00Z',
+                  latest: '2026-12-31T23:59:59Z',
+                  gaps: ['x_notes_missing', 'x_deleted_tweets_missing'],
+                },
+                {
+                  platform: 'reddit',
+                  itemCount: 2,
+                  undatedCount: 2,
+                  earliest: null,
+                  latest: null,
+                  gaps: [],
+                },
+              ],
+            }
+          : state === 'huge'
+            ? {
+                platforms: [
+                  {
+                    platform: 'x',
+                    itemCount: 642,
+                    undatedCount: 0,
+                    earliest: '2012-01-01T00:00:00Z',
+                    latest: '2025-12-31T23:59:59Z',
+                    gaps: [],
+                  },
+                  {
+                    platform: 'reddit',
+                    itemCount: 642,
+                    undatedCount: 0,
+                    earliest: '2014-05-05T00:00:00Z',
+                    latest: '2025-12-31T23:59:59Z',
+                    gaps: [],
+                  },
+                ],
+              }
+            : {
+                platforms: [
+                  {
+                    platform: 'x',
+                    itemCount: 12,
+                    undatedCount: 0,
+                    earliest: '2019-01-15T12:00:00Z',
+                    latest: '2025-12-31T23:30:00Z',
+                    gaps: [],
+                  },
+                  {
+                    platform: 'reddit',
+                    itemCount: 84,
+                    undatedCount: 0,
+                    earliest: '2017-06-01T08:00:00Z',
+                    latest: '2025-11-20T17:45:00Z',
+                    gaps: ['reddit_posts_missing'],
+                  },
+                ],
+              };
+
   const catalogSymbols = ['⌂', '🎓', '💼', '👥', '🔍', '•', '🧑‍💻', '🚀', '📋'];
 
   const focusAreas = COMING_UP_OPTIONS.flatMap(({ id, label }, i) =>
@@ -440,6 +524,7 @@ export function makeData(state: State, screen: string) {
     onboarding,
     catalog,
     imports,
+    coverage,
     posts,
     entitlement,
     flags,

@@ -1,4 +1,5 @@
 pub mod archive_imports;
+pub mod coverage;
 pub mod flags;
 pub mod health;
 pub mod idempotency;

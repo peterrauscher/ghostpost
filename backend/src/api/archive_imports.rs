@@ -115,6 +115,7 @@ pub struct ArchiveDto {
     created_at: DateTime<Utc>,
     finished_at: Option<DateTime<Utc>>,
     duplicate_of_import_id: Option<Uuid>,
+    coverage_gaps: Option<Vec<String>>,
 }
 #[derive(Deserialize)]
 pub struct ListQuery {
@@ -235,7 +236,7 @@ fn reserve_body(id: Uuid, p: PresignedPut) -> ReserveResponse {
     }
 }
 
-const DTO_SELECT: &str = "id,platform,status,item_count,error_code,parser_version,format_family,format_confidence,created_at,finished_at,duplicate_of_import_id";
+const DTO_SELECT: &str = "id,platform,status,item_count,error_code,parser_version,format_family,format_confidence,created_at,finished_at,duplicate_of_import_id,coverage_gaps";
 pub async fn get_one(
     State(state): State<AppState>,
     AuthSession(s): AuthSession,
