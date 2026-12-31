@@ -285,6 +285,7 @@ async fn coverage_counts_distinct_readable_ready_items_and_isolates_tenants() {
     assert_eq!(a_body["platforms"].as_array().unwrap().len(), 2);
     let a_x = platform(&a_body, "x");
     assert_eq!(a_x["itemCount"], 2, "distinct readable ready items only");
+    assert_eq!(a_x["eligibleCount"], 2);
     assert_eq!(a_x["undatedCount"], 1);
     assert_eq!(a_x["earliest"], "2014-05-01T00:00:00Z");
     assert_eq!(a_x["latest"], "2014-05-01T00:00:00Z");
@@ -300,6 +301,7 @@ async fn coverage_counts_distinct_readable_ready_items_and_isolates_tenants() {
     );
     let a_reddit = platform(&a_body, "reddit");
     assert_eq!(a_reddit["itemCount"], 1);
+    assert_eq!(a_reddit["eligibleCount"], 1);
     assert_eq!(a_reddit["undatedCount"], 0);
     assert_eq!(a_reddit["earliest"], "2020-01-02T03:04:05Z");
     let _ = (tombstone, deleted_only, cancelled_only, purged, pending);
@@ -330,6 +332,7 @@ async fn coverage_counts_distinct_readable_ready_items_and_isolates_tenants() {
     assert_eq!(b_body["platforms"].as_array().unwrap().len(), 1);
     let b_x = platform(&b_body, "x");
     assert_eq!(b_x["itemCount"], 1);
+    assert_eq!(b_x["eligibleCount"], 1);
     assert_eq!(b_x["earliest"], "2021-06-01T00:00:00Z");
 }
 
@@ -420,6 +423,7 @@ async fn review_and_coverage_never_use_import_date_as_post_date() {
     let missing_body = missing_coverage.json();
     let x_missing = platform(&missing_body, "x");
     assert_eq!(x_missing["itemCount"], 1);
+    assert_eq!(x_missing["eligibleCount"], 1);
     assert_eq!(x_missing["undatedCount"], 1);
     assert!(x_missing["earliest"].is_null());
     assert!(x_missing["latest"].is_null());
@@ -457,6 +461,7 @@ async fn review_and_coverage_never_use_import_date_as_post_date() {
     let dated_body = dated_coverage.json();
     let x_dated = platform(&dated_body, "x");
     assert_eq!(x_dated["itemCount"], 1);
+    assert_eq!(x_dated["eligibleCount"], 1);
     assert_eq!(x_dated["undatedCount"], 0);
     assert_eq!(x_dated["earliest"], "2018-03-04T05:06:07Z");
     assert_eq!(x_dated["latest"], "2018-03-04T05:06:07Z");

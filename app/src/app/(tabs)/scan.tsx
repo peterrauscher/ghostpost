@@ -22,9 +22,11 @@ import {
   PLATFORM_DISPLAY_ORDER,
 } from '@/components/PlatformPills';
 import { formatCount } from '@/domain/format';
+import { planLimitsText, planName, scanSummaryText } from '@/domain/plan';
 import type { PlatformId } from '@/domain/types';
 import {
   useCoverageQuery,
+  useDashboardQuery,
   useOnboardingQuery,
   usePlatformCatalogQuery,
   useStartScanMutation,
@@ -108,6 +110,7 @@ export default function ScanTabScreen() {
   const catalog = usePlatformCatalogQuery();
   const lifecycle = useLifecycle();
   const coverage = useCoverageQuery();
+  const dashboard = useDashboardQuery();
   const startScan = useStartScanMutation();
   const save = useSubmitOnboardingMutation();
   const reportFailure = useFailureToast();
@@ -189,6 +192,27 @@ export default function ScanTabScreen() {
     (coverage.data?.platforms ?? []).map((entry) => [entry.platform, entry]),
   );
 
+  const entitlement = lifecycle.entitlement;
+  const platformLimit = entitlement?.capabilities.platformLimit ?? null;
+  const postLimit = entitlement?.capabilities.postLimit ?? null;
+
+  const totalPosts = selected.reduce(
+    (sum, id) => sum + (coverageByPlatform.get(id)?.eligibleCount ?? 0),
+    0,
+  );
+
+  const entitlementLoadFailed = lifecycle.entitlementLoadFailed;
+  const planReady = entitlement !== undefined;
+
+  const countReady =
+    coverage.data !== undefined &&
+    !coverage.isFetching &&
+    !coverage.isError &&
+    selected.every((id) => coverageByPlatform.has(id));
+
+  const summaryReady = planReady && countReady;
+  const hasFinishedScan = dashboard.data?.scanId != null;
+
   const allReady =
     selected.length > 0 && selected.every((id) => readyPlatforms.has(id));
 
@@ -229,6 +253,14 @@ export default function ScanTabScreen() {
     );
 
     hint = `Upload a ZIP for ${labels.join(' and ')} to start.`;
+  } else if (!planReady) {
+    hint = entitlementLoadFailed
+      ? 'Retry loading your plan limits to start.'
+      : 'Loading your plan limits.';
+  } else if (!countReady) {
+    hint = coverage.isError
+      ? 'Retry loading coverage to see your post count.'
+      : 'Loading your post count.';
   }
 
   const upload = async (platform: PlatformId) => {
@@ -306,6 +338,19 @@ export default function ScanTabScreen() {
 
   const addPlatform = async (platform: PlatformId) => {
     if (!onboarding.data || operation.current || locked) return;
+
+    if (
+      platformLimit !== null &&
+      !selected.includes(platform) &&
+      selected.length >= platformLimit
+    ) {
+      setActionError(
+        `${planName(entitlement)} includes ${platformLimit} platforms. Remove one in Profile before adding another.`,
+      );
+
+      return;
+    }
+
     operation.current = true;
     setSavingPlatform(platform);
     setActionError(null);
@@ -363,6 +408,7 @@ export default function ScanTabScreen() {
     if (
       !allReady ||
       !consented ||
+      !summaryReady ||
       locked ||
       operation.current ||
       selectedProcessing
@@ -480,7 +526,7 @@ export default function ScanTabScreen() {
             />
           </SurfaceCard>
         ) : null}
-        {coverage.isError && !coverage.data ? (
+        {coverage.isError ? (
           <SurfaceCard style={[styles.card, wide && styles.cardWide]}>
             <AppText accessibilityRole="alert">
               Could not load your coverage.
@@ -488,6 +534,17 @@ export default function ScanTabScreen() {
             <Button
               label="Retry loading coverage"
               onPress={() => void coverage.refetch()}
+            />
+          </SurfaceCard>
+        ) : null}
+        {entitlementLoadFailed ? (
+          <SurfaceCard style={[styles.card, wide && styles.cardWide]}>
+            <AppText accessibilityRole="alert">
+              Could not load your plan limits.
+            </AppText>
+            <Button
+              label="Retry loading plan"
+              onPress={() => void lifecycle.refetch()}
             />
           </SurfaceCard>
         ) : null}
@@ -745,11 +802,27 @@ export default function ScanTabScreen() {
               />
             </View>
           ) : null}
+          {entitlement && planLimitsText(entitlement) ? (
+            <AppText variant="caption" color={colors.muted}>
+              {`${planName(entitlement)}: ${planLimitsText(entitlement)}`}
+            </AppText>
+          ) : null}
+          {summaryReady && selected.length > 0 ? (
+            <AppText variant="caption" color={colors.muted}>
+              {`${scanSummaryText(totalPosts, postLimit)}${hasFinishedScan ? ' Your dashboard will then show this scan instead of your last one.' : ''}`}
+            </AppText>
+          ) : null}
           {onboarding.data ? <InlineError message={actionError} /> : null}
           <Button
             label="Start private scan"
             icon={ArrowRight}
-            disabled={!allReady || !consented || locked || selectedProcessing}
+            disabled={
+              !allReady ||
+              !consented ||
+              !summaryReady ||
+              locked ||
+              selectedProcessing
+            }
             loading={startScan.isPending}
             onPress={() => void begin()}
           />

@@ -1,6 +1,7 @@
 //! Durable `scan_posts` worker: pack → classifier → validate → fenced persist.
+use crate::domain::scan_eligibility::SCAN_ELIGIBLE_CONTENT_SQL;
 use crate::error::{AppError, AppResult};
-use crate::repository::scans::ScanRankingColumns;
+use crate::repository::scans::{self, ScanRankingColumns};
 use crate::repository::work_items::WorkItem;
 use crate::scan::dto::{ScanBatchInput, ScanInputItem, ScanPolicy};
 use crate::scan::llm::{self, ScanCompletionRequest, ScanLlmError, ScanLlmProvider};
@@ -39,6 +40,34 @@ fn worker_err(msg: impl Into<String>) -> AppError {
 
 fn map_authorship(raw: &str) -> Option<Authorship> {
     Authorship::from_storage(raw)
+}
+
+async fn finish_scan(
+    pool: &PgPool,
+    item: &WorkItem,
+    tenant_id: Uuid,
+    scan_id: Uuid,
+    user_id: Uuid,
+    flags: &[FlagInsert],
+) -> AppResult<()> {
+    let mut finish = pool.begin().await?;
+    if let Some(owner) = item.lease_owner.as_deref() {
+        let held: Option<bool> = sqlx::query_scalar(
+            "SELECT true FROM work_items WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at > now()) FOR SHARE",
+        )
+        .bind(item.tenant_id)
+        .bind(item.id)
+        .bind(owner)
+        .fetch_optional(&mut *finish)
+        .await?;
+        if held.is_none() {
+            return Err(worker_err("lost scan lease"));
+        }
+    }
+    persist::insert_flags_tx(&mut finish, tenant_id, scan_id, user_id, flags).await?;
+    persist::update_scan_succeeded_tx(&mut finish, tenant_id, scan_id).await?;
+    finish.commit().await?;
+    Ok(())
 }
 
 fn load_batch_keys() -> AppResult<Vec<BatchHmacKey>> {
@@ -116,21 +145,13 @@ struct ContentRow {
     content_hmac: Option<Vec<u8>>,
     source_logical_id: Option<String>,
     source_revision_id: Option<String>, // loaded for stable order / future use
+    total_eligible: i64,
 }
 
 pub async fn mark_terminal_failure(pool: &PgPool, item: &WorkItem) -> AppResult<()> {
     let payload: ScanPostsPayload = serde_json::from_value(item.payload.clone())
         .map_err(|e| worker_err(format!("invalid scan_posts payload: {e}")))?;
-    persist::update_scan_progress(
-        pool,
-        item.tenant_id,
-        payload.scan_id,
-        "failed",
-        "complete",
-        5,
-        Some("worker_failed"),
-    )
-    .await?;
+    persist::update_scan_failure(pool, item.tenant_id, payload.scan_id).await?;
     Ok(())
 }
 
@@ -144,19 +165,12 @@ pub async fn handle(
     let scan_id = payload.scan_id;
     let tenant_id = item.tenant_id;
 
-    let scan = sqlx::query_as::<_, crate::repository::scans::Scan>(
-        r#"
-SELECT tenant_id, id, user_id, status, phase, progress, cancel_requested_at,
-       lease_owner, lease_expires_at, error_code, created_at, updated_at, finished_at
-FROM scans
-WHERE tenant_id = $1 AND id = $2
-"#,
-    )
-    .bind(tenant_id)
-    .bind(scan_id)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| worker_err("scan not found"))?;
+    let scan = scans::get_scan(pool, tenant_id, scan_id)
+        .await?
+        .ok_or_else(|| worker_err("scan not found"))?;
+    if scan.status == "succeeded" {
+        return Ok(());
+    }
 
     if scan.cancel_requested_at.is_some() {
         persist::update_scan_progress(
@@ -173,6 +187,56 @@ WHERE tenant_id = $1 AND id = $2
     }
 
     let user_id = scan.user_id;
+    // A retry after a crash re-runs from a clean slate; selection below is
+    // deterministic from the scan's post_limit snapshot.
+    let mut cleanup = pool.begin().await?;
+    let locked: Option<(String, Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as(
+        "SELECT status, cancel_requested_at FROM scans WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(scan_id)
+    .fetch_optional(&mut *cleanup)
+    .await?;
+    let Some((status, cancel_requested_at)) = locked else {
+        return Err(worker_err("scan not found"));
+    };
+    if status == "succeeded" {
+        cleanup.commit().await?;
+        return Ok(());
+    }
+    if let Some(owner) = item.lease_owner.as_deref() {
+        let held: Option<bool> = sqlx::query_scalar(
+            "SELECT true FROM work_items WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at > now()) FOR SHARE",
+        )
+        .bind(item.tenant_id)
+        .bind(item.id)
+        .bind(owner)
+        .fetch_optional(&mut *cleanup)
+        .await?;
+        if held.is_none() {
+            return Err(worker_err("lost scan lease"));
+        }
+    }
+    if cancel_requested_at.is_some() {
+        cleanup.commit().await?;
+        persist::update_scan_progress(
+            pool,
+            tenant_id,
+            scan_id,
+            "cancelled",
+            "complete",
+            scan.progress,
+            None,
+        )
+        .await?;
+        return Ok(());
+    }
+    sqlx::query("DELETE FROM flagged_posts WHERE tenant_id = $1 AND scan_id = $2")
+        .bind(tenant_id)
+        .bind(scan_id)
+        .execute(&mut *cleanup)
+        .await?;
+    cleanup.commit().await?;
     persist::update_scan_progress(pool, tenant_id, scan_id, "running", "scanning", 5, None).await?;
 
     let mut import_ids = payload.archive_import_ids.clone();
@@ -183,56 +247,53 @@ WHERE tenant_id = $1 AND id = $2
         .iter()
         .map(|platform| (*platform).to_owned())
         .collect();
+    let import_filter: Option<Vec<Uuid>> = (!import_ids.is_empty()).then(|| import_ids.clone());
+    let limit: Option<i64> = scan.post_limit.map(i64::from);
 
-    let rows: Vec<ContentRow> = if import_ids.is_empty() {
-        // All ready imports for user
-        sqlx::query_as(
-            r#"
-SELECT DISTINCT c.id, c.platform, c.kind, c.authorship, c.body, c.content_hmac,
-       c.source_logical_id, c.source_revision_id
-FROM content_items c
-JOIN archive_import_content_items l
-  ON l.tenant_id = c.tenant_id AND l.content_item_id = c.id
-JOIN archive_imports a
-  ON a.tenant_id = l.tenant_id AND a.id = l.import_id
-WHERE c.tenant_id = $1 AND c.user_id = $2 AND a.status = 'ready'
-  AND c.platform = ANY($3::text[])
-  AND c.body IS NOT NULL
-  AND c.deletion_pending_at IS NULL
-  AND c.purged_at IS NULL
-  AND COALESCE(c.content_state, 'active') NOT IN ('deleted', 'removed')
-ORDER BY c.source_logical_id NULLS LAST, c.id
-"#,
-        )
-        .bind(tenant_id)
-        .bind(user_id)
-        .bind(&enabled_platforms)
-        .fetch_all(pool)
-        .await?
-    } else {
-        sqlx::query_as(
-            r#"
-SELECT DISTINCT c.id, c.platform, c.kind, c.authorship, c.body, c.content_hmac,
-       c.source_logical_id, c.source_revision_id
-FROM content_items c
-JOIN archive_import_content_items l
-  ON l.tenant_id = c.tenant_id AND l.content_item_id = c.id
-WHERE c.tenant_id = $1 AND c.user_id = $2 AND l.import_id = ANY($3)
-  AND c.platform = ANY($4::text[])
-  AND c.body IS NOT NULL
-  AND c.deletion_pending_at IS NULL
-  AND c.purged_at IS NULL
-  AND COALESCE(c.content_state, 'active') NOT IN ('deleted', 'removed')
-ORDER BY c.source_logical_id NULLS LAST, c.id
-"#,
-        )
-        .bind(tenant_id)
-        .bind(user_id)
-        .bind(&import_ids)
-        .bind(&enabled_platforms)
-        .fetch_all(pool)
-        .await?
-    };
+    let rows: Vec<ContentRow> = sqlx::query_as(&format!(
+        r#"
+WITH eligible AS (
+  SELECT c.id, c.platform, c.kind, c.authorship, c.content_hmac,
+         c.source_logical_id, c.source_revision_id, c.content_created_at,
+         count(*) OVER() AS total_eligible
+  FROM content_items c
+  WHERE c.tenant_id = $1
+    AND c.user_id = $2
+    AND c.platform = ANY($5::text[])
+    AND {SCAN_ELIGIBLE_CONTENT_SQL}
+    AND EXISTS (
+      SELECT 1
+      FROM archive_import_content_items l
+      JOIN archive_imports a
+        ON a.tenant_id = l.tenant_id AND a.id = l.import_id
+      WHERE l.tenant_id = c.tenant_id
+        AND l.content_item_id = c.id
+        AND a.status = 'ready'
+        AND ($3::uuid[] IS NULL OR l.import_id = ANY($3))
+    )
+),
+selected AS (
+  SELECT id, platform, kind, authorship, content_hmac,
+         source_logical_id, source_revision_id, content_created_at, total_eligible
+  FROM eligible
+  ORDER BY content_created_at DESC NULLS LAST, source_logical_id ASC NULLS LAST, id ASC
+  LIMIT $4
+)
+SELECT s.id, s.platform, s.kind, s.authorship, c.body, s.content_hmac,
+       s.source_logical_id, s.source_revision_id, s.total_eligible
+FROM selected s
+JOIN content_items c
+  ON c.tenant_id = $1 AND c.id = s.id
+ORDER BY s.content_created_at DESC NULLS LAST, s.source_logical_id ASC NULLS LAST, s.id ASC
+"#
+    ))
+    .bind(tenant_id)
+    .bind(user_id)
+    .bind(import_filter)
+    .bind(limit)
+    .bind(&enabled_platforms)
+    .fetch_all(pool)
+    .await?;
 
     let snapshot: Option<ScanRankingColumns> = sqlx::query_as(
         r#"
@@ -274,6 +335,7 @@ WHERE tenant_id = $1 AND id = $2
         return Err(worker_err("onboarding concerns empty"));
     }
 
+    let total_eligible = rows.first().map(|row| row.total_eligible).unwrap_or(0);
     let mut normalized = Vec::new();
     for (order, r) in rows.into_iter().enumerate() {
         let Some(auth) = map_authorship(&r.authorship) else {
@@ -303,6 +365,21 @@ WHERE tenant_id = $1 AND id = $2
         });
     }
 
+    let scanned_post_count = normalized.len() as i64;
+    sqlx::query(
+        r#"
+UPDATE scans
+SET scanned_post_count = $3, total_eligible_post_count = $4, updated_at = now()
+WHERE tenant_id = $1 AND id = $2
+"#,
+    )
+    .bind(tenant_id)
+    .bind(scan_id)
+    .bind(scanned_post_count)
+    .bind(total_eligible)
+    .execute(pool)
+    .await?;
+
     let keys = load_batch_keys()?;
     let key = keys.last().expect("non-empty keys");
     let prompt_hash = provider.prompt_sha256();
@@ -310,8 +387,7 @@ WHERE tenant_id = $1 AND id = $2
     let batches = pack_batches(&normalized, scan_id, &prompt_hash, key, &limits);
 
     if batches.is_empty() {
-        persist::update_scan_progress(pool, tenant_id, scan_id, "succeeded", "complete", 100, None)
-            .await?;
+        finish_scan(pool, item, tenant_id, scan_id, user_id, &[]).await?;
         return Ok(());
     }
 
@@ -421,12 +497,14 @@ WHERE tenant_id = $1 AND id = $2
             }
             Err(code) => {
                 persist::finish_batch(pool, tenant_id, batch_db_id, "failed").await?;
+                // Keep the scan running while the work item has retries left;
+                // mark_terminal_failure sets failed once the budget is spent.
                 persist::update_scan_progress(
                     pool,
                     tenant_id,
                     scan_id,
-                    "failed",
-                    "complete",
+                    "running",
+                    "scanning",
                     ((bi * 100) / total) as i32,
                     Some(&code),
                 )
@@ -489,9 +567,7 @@ WHERE tenant_id = $1 AND id = $2
         });
     }
 
-    persist::insert_flags(pool, tenant_id, scan_id, user_id, &flags).await?;
-    persist::update_scan_progress(pool, tenant_id, scan_id, "succeeded", "complete", 100, None)
-        .await?;
+    finish_scan(pool, item, tenant_id, scan_id, user_id, &flags).await?;
 
     info!(
         %scan_id,

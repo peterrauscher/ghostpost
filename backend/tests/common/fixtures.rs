@@ -158,7 +158,8 @@ pub async fn create_scan(
 INSERT INTO scans (tenant_id, user_id)
 VALUES ($1, $2)
 RETURNING tenant_id, id, user_id, status, phase, progress, cancel_requested_at,
-          lease_owner, lease_expires_at, error_code, created_at, updated_at, finished_at
+          lease_owner, lease_expires_at, error_code, created_at, updated_at, finished_at,
+          post_limit, scanned_post_count, total_eligible_post_count
 "#,
     )
     .bind(tenant_id)
@@ -222,67 +223,20 @@ pub async fn grant_free_beta(
     {
         return Ok(existing);
     }
-    let row = sqlx::query!(
+    sqlx::query_as::<_, EntitlementGrant>(
         r#"
 INSERT INTO entitlement_grants (
-  tenant_id, user_id, product_key, grant_source, review_access, rescan_limit, platform_limit
+  tenant_id, user_id, product_key, grant_source, review_access, rescan_limit, platform_limit, post_limit
 )
-VALUES ($1, $2, 'free_beta', 'test', true, NULL, 2)
+VALUES ($1, $2, 'free_beta', 'test', true, NULL, 2, 100)
 RETURNING tenant_id, id, user_id, product_key, grant_source, review_access, rescan_limit,
-          platform_limit, scan_scope_id, valid_from, valid_until, revoked_at, created_at
+          platform_limit, post_limit, scan_scope_id, valid_from, valid_until, revoked_at, created_at
 "#,
-        tenant_id,
-        user_id,
     )
+    .bind(tenant_id)
+    .bind(user_id)
     .fetch_one(pool)
-    .await?;
-    Ok(map_grant(
-        row.tenant_id,
-        row.id,
-        row.user_id,
-        row.product_key,
-        row.grant_source,
-        row.review_access,
-        row.rescan_limit,
-        row.platform_limit,
-        row.scan_scope_id,
-        row.valid_from,
-        row.valid_until,
-        row.revoked_at,
-        row.created_at,
-    ))
-}
-
-fn map_grant(
-    tenant_id: Uuid,
-    id: Uuid,
-    user_id: Uuid,
-    product_key: String,
-    grant_source: String,
-    review_access: bool,
-    rescan_limit: Option<i32>,
-    platform_limit: Option<i32>,
-    scan_scope_id: Option<Uuid>,
-    valid_from: DateTime<Utc>,
-    valid_until: Option<DateTime<Utc>>,
-    revoked_at: Option<DateTime<Utc>>,
-    created_at: DateTime<Utc>,
-) -> EntitlementGrant {
-    EntitlementGrant {
-        tenant_id,
-        id,
-        user_id,
-        product_key,
-        grant_source,
-        review_access,
-        rescan_limit,
-        platform_limit,
-        scan_scope_id,
-        valid_from,
-        valid_until,
-        revoked_at,
-        created_at,
-    }
+    .await
 }
 
 macro_rules! map_work_item {

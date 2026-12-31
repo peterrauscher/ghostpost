@@ -1,4 +1,5 @@
 import type { LifecycleGate } from '@/domain/lifecycle';
+import { postCheckProgress } from '@/domain/plan';
 import type { ScanStatus } from '@/domain/types';
 import type { Entitlement, PlatformCatalogItem } from '@/services/api/types';
 
@@ -100,16 +101,23 @@ export function buildNotifications({
       href: '/profile',
     });
 
-  if (scan?.status === 'succeeded')
+  if (scan?.status === 'succeeded') {
+    const partialLabel = postCheckProgress(
+      scan.scannedPostCount,
+      scan.totalEligiblePostCount,
+    );
+
     items.push({
       id: `scan:${scan.id}:succeeded`,
       kind: 'scan',
       title: 'Scan complete',
-      body: 'Your results are ready to review.',
+      body: partialLabel
+        ? `${partialLabel}. Your results are ready to review.`
+        : 'Your results are ready to review.',
       at: scan.finishedAt ?? scan.createdAt,
       href: gate === 'app' ? '/review' : '/(tabs)',
     });
-  else if (scan?.status === 'failed' || scan?.status === 'cancelled')
+  } else if (scan?.status === 'failed' || scan?.status === 'cancelled')
     items.push({
       id: `scan:${scan.id}:${scan.status}`,
       kind: 'scan-stopped',

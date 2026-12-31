@@ -5,6 +5,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 pub const FREE_BETA_PLATFORM_LIMIT: i32 = 2;
+pub const FREE_BETA_POST_LIMIT: i32 = 100;
 pub const FREE_BETA_PRODUCT: &str = "free_beta";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +45,10 @@ pub struct EffectiveEntitlement {
     pub review_access: bool,
     /// `None` means unlimited rescans (free_beta).
     pub rescans_remaining: Option<i32>,
-    pub platform_limit: i32,
+    /// `None` means unlimited platforms (paid grants).
+    pub platform_limit: Option<i32>,
+    /// `None` means unlimited posts (paid grants).
+    pub post_limit: Option<i32>,
     pub scan_scope_id: Option<Uuid>,
 }
 
@@ -69,13 +73,18 @@ impl EntitlementService {
         tenant_id: Uuid,
         user_id: Uuid,
     ) -> Result<Option<EffectiveEntitlement>, sqlx::Error> {
-        let policy = Self::policy();
-        let Some(grant) =
-            entitlements::get_active_grant(pool, tenant_id, user_id, policy.product_key()).await?
-        else {
-            return Ok(None);
-        };
-        Self::to_effective(pool, &grant).await.map(Some)
+        let grants = entitlements::get_active_grants(pool, tenant_id, user_id).await?;
+        let mut fallback = None;
+        for grant in grants {
+            let effective = Self::to_effective(pool, &grant).await?;
+            if effective.review_access && effective.rescans_remaining != Some(0) {
+                return Ok(Some(effective));
+            }
+            if fallback.is_none() {
+                fallback = Some(effective);
+            }
+        }
+        Ok(fallback)
     }
 
     pub async fn resolve_tx(
@@ -83,13 +92,18 @@ impl EntitlementService {
         tenant_id: Uuid,
         user_id: Uuid,
     ) -> Result<Option<EffectiveEntitlement>, sqlx::Error> {
-        let policy = Self::policy();
-        let Some(grant) =
-            entitlements::get_active_grant_tx(tx, tenant_id, user_id, policy.product_key()).await?
-        else {
-            return Ok(None);
-        };
-        Self::to_effective_tx(tx, &grant).await.map(Some)
+        let grants = entitlements::get_active_grants_tx(tx, tenant_id, user_id).await?;
+        let mut fallback = None;
+        for grant in grants {
+            let effective = Self::to_effective_tx(tx, &grant).await?;
+            if effective.review_access && effective.rescans_remaining != Some(0) {
+                return Ok(Some(effective));
+            }
+            if fallback.is_none() {
+                fallback = Some(effective);
+            }
+        }
+        Ok(fallback)
     }
 
     pub async fn require_review_access(
@@ -158,10 +172,24 @@ impl EntitlementService {
 }
 
 fn map_effective(grant: &EntitlementGrant, used: i64) -> EffectiveEntitlement {
-    let platform_limit = grant
-        .platform_limit
-        .unwrap_or(FREE_BETA_PLATFORM_LIMIT)
-        .max(1);
+    let is_free_beta = grant.product_key == FREE_BETA_PRODUCT;
+    // NULL means unlimited for paid grants. free_beta must never become
+    // unlimited through a NULL, including rows created by an older binary.
+    let platform_limit = if is_free_beta {
+        Some(
+            grant
+                .platform_limit
+                .unwrap_or(FREE_BETA_PLATFORM_LIMIT)
+                .max(1),
+        )
+    } else {
+        None
+    };
+    let post_limit = if is_free_beta {
+        Some(grant.post_limit.unwrap_or(FREE_BETA_POST_LIMIT).max(1))
+    } else {
+        None
+    };
     let rescans_remaining = grant
         .rescan_limit
         .map(|lim| (lim as i64 - used).max(0) as i32);
@@ -180,6 +208,7 @@ fn map_effective(grant: &EntitlementGrant, used: i64) -> EffectiveEntitlement {
         review_access: grant.review_access && active,
         rescans_remaining,
         platform_limit,
+        post_limit,
         scan_scope_id: grant.scan_scope_id,
     }
 }

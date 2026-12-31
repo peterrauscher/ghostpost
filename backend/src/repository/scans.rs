@@ -21,6 +21,9 @@ pub struct Scan {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub finished_at: Option<DateTime<Utc>>,
+    pub post_limit: Option<i32>,
+    pub scanned_post_count: Option<i64>,
+    pub total_eligible_post_count: Option<i64>,
 }
 
 pub async fn record_model_attempt_fenced(
@@ -77,7 +80,8 @@ pub async fn get_scan(
     sqlx::query_as::<_, Scan>(
         r#"
 SELECT tenant_id, id, user_id, status, phase, progress, cancel_requested_at,
-       lease_owner, lease_expires_at, error_code, created_at, updated_at, finished_at
+       lease_owner, lease_expires_at, error_code, created_at, updated_at, finished_at,
+       post_limit, scanned_post_count, total_eligible_post_count
 FROM scans
 WHERE tenant_id = $1 AND id = $2
 "#,
@@ -96,7 +100,8 @@ pub async fn get_current_scan(
     sqlx::query_as::<_, Scan>(
         r#"
 SELECT tenant_id, id, user_id, status, phase, progress, cancel_requested_at,
-       lease_owner, lease_expires_at, error_code, created_at, updated_at, finished_at
+       lease_owner, lease_expires_at, error_code, created_at, updated_at, finished_at,
+       post_limit, scanned_post_count, total_eligible_post_count
 FROM scans
 WHERE tenant_id = $1 AND user_id = $2
 ORDER BY
@@ -119,10 +124,11 @@ pub async fn latest_succeeded_scan(
     sqlx::query_as::<_, Scan>(
         r#"
 SELECT tenant_id, id, user_id, status, phase, progress, cancel_requested_at,
-       lease_owner, lease_expires_at, error_code, created_at, updated_at, finished_at
+       lease_owner, lease_expires_at, error_code, created_at, updated_at, finished_at,
+       post_limit, scanned_post_count, total_eligible_post_count
 FROM scans
 WHERE tenant_id = $1 AND user_id = $2 AND status = 'succeeded'
-ORDER BY finished_at DESC NULLS LAST, created_at DESC
+ORDER BY finished_at DESC NULLS LAST, created_at DESC, id DESC
 LIMIT 1
 "#,
     )
@@ -160,20 +166,23 @@ pub async fn create_scan_tx<'e, E>(
     executor: E,
     tenant_id: Uuid,
     user_id: Uuid,
+    post_limit: Option<i32>,
 ) -> Result<Scan, sqlx::Error>
 where
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
 {
     sqlx::query_as::<_, Scan>(
         r#"
-INSERT INTO scans (tenant_id, user_id)
-VALUES ($1, $2)
+INSERT INTO scans (tenant_id, user_id, post_limit)
+VALUES ($1, $2, $3)
 RETURNING tenant_id, id, user_id, status, phase, progress, cancel_requested_at,
-          lease_owner, lease_expires_at, error_code, created_at, updated_at, finished_at
+          lease_owner, lease_expires_at, error_code, created_at, updated_at, finished_at,
+          post_limit, scanned_post_count, total_eligible_post_count
 "#,
     )
     .bind(tenant_id)
     .bind(user_id)
+    .bind(post_limit)
     .fetch_one(executor)
     .await
 }

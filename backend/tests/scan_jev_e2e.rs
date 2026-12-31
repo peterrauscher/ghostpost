@@ -234,6 +234,14 @@ async fn run_scenario(overloaded: bool) -> Outcome {
     ));
     let handle_ok = scan_posts::handle(&pool, &work, provider).await.is_ok();
 
+    // The runner marks a scan failed only once the work item's retry budget is
+    // exhausted; mirror that terminal transition here.
+    if !handle_ok {
+        scan_posts::mark_terminal_failure(&pool, &work)
+            .await
+            .expect("terminal scan failure");
+    }
+
     let (status, error_code): (String, Option<String>) =
         sqlx::query_as("SELECT status, error_code FROM scans WHERE tenant_id=$1 AND id=$2")
             .bind(tenant.id)

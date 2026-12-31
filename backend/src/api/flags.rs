@@ -141,12 +141,12 @@ fn map_action(action: &str) -> Result<(&'static str, &'static str), Problem> {
     }
 }
 
-async fn resolve_scan_id(
+async fn resolve_scan(
     pool: &sqlx::PgPool,
     tenant_id: Uuid,
     user_id: Uuid,
     scan_id: Option<Uuid>,
-) -> ApiResult<Uuid> {
+) -> ApiResult<scans::Scan> {
     if let Some(id) = scan_id {
         let scan = scans::get_scan(pool, tenant_id, id)
             .await
@@ -165,12 +165,11 @@ async fn resolve_scan_id(
                 Some("RESOURCE_NOT_FOUND"),
             ));
         }
-        return Ok(scan.id);
+        return Ok(scan);
     }
     scans::latest_succeeded_scan(pool, tenant_id, user_id)
         .await
         .map_err(db_problem)?
-        .map(|s| s.id)
         .ok_or_else(|| {
             problem(
                 StatusCode::NOT_FOUND,
@@ -209,8 +208,8 @@ pub async fn list_flags(
     };
     let status = q.status.as_deref().unwrap_or("open");
     let limit = q.limit.unwrap_or(50).clamp(1, 100);
-    let scan_id =
-        resolve_scan_id(&state.pool, session.tenant_id, session.user_id, q.scan_id).await?;
+    let scan = resolve_scan(&state.pool, session.tenant_id, session.user_id, q.scan_id).await?;
+    let scan_id = scan.id;
     let ranking = scans::ranking_context(&state.pool, session.tenant_id, scan_id)
         .await
         .map_err(db_problem)?;
@@ -258,6 +257,8 @@ pub async fn list_flags(
         next_cursor,
         has_more,
         ranking,
+        scanned_post_count: scan.scanned_post_count,
+        total_eligible_post_count: scan.total_eligible_post_count,
     }))
 }
 

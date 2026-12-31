@@ -93,10 +93,13 @@ export interface RiskSummary {
 
 export interface DashboardData {
   user: UserProfile;
+  scanId?: string | null;
   auditHeadline: string;
   focusAreas: FocusArea[];
   flaggedPreview: FlaggedPost[];
   risk: RiskSummary;
+  scannedPostCount?: number | null;
+  totalEligiblePostCount?: number | null;
 }
 
 export interface ReviewFilters {
@@ -113,6 +116,8 @@ export interface ReviewListData {
   hasMore?: boolean;
   /** Null for legacy scans whose flags were never context-ranked. */
   ranking?: RankingContext | null;
+  scannedPostCount?: number | null;
+  totalEligiblePostCount?: number | null;
 }
 
 export interface ScanStatus {
@@ -124,6 +129,9 @@ export interface ScanStatus {
   errorCode?: string | null;
   createdAt?: string;
   finishedAt?: string | null;
+  postLimit?: number | null;
+  scannedPostCount?: number | null;
+  totalEligiblePostCount?: number | null;
 }
 
 export const COMING_UP_OPTIONS: { id: ComingUpOption; label: string }[] = [

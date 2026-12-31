@@ -15,6 +15,7 @@ import { AppText, Screen } from '@/components';
 import { GhostAvatar } from '@/components/HomeHeader';
 import { ListGroup, ListRow } from '@/components/ListRow';
 import { toggleValue } from '@/components/onboarding/OnboardingKit';
+import { planLimitsText, planName } from '@/domain/plan';
 import {
   ConnectionPills,
   selectablePlatforms,
@@ -39,17 +40,23 @@ const SUPPORT_EMAIL = 'hello@getghostpost.com';
 const mail = (subject: string) =>
   `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}`;
 
-function planSummary(entitlement: Entitlement | undefined) {
-  if (!entitlement) return { title: 'Your plan', detail: 'Loading…' };
+function planSummary(entitlement: Entitlement | undefined, failed: boolean) {
+  if (!entitlement)
+    return failed
+      ? { title: 'Your plan', detail: 'Could not load plan limits.' }
+      : { title: 'Your plan', detail: 'Loading…' };
 
   const left = entitlement.capabilities.rescansRemaining;
+  const limits = planLimitsText(entitlement);
+
+  const scans =
+    left === null
+      ? 'Unlimited scans'
+      : `${left} ${left === 1 ? 'scan' : 'scans'} left`;
 
   return {
-    title: entitlement.productId === 'free_beta' ? 'Free beta' : 'Your plan',
-    detail:
-      left === null
-        ? 'Unlimited scans'
-        : `${left} ${left === 1 ? 'scan' : 'scans'} left`,
+    title: planName(entitlement),
+    detail: `${limits} · ${scans}`,
   };
 }
 
@@ -72,7 +79,10 @@ export default function ProfileScreen() {
     pending ?? onboarding.data?.answers.platforms ?? [],
   );
 
-  const plan = planSummary(lifecycle.entitlement);
+  const plan = planSummary(
+    lifecycle.entitlement,
+    lifecycle.entitlementLoadFailed,
+  );
 
   const toggle = async (id: PlatformId) => {
     const current = onboarding.data;
@@ -80,11 +90,28 @@ export default function ProfileScreen() {
     if (!current || save.isPending) return;
     const next = toggleValue(selected, id);
 
+    const platformLimit =
+      lifecycle.entitlement?.capabilities.platformLimit ?? null;
+
     if (next.length === 0) {
       showToast({
         tone: 'error',
         title: 'Keep at least one account',
         message: 'Ghostpost needs an account to scan.',
+      });
+
+      return;
+    }
+
+    if (
+      platformLimit !== null &&
+      next.length > platformLimit &&
+      !selected.includes(id)
+    ) {
+      showToast({
+        tone: 'error',
+        title: `${planName(lifecycle.entitlement)} includes ${platformLimit} platforms`,
+        message: 'Remove one platform before adding another.',
       });
 
       return;

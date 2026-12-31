@@ -3,6 +3,7 @@
 use crate::api::problem::Problem;
 use crate::api::router::AppState;
 use crate::auth::extract::AuthSession;
+use crate::domain::scan_eligibility::SCAN_ELIGIBLE_CONTENT_SQL;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
@@ -45,6 +46,7 @@ pub struct CoverageResponse {
 pub struct CoveragePlatform {
     platform: String,
     item_count: i64,
+    eligible_count: i64,
     undated_count: i64,
     earliest: Option<DateTime<Utc>>,
     latest: Option<DateTime<Utc>>,
@@ -55,6 +57,7 @@ pub struct CoveragePlatform {
 struct CoverageAggregate {
     platform: String,
     item_count: i64,
+    eligible_count: i64,
     undated_count: i64,
     earliest: Option<DateTime<Utc>>,
     latest: Option<DateTime<Utc>>,
@@ -99,10 +102,11 @@ async fn aggregates(
     tenant_id: Uuid,
     user_id: Uuid,
 ) -> Result<BTreeMap<String, CoverageAggregate>, sqlx::Error> {
-    let rows: Vec<CoverageAggregate> = sqlx::query_as(
+    let rows: Vec<CoverageAggregate> = sqlx::query_as(&format!(
         r#"
 SELECT c.platform,
        count(*)::bigint AS item_count,
+       count(*) FILTER (WHERE {SCAN_ELIGIBLE_CONTENT_SQL})::bigint AS eligible_count,
        count(*) FILTER (WHERE c.content_created_at IS NULL)::bigint AS undated_count,
        min(c.content_created_at) AS earliest,
        max(c.content_created_at) AS latest
@@ -121,8 +125,8 @@ WHERE c.tenant_id = $1 AND c.user_id = $2
       AND a.tenant_id = $1 AND a.user_id = $2 AND a.status = 'ready'
   )
 GROUP BY c.platform
-"#,
-    )
+"#
+    ))
     .bind(tenant_id)
     .bind(user_id)
     .fetch_all(pool)
@@ -150,6 +154,7 @@ pub async fn get_coverage(
             let aggregate = aggregates.get(&platform);
             CoveragePlatform {
                 item_count: aggregate.map(|a| a.item_count).unwrap_or(0),
+                eligible_count: aggregate.map(|a| a.eligible_count).unwrap_or(0),
                 undated_count: aggregate.map(|a| a.undated_count).unwrap_or(0),
                 earliest: aggregate.and_then(|a| a.earliest),
                 latest: aggregate.and_then(|a| a.latest),

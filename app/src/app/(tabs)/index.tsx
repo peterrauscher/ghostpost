@@ -23,7 +23,7 @@ import {
 } from '@/components/PlatformPills';
 import { InlineError } from '@/components/primitives/InlineError';
 import { SkeletonBar } from '@/components/primitives/SkeletonBar';
-import { formatCount } from '@/domain/format';
+import { postCheckProgress } from '@/domain/plan';
 import type { PlatformId } from '@/domain/types';
 import { useFailureToast } from '@/features/failure-toast';
 import {
@@ -218,10 +218,12 @@ function Dashboard() {
 
   const count = data.risk.flaggedCount;
 
-  const auditHeadline =
-    count === 0
-      ? 'no flagged posts found'
-      : `we found ${formatCount(count)} ${count === 1 ? 'post that could raise red flags' : 'posts that could raise red flags'}`;
+  const partialLabel = postCheckProgress(
+    data.scannedPostCount,
+    data.totalEligiblePostCount,
+  );
+
+  const auditHeadline = data.auditHeadline;
 
   return (
     <Screen tone="tint" padded={false} edges={['top']} scroll>
@@ -264,6 +266,7 @@ function Dashboard() {
           level={data.risk.level}
           flaggedCount={count}
           gaugeSweep={data.risk.gaugeSweep}
+          partialLabel={partialLabel}
         />
       </View>
     </Screen>

@@ -20,6 +20,7 @@ interface LifecycleContextValue {
   archiveLoadFailed: boolean;
   /** The account's current plan; undefined until loaded. */
   entitlement?: Entitlement;
+  entitlementLoadFailed: boolean;
   /** The latest scan; null when there has never been one. */
   scan?: ScanStatus | null;
   refetch(): Promise<void>;
@@ -112,6 +113,7 @@ export function LifecycleProvider({ children }: { children: ReactNode }) {
     imports: rows,
     archiveLoadFailed: imports.isError && !imports.data,
     entitlement: entitlement.data,
+    entitlementLoadFailed: entitlement.isError && !entitlement.data,
     scan: scan.data,
     refetch: async () => {
       await Promise.all([

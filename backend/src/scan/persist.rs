@@ -1,7 +1,7 @@
 //! Fenced persistence helpers — hashes/metrics only; flags only for decision=flag.
 use crate::scan::dto::{ScanBatchOutput, ScanEvidence, ScanReason};
 use crate::scan::{hex_encode, sha256_hex};
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -130,6 +130,13 @@ pub async fn insert_batch(
         r#"
 INSERT INTO scan_batches (tenant_id, scan_id, batch_index, item_count, batch_key_id, external_batch_id, status)
 VALUES ($1, $2, $3, $4, $5, $6, 'running')
+ON CONFLICT (tenant_id, scan_id, batch_index) DO UPDATE
+SET item_count = EXCLUDED.item_count,
+    batch_key_id = EXCLUDED.batch_key_id,
+    external_batch_id = EXCLUDED.external_batch_id,
+    status = 'running',
+    finished_at = NULL,
+    updated_at = now()
 RETURNING id
 "#,
     )
@@ -176,8 +183,8 @@ pub async fn record_attempt(
         .await
 }
 
-pub async fn insert_flags(
-    pool: &PgPool,
+pub async fn insert_flags_tx(
+    tx: &mut Transaction<'_, Postgres>,
     tenant_id: Uuid,
     scan_id: Uuid,
     user_id: Uuid,
@@ -186,7 +193,7 @@ pub async fn insert_flags(
     let mut n = 0u64;
     for f in flags {
         crate::repository::flags::insert_flag_full(
-            pool,
+            &mut **tx,
             tenant_id,
             scan_id,
             f.content_item_id,
@@ -203,6 +210,57 @@ pub async fn insert_flags(
     Ok(n)
 }
 
+pub async fn update_scan_succeeded_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: Uuid,
+    scan_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    let result = sqlx::query(
+        r#"
+UPDATE scans
+SET status = 'succeeded',
+    phase = 'complete',
+    progress = 100,
+    error_code = NULL,
+    finished_at = now(),
+    updated_at = now()
+WHERE tenant_id = $1 AND id = $2 AND status IN ('queued', 'running')
+"#,
+    )
+    .bind(tenant_id)
+    .bind(scan_id)
+    .execute(&mut **tx)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(sqlx::Error::RowNotFound);
+    }
+    Ok(())
+}
+
+pub async fn update_scan_failure(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    scan_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        r#"
+UPDATE scans
+SET status = 'failed',
+    phase = 'complete',
+    progress = 5,
+    error_code = COALESCE(error_code, 'worker_failed'),
+    finished_at = now(),
+    updated_at = now()
+WHERE tenant_id = $1 AND id = $2 AND status IN ('queued', 'running')
+"#,
+    )
+    .bind(tenant_id)
+    .bind(scan_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub async fn update_scan_progress(
     pool: &PgPool,
     tenant_id: Uuid,
@@ -212,7 +270,7 @@ pub async fn update_scan_progress(
     progress: i32,
     error_code: Option<&str>,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
+    let result = sqlx::query(
         r#"
 UPDATE scans
 SET status = $3,
@@ -221,7 +279,7 @@ SET status = $3,
     error_code = COALESCE($6, error_code),
     finished_at = CASE WHEN $3 IN ('succeeded', 'failed', 'cancelled') THEN now() ELSE finished_at END,
     updated_at = now()
-WHERE tenant_id = $1 AND id = $2
+WHERE tenant_id = $1 AND id = $2 AND status IN ('queued', 'running')
 "#,
     )
     .bind(tenant_id)
@@ -232,5 +290,8 @@ WHERE tenant_id = $1 AND id = $2
     .bind(error_code)
     .execute(pool)
     .await?;
+    if result.rows_affected() == 0 {
+        return Err(sqlx::Error::RowNotFound);
+    }
     Ok(())
 }

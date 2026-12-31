@@ -63,6 +63,7 @@ async fn free_beta_entitlement_shape_and_limits() {
     assert_eq!(body["productId"], "free_beta");
     assert_eq!(body["status"], "active");
     assert_eq!(body["capabilities"]["platformLimit"], 2);
+    assert_eq!(body["capabilities"]["postLimit"], 100);
     assert_eq!(body["capabilities"]["reviewAccess"], true);
     assert!(body["capabilities"]["rescansRemaining"].is_null());
 
@@ -90,6 +91,7 @@ async fn free_beta_entitlement_shape_and_limits() {
         "{}",
         too_many.text()
     );
+    assert_eq!(too_many.json()["code"], "PLATFORM_LIMIT_EXCEEDED");
 
     // Two platforms OK.
     let mut headers = web_mutation_headers(&csrf);

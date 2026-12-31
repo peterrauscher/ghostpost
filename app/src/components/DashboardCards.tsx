@@ -13,12 +13,14 @@ type Props = {
   level: OverallRiskLevel;
   flaggedCount: number;
   gaugeSweep?: number;
+  partialLabel?: string | null;
 };
 
 export function RiskSummaryCard({
   level,
   flaggedCount,
   gaugeSweep = 245,
+  partialLabel,
 }: Props) {
   const label = level.charAt(0).toUpperCase() + level.slice(1);
 
@@ -55,6 +57,11 @@ export function RiskSummaryCard({
             {formatCount(flaggedCount)} flagged{' '}
             {flaggedCount === 1 ? 'item' : 'items'}
           </AppText>
+          {partialLabel ? (
+            <AppText variant="caption" color={colors.muted} weight="400">
+              {partialLabel}
+            </AppText>
+          ) : null}
         </View>
         <View style={styles.gauge}>
           <Svg width={72} height={72}>

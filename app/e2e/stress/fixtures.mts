@@ -26,6 +26,7 @@ export const states = [
   { id: 'empty', label: 'Empty' },
   { id: 'one', label: 'One' },
   { id: 'huge', label: 'Huge' },
+  { id: 'partial', label: 'Partial scan' },
 ] as const;
 
 export type State = (typeof states)[number]['id'];
@@ -47,6 +48,7 @@ export const loginEmails: Record<State, string> = {
   empty: 'jordan@example.com',
   one: 'a@b.test',
   huge: 'jordan+ghostpost@example.com',
+  partial: 'jordan+ghostpost@example.com',
 };
 
 const longWord =
@@ -157,6 +159,26 @@ const sizes: Record<State, number> = {
   empty: 0,
   one: 1,
   huge: 1284,
+  partial: 0,
+};
+
+const number = new Intl.NumberFormat('en-US').format;
+
+const scanTotals: Record<State, { scanned: number; total: number }> = {
+  demo: { scanned: 96, total: 96 },
+  worst: { scanned: 100, total: 1_234_569 },
+  empty: { scanned: 0, total: 0 },
+  one: { scanned: 1, total: 1 },
+  huge: { scanned: 100, total: 1284 },
+  partial: { scanned: 100, total: 3496 },
+};
+
+const partialLabel = (state: State) => {
+  const { scanned, total } = scanTotals[state];
+
+  return scanned < total
+    ? `${number(scanned)} of ${number(total)} posts checked`
+    : null;
 };
 
 export const pageSize = 50; // API default in flags.rs and archive_imports.rs.
@@ -191,6 +213,9 @@ export const scan = (state: State, running: boolean): ScanStatus => {
           : 'connecting...',
     createdAt: day,
     finishedAt: running ? null : day,
+    postLimit: 100,
+    scannedPostCount: scanTotals[state].scanned,
+    totalEligiblePostCount: scanTotals[state].total,
   };
 };
 
@@ -281,7 +306,10 @@ export function makeData(state: State, screen: string) {
       platforms:
         state === 'empty' && onboardingScreen
           ? []
-          : state === 'worst' || state === 'huge' || state === 'demo'
+          : state === 'worst' ||
+              state === 'huge' ||
+              state === 'demo' ||
+              state === 'partial'
             ? ['x', 'reddit']
             : ['x'],
       disclosureConsent: {
@@ -361,6 +389,7 @@ export function makeData(state: State, screen: string) {
               {
                 platform: 'x',
                 itemCount: 1,
+                eligibleCount: 1,
                 undatedCount: 1,
                 earliest: null,
                 latest: null,
@@ -368,68 +397,97 @@ export function makeData(state: State, screen: string) {
               },
             ],
           }
-        : state === 'worst'
+        : state === 'partial'
           ? {
               platforms: [
                 {
                   platform: 'x',
-                  itemCount: 1_234_567,
-                  undatedCount: 42,
-                  earliest: '2006-03-21T00:00:00Z',
-                  latest: '2026-12-31T23:59:59Z',
-                  gaps: ['x_notes_missing', 'x_deleted_tweets_missing'],
+                  itemCount: 2000,
+                  eligibleCount: 2000,
+                  undatedCount: 0,
+                  earliest: '2012-01-01T00:00:00Z',
+                  latest: '2025-12-31T23:59:59Z',
+                  gaps: [],
                 },
                 {
                   platform: 'reddit',
-                  itemCount: 2,
-                  undatedCount: 2,
-                  earliest: null,
-                  latest: null,
+                  itemCount: 1496,
+                  eligibleCount: 1496,
+                  undatedCount: 0,
+                  earliest: '2014-05-05T00:00:00Z',
+                  latest: '2025-12-31T23:59:59Z',
                   gaps: [],
                 },
               ],
             }
-          : state === 'huge'
+          : state === 'worst'
             ? {
                 platforms: [
                   {
                     platform: 'x',
-                    itemCount: 642,
-                    undatedCount: 0,
-                    earliest: '2012-01-01T00:00:00Z',
-                    latest: '2025-12-31T23:59:59Z',
-                    gaps: [],
+                    itemCount: 1_234_567,
+                    eligibleCount: 1_234_567,
+                    undatedCount: 42,
+                    earliest: '2006-03-21T00:00:00Z',
+                    latest: '2026-12-31T23:59:59Z',
+                    gaps: ['x_notes_missing', 'x_deleted_tweets_missing'],
                   },
                   {
                     platform: 'reddit',
-                    itemCount: 642,
-                    undatedCount: 0,
-                    earliest: '2014-05-05T00:00:00Z',
-                    latest: '2025-12-31T23:59:59Z',
+                    itemCount: 2,
+                    eligibleCount: 2,
+                    undatedCount: 2,
+                    earliest: null,
+                    latest: null,
                     gaps: [],
                   },
                 ],
               }
-            : {
-                platforms: [
-                  {
-                    platform: 'x',
-                    itemCount: 12,
-                    undatedCount: 0,
-                    earliest: '2019-01-15T12:00:00Z',
-                    latest: '2025-12-31T23:30:00Z',
-                    gaps: [],
-                  },
-                  {
-                    platform: 'reddit',
-                    itemCount: 84,
-                    undatedCount: 0,
-                    earliest: '2017-06-01T08:00:00Z',
-                    latest: '2025-11-20T17:45:00Z',
-                    gaps: ['reddit_posts_missing'],
-                  },
-                ],
-              };
+            : state === 'huge'
+              ? {
+                  platforms: [
+                    {
+                      platform: 'x',
+                      itemCount: 642,
+                      eligibleCount: 642,
+                      undatedCount: 0,
+                      earliest: '2012-01-01T00:00:00Z',
+                      latest: '2025-12-31T23:59:59Z',
+                      gaps: [],
+                    },
+                    {
+                      platform: 'reddit',
+                      itemCount: 642,
+                      eligibleCount: 642,
+                      undatedCount: 0,
+                      earliest: '2014-05-05T00:00:00Z',
+                      latest: '2025-12-31T23:59:59Z',
+                      gaps: [],
+                    },
+                  ],
+                }
+              : {
+                  platforms: [
+                    {
+                      platform: 'x',
+                      itemCount: 12,
+                      eligibleCount: 12,
+                      undatedCount: 0,
+                      earliest: '2019-01-15T12:00:00Z',
+                      latest: '2025-12-31T23:30:00Z',
+                      gaps: [],
+                    },
+                    {
+                      platform: 'reddit',
+                      itemCount: 84,
+                      eligibleCount: 84,
+                      undatedCount: 0,
+                      earliest: '2017-06-01T08:00:00Z',
+                      latest: '2025-11-20T17:45:00Z',
+                      gaps: ['reddit_posts_missing'],
+                    },
+                  ],
+                };
 
   const catalogSymbols = ['⌂', '🎓', '💼', '👥', '🔍', '•', '🧑‍💻', '🚀', '📋'];
 
@@ -450,6 +508,7 @@ export function makeData(state: State, screen: string) {
       // Exercise the usage nudges: out of scans, last scan, unlimited.
       rescansRemaining: state === 'worst' ? 0 : state === 'one' ? 1 : null,
       platformLimit: 2,
+      postLimit: 100,
     },
   };
 
@@ -493,6 +552,8 @@ export function makeData(state: State, screen: string) {
         concerns: [...concerns],
         comingUp: [...comingUp],
       },
+      scannedPostCount: scanTotals[state].scanned,
+      totalEligiblePostCount: scanTotals[state].total,
     };
   };
 
@@ -503,19 +564,35 @@ export function makeData(state: State, screen: string) {
 
     const count = filters.all;
 
+    const baseHeadline =
+      count === 0
+        ? 'no flagged posts found'
+        : `we found ${number(count)} ${count === 1 ? 'post' : 'posts'} that could raise red flags`;
+
+    const partial = partialLabel(state) !== null;
+    const checked = number(scanTotals[state].scanned);
+
+    const auditHeadline = !partial
+      ? baseHeadline
+      : count === 0
+        ? `no flagged posts in the ${checked} we checked`
+        : count === 1
+          ? `1 post in the ${checked} we checked could raise red flags`
+          : `${number(count)} posts in the ${checked} we checked could raise red flags`;
+
     return {
       user,
+      scanId,
       focusAreas,
       flaggedPreview: preview,
-      auditHeadline:
-        count === 0
-          ? 'no flagged posts found'
-          : `we found ${count} ${count === 1 ? 'post' : 'posts'} that could raise red flags`,
+      auditHeadline,
       risk: {
         level: count === 0 ? 'none' : 'high',
         flaggedCount: count,
         gaugeSweep: count === 0 ? 0 : 320,
       },
+      scannedPostCount: scanTotals[state].scanned,
+      totalEligiblePostCount: scanTotals[state].total,
     };
   };
 

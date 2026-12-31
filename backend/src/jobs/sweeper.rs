@@ -78,11 +78,36 @@ SELECT count(*)::bigint FROM updated
     .fetch_one(&mut *tx)
     .await?;
 
+    // A scan worker that dies on its last attempt is recovered here, not by
+    // the runner's error path. Fail its scan so SCAN_ALREADY_RUNNING clears.
+    let scans_failed = sqlx::query(
+        r#"
+UPDATE scans s
+SET status = 'failed',
+    phase = 'complete',
+    progress = 5,
+    error_code = COALESCE(s.error_code, 'worker_failed'),
+    finished_at = COALESCE(s.finished_at, now()),
+    lease_owner = NULL,
+    lease_expires_at = NULL,
+    updated_at = now()
+FROM work_items wi
+WHERE wi.tenant_id = s.tenant_id
+  AND wi.kind = 'scan_posts'
+  AND wi.status = 'failed'
+  AND wi.payload->>'scanId' = s.id::text
+  AND s.status IN ('queued', 'running')
+"#,
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+
     tx.commit().await?;
 
     let stale = stale as u64;
-    if max_attempt > 0 || stale > 0 {
-        info!(max_attempt, stale, "work item sweeper tick");
+    if max_attempt > 0 || stale > 0 || scans_failed > 0 {
+        info!(max_attempt, stale, scans_failed, "work item sweeper tick");
     }
     Ok((max_attempt, stale))
 }
