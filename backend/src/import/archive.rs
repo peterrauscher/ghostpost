@@ -3,7 +3,7 @@
 //! entry into memory: the EOCD comes from a bounded tail read, the central
 //! directory is walked header by header, and selected entries are handed to
 //! parsers as streaming readers.
-use super::{limits::*, ArchivePlatform, ImportError, ImportErrorCode};
+use super::{limits::*, platform, ArchivePlatform, ImportError, ImportErrorCode};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
@@ -48,64 +48,6 @@ fn entry_path(name: &str) -> Option<&str> {
     }
     let path = name.trim_end_matches('/');
     (safe_path(path) && !path.to_ascii_lowercase().ends_with(".zip")).then_some(path)
-}
-
-fn allowed(platform: ArchivePlatform, name: &str) -> bool {
-    match platform {
-        ArchivePlatform::Reddit => matches!(
-            name,
-            "posts.csv" | "comments.csv" | "statistics.csv" | "checkfile.csv"
-        ),
-        ArchivePlatform::X => {
-            matches!(
-                name,
-                "data/manifest.js"
-                    | "data/tweets.js"
-                    | "data/tweet.js"
-                    | "data/note-tweet.js"
-                    | "data/deleted-tweets.js"
-            ) || valid_numbered(name, "data/tweets-part", ".js")
-                || valid_numbered(name, "data/tweet-part", ".js")
-                || valid_classic_month(name)
-        }
-    }
-}
-
-fn part_number(name: &str) -> Option<u32> {
-    ["data/tweets-part", "data/tweet-part"]
-        .into_iter()
-        .find_map(|prefix| {
-            let value = name.strip_prefix(prefix)?.strip_suffix(".js")?;
-            (!value.is_empty() && value.len() <= 4 && value.bytes().all(|b| b.is_ascii_digit()))
-                .then(|| value.parse().ok())
-                .flatten()
-        })
-}
-
-fn valid_numbered(name: &str, prefix: &str, suffix: &str) -> bool {
-    name.strip_prefix(prefix)
-        .and_then(|value| value.strip_suffix(suffix))
-        .is_some_and(|value| {
-            !value.is_empty() && value.len() <= 4 && value.bytes().all(|b| b.is_ascii_digit())
-        })
-}
-
-fn valid_classic_month(name: &str) -> bool {
-    let Some(stem) = name
-        .strip_prefix("data/tweets/")
-        .and_then(|value| value.strip_suffix(".js"))
-    else {
-        return false;
-    };
-    let bytes = stem.as_bytes();
-    bytes.len() == 7
-        && bytes[0..4].iter().all(u8::is_ascii_digit)
-        && bytes[4] == b'_'
-        && bytes[5..7].iter().all(u8::is_ascii_digit)
-        && matches!(
-            &stem[5..7],
-            "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08" | "09" | "10" | "11" | "12"
-        )
 }
 
 fn unsupported(_: io::Error) -> ImportError {
@@ -180,10 +122,9 @@ struct CentralEntry {
 }
 
 struct CentralScan {
-    has_reddit: bool,
-    has_x: bool,
-    /// Only entries allowlisted for either platform; everything else is
-    /// validated and forgotten.
+    presence: platform::EntryPlatforms,
+    /// Only entries allowlisted for any platform; everything else is validated
+    /// and forgotten.
     allowlisted: Vec<CentralEntry>,
 }
 
@@ -200,8 +141,7 @@ fn scan_central<R: Read + Seek>(reader: &mut R, eocd: &Eocd) -> Result<CentralSc
     let mut reader = BufReader::with_capacity(64 * 1024, reader);
     let mut canonical_names = HashSet::with_capacity(eocd.count);
     let mut scan = CentralScan {
-        has_reddit: false,
-        has_x: false,
+        presence: platform::EntryPlatforms::default(),
         allowlisted: Vec::new(),
     };
     let mut header = [0u8; 46];
@@ -230,11 +170,9 @@ fn scan_central<R: Read + Seek>(reader: &mut R, eocd: &Eocd) -> Result<CentralSc
         if !canonical_names.insert(name_digest(&canonical)) {
             return Err(ImportErrorCode::DuplicateZipEntry.into());
         }
-        let reddit = allowed(ArchivePlatform::Reddit, name);
-        let x = allowed(ArchivePlatform::X, name);
-        scan.has_reddit |= reddit;
-        scan.has_x |= x;
-        if reddit || x {
+        let found = platform::classify(name);
+        scan.presence.merge(found);
+        if found.any_json() {
             scan.allowlisted.push(CentralEntry {
                 name: name.to_owned(),
                 flags,
@@ -293,20 +231,11 @@ impl<R: Read + Seek> SafeArchive<R> {
         }
         let eocd = read_exact_eocd(&mut reader, len)?;
         let central = scan_central(&mut reader, &eocd)?;
-        if central.has_reddit && central.has_x {
-            return Err(ImportErrorCode::AmbiguousArchive.into());
-        }
-        let (declared_present, other_present) = match platform {
-            ArchivePlatform::Reddit => (central.has_reddit, central.has_x),
-            ArchivePlatform::X => (central.has_x, central.has_reddit),
-        };
-        if !declared_present && other_present {
-            return Err(ImportErrorCode::PlatformMismatch.into());
-        }
+        platform::validate_presence(platform, central.presence)?;
         for entry in central
             .allowlisted
             .iter()
-            .filter(|entry| allowed(platform, &entry.name))
+            .filter(|entry| platform::allowed(platform, &entry.name))
         {
             if entry.flags & 1 != 0 {
                 return Err(ImportErrorCode::EncryptedZip.into());
@@ -344,7 +273,7 @@ impl<R: Read + Seek> SafeArchive<R> {
             if !names.insert(name_digest(path)) {
                 return Err(ImportErrorCode::DuplicateZipEntry.into());
             }
-            if allowed(platform, name) {
+            if platform::allowed(platform, name) {
                 if file.encrypted() {
                     return Err(ImportErrorCode::EncryptedZip.into());
                 }
@@ -374,19 +303,6 @@ impl<R: Read + Seek> SafeArchive<R> {
                 });
             }
         }
-        if platform == ArchivePlatform::X {
-            let mut parts: Vec<u32> = selected
-                .iter()
-                .filter_map(|entry| part_number(&entry.name))
-                .collect();
-            if parts.len() > 1 {
-                parts.sort_unstable();
-                if parts.iter().copied().ne(0..parts.len() as u32) {
-                    return Err(ImportErrorCode::UnsupportedFormatVersion.into());
-                }
-                selected.sort_by_key(|entry| part_number(&entry.name).unwrap_or(u32::MAX));
-            }
-        }
         if selected.is_empty() {
             return Err(ImportErrorCode::NoSupportedContent.into());
         }
@@ -396,13 +312,7 @@ impl<R: Read + Seek> SafeArchive<R> {
         {
             return Err(ImportErrorCode::ZipLimitExceeded.into());
         }
-        if platform != ArchivePlatform::X
-            || !selected
-                .iter()
-                .any(|entry| part_number(&entry.name).is_some())
-        {
-            selected.sort_by(|left, right| left.name.cmp(&right.name));
-        }
+        platform::order_selected(platform, &mut selected)?;
         Ok(Self { zip, selected })
     }
 

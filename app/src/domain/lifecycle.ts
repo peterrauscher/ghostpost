@@ -1,5 +1,9 @@
 import type { OnboardingState } from '@/domain/onboarding';
-import type { ArchiveImport, Entitlement } from '@/services/api/types';
+import type {
+  ArchiveImport,
+  Entitlement,
+  PlatformCatalogItem,
+} from '@/services/api/types';
 import type { ScanStatus } from '@/domain/types';
 
 export type LifecycleGate =
@@ -15,6 +19,7 @@ export interface LifecycleInputs {
   /** Signed in without a first name yet (passwordless sign-up gives none). */
   needsName?: boolean;
   onboarding?: OnboardingState;
+  platforms?: readonly PlatformCatalogItem[];
   imports?: ArchiveImport[];
   scan?: ScanStatus | null;
   entitlement?: Entitlement;
@@ -28,8 +33,12 @@ export function deriveLifecycleGate(input: LifecycleInputs): LifecycleGate {
   if (!input.onboarding || input.onboarding.status !== 'completed')
     return 'onboarding';
 
-  const required = input.onboarding.answers.platforms.filter(
-    (platform) => platform === 'reddit' || platform === 'x',
+  const required = input.onboarding.answers.platforms.filter((platform) =>
+    input.platforms
+      ? input.platforms.some(
+          (item) => item.id === platform && item.archiveEnabled,
+        )
+      : true,
   );
 
   const ready = new Set(

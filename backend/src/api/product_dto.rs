@@ -185,14 +185,12 @@ pub struct EntitlementCaps {
 }
 
 pub fn platform_label(platform: &str) -> &'static str {
-    match platform {
-        "x" => "X",
-        "reddit" => "Reddit",
-        "facebook" => "Facebook",
-        "instagram" => "Instagram",
-        "tiktok" => "TikTok",
-        _ => "Unknown",
-    }
+    crate::auth::catalog::platforms_catalog()
+        .platforms
+        .into_iter()
+        .find(|option| option.id == platform)
+        .map(|option| option.label)
+        .unwrap_or("Unknown")
 }
 
 pub fn format_flag_date(dt: DateTime<Utc>) -> String {

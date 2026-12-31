@@ -8,13 +8,12 @@ use crate::blob::{BlobError, BlobStore};
 use crate::domain::content_identity;
 use crate::error::{AppError, AppResult};
 use crate::import::archive::SafeArchive;
-use crate::import::gaps;
 use crate::import::pipeline::{self, ParsedItem};
+use crate::import::platform;
 use crate::import::staging::{self, SpillTarget};
 use crate::import::x::{RecordSink, XItem, XResolver};
 use crate::import::{
-    self, ArchivePlatform, FormatConfidence, FormatFamily, ImportError, ImportErrorCode,
-    NormalizedArchiveRecord,
+    self, ArchivePlatform, FormatConfidence, ImportError, ImportErrorCode, NormalizedArchiveRecord,
 };
 use crate::repository::work_items::WorkItem;
 use hmac::{Hmac, Mac};
@@ -47,14 +46,6 @@ fn blob_error(err: BlobError) -> AppError {
 }
 fn import_error(err: ImportError) -> AppError {
     worker_error(err.code)
-}
-
-fn platform(value: &str) -> Result<ArchivePlatform, ImportError> {
-    match value {
-        "reddit" => Ok(ArchivePlatform::Reddit),
-        "x" => Ok(ArchivePlatform::X),
-        _ => Err(ImportErrorCode::PlatformMismatch.into()),
-    }
 }
 
 fn spool_dir() -> PathBuf {
@@ -492,7 +483,8 @@ pub async fn normalize(
     mac.update(user_id.as_bytes());
     mac.update(&digest);
     let fingerprint = mac.finalize().into_bytes().to_vec();
-    let declared_platform = platform(&declared).map_err(import_error)?;
+    let declared_platform = ArchivePlatform::from_db_str(&declared)
+        .ok_or_else(|| import_error(ImportErrorCode::PlatformMismatch.into()))?;
 
     match claim_fingerprint(
         pool,
@@ -545,29 +537,8 @@ pub async fn normalize(
         .iter()
         .map(|entry| entry.name.as_str())
         .collect();
-    let (family, confidence) = match declared_platform {
-        ArchivePlatform::Reddit => (
-            FormatFamily::RedditGdprCsv,
-            if names.contains(&"posts.csv") {
-                FormatConfidence::Provisional
-            } else {
-                FormatConfidence::Confirmed
-            },
-        ),
-        ArchivePlatform::X => (
-            if names.iter().any(|name| name.starts_with("data/tweets/")) {
-                FormatFamily::XClassic
-            } else {
-                FormatFamily::XGdpr
-            },
-            if names.contains(&"data/manifest.js") {
-                FormatConfidence::Confirmed
-            } else {
-                FormatConfidence::Compatible
-            },
-        ),
-    };
-    let gap_codes: Vec<String> = gaps::coverage_gaps(declared_platform, &names)
+    let (family, confidence) = platform::format_family(declared_platform, &names);
+    let gap_codes: Vec<String> = platform::coverage_gaps(declared_platform, &names)
         .into_iter()
         .map(str::to_owned)
         .collect();
@@ -591,11 +562,17 @@ pub async fn normalize(
     let consumed: Result<(), ImportError> = async {
         while let Some(parsed) = rx.recv().await {
             match parsed {
-                ParsedItem::Reddit(record) => {
+                ParsedItem::Record(record) => {
                     let hmac = content_hmac(&secret, item.tenant_id, &record)?;
-                    staging::stage(pool, item.tenant_id, import_id, &record, &hmac)
-                        .await
-                        .map_err(staging_error)?;
+                    if platform::replace_duplicates(declared_platform) {
+                        staging::stage_replace(pool, item.tenant_id, import_id, &record, &hmac)
+                            .await
+                            .map_err(staging_error)?;
+                    } else {
+                        staging::stage(pool, item.tenant_id, import_id, &record, &hmac)
+                            .await
+                            .map_err(staging_error)?;
+                    }
                 }
                 ParsedItem::X(XItem::Note(note)) => resolver.add_note(note).await?,
                 ParsedItem::X(XItem::Tweet(tweet)) => resolver.add_tweet(tweet, &mut sink).await?,
@@ -897,6 +874,7 @@ pub async fn reject_if_deterministic(
         ImportErrorCode::AmbiguousNoteJoin,
         ImportErrorCode::AmbiguousRevisionOrder,
         ImportErrorCode::ResourceLimit,
+        ImportErrorCode::HtmlExport,
     ]
     .into_iter()
     .find(|candidate| message.contains(candidate.as_str()));
