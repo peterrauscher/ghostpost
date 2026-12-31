@@ -41,7 +41,7 @@ const MAX_REDACTED_TEXT_CHARS: usize = 8_192;
 const MAX_SHARDS_PER_NUMBERED_FAMILY: usize = 2;
 const MAX_PATH_SEGMENTS: usize = 12;
 
-const STRUCTURAL_STRING_VALUES: &[&str] = &["", "Comment", "Time", "Media Owner", "Comment Author"];
+const KNOWN_LABEL_VALUES: &[&str] = &["Caption", "Comment"];
 
 const REDACTION_TRANSFORM_DESCRIPTION: &str = "Per-run keyed HMAC-SHA256 pseudonymization of every string value and unknown object key; plausible timestamps that survive sampling mapped across the run to synthetic ordered values with a random synthetic start and random gaps unrelated to the originals (seconds/milliseconds correspondence and numeric type preserved; implausible and zero sentinels stay 0; mapping not recorded); non-timestamp numbers pseudonymized; known schema keys and structural constants pass through; one sample record per distinct shape; fresh ZIP metadata with fixed timestamps and no comments or extra fields; allowlisted paths only; self-check verifies no raw input string remains.";
 
@@ -102,10 +102,18 @@ const KNOWN_SCHEMA_KEYS: &[&str] = &[
     "comment_author",
     "ig_stories",
     "ig_reels_media",
+    "ig_igtv_media",
     "comments_media_comments",
     "comments_reels_comments",
     "comments",
     "comments_v2",
+    "group_posts_v2",
+    "group_comments_v2",
+    "posts",
+    "archived_posts",
+    "stories",
+    "reels",
+    "status_updates",
     "other_photos_v2",
     "videos_v2",
     "lasso_videos_v2",
@@ -149,15 +157,24 @@ const PATH_CONSTANTS: &[&str] = &[
     "comments_and_reactions",
     "groups",
     "posts",
+    "posts.json",
+    "posts_",
+    "igtv_videos.json",
+    "igtv_videos_",
     "stories.json",
     "reels.json",
     "archived_posts.json",
     "reels_comments.json",
     "comments.json",
+    "post_comments.json",
     "post_comments_",
     "group_posts_and_comments.json",
     "your_comments_in_groups.json",
+    "status_updates.json",
+    "posts_on_other_pages_and_profiles.json",
+    "your_posts__check_ins__photos_and_videos.json",
     "your_posts__check_ins__photos_and_videos_",
+    "your_posts.json",
     "your_posts_",
     "export-root",
     "unknown_key_",
@@ -166,10 +183,18 @@ const PATH_CONSTANTS: &[&str] = &[
 const WRAPPER_KEYS: &[&str] = &[
     "ig_stories",
     "ig_reels_media",
+    "ig_igtv_media",
     "comments_media_comments",
     "comments_reels_comments",
     "comments",
     "comments_v2",
+    "group_posts_v2",
+    "group_comments_v2",
+    "posts",
+    "archived_posts",
+    "stories",
+    "reels",
+    "status_updates",
 ];
 
 const MANIFEST_KEYS: &[&str] = &[
@@ -483,15 +508,6 @@ enum FileKind {
     FacebookGroupComments,
 }
 
-impl FileKind {
-    fn is_numbered(self) -> bool {
-        matches!(
-            self,
-            FileKind::InstagramPosts | FileKind::InstagramComments | FileKind::FacebookPosts
-        )
-    }
-}
-
 #[derive(Debug, Clone)]
 struct CandidateFile {
     input_idx: usize,
@@ -601,9 +617,6 @@ impl RedactionContext {
             } else {
                 " ".to_owned()
             };
-        }
-        if STRUCTURAL_STRING_VALUES.contains(&value) {
-            return value.to_owned();
         }
         let original_len = value.chars().count();
         let mojibake = looks_mojibake(value);
@@ -809,8 +822,16 @@ impl RedactionContext {
                 for (raw_key, value) in entries {
                     let key = self.sanitize_key(&raw_key, path, unknown_paths);
                     let child_path = format!("{path}.{key}");
-                    let value =
-                        self.sanitize_value(value, &child_path, Some(&raw_key), unknown_paths);
+                    let preserve_label = raw_key == "label"
+                        && matches!(
+                            &value,
+                            OrderedValue::String(text) if KNOWN_LABEL_VALUES.contains(&text.as_str())
+                        );
+                    let value = if preserve_label {
+                        value
+                    } else {
+                        self.sanitize_value(value, &child_path, Some(&raw_key), unknown_paths)
+                    };
                     sanitized.push((key, value));
                 }
                 OrderedValue::Object(sanitized)
@@ -1314,128 +1335,108 @@ fn numbered(segment: &str, prefix: &str, suffix: &str) -> Option<u32> {
     (value > 0).then_some(value)
 }
 
-fn match_suffix(suffix: &[String]) -> Option<(Family, FileKind, Option<u32>)> {
-    if let Some(first) = suffix.first() {
-        if first == "your_instagram_activity" && suffix.len() == 3 {
-            let middle = suffix[1].as_str();
-            let file = suffix[2].as_str();
-            if middle == "media" || middle == "content" {
-                if let Some(number) = numbered(file, "posts_", ".json") {
-                    return Some((Family::Instagram, FileKind::InstagramPosts, Some(number)));
-                }
-                match file {
-                    "stories.json" => {
-                        return Some((Family::Instagram, FileKind::InstagramStories, None))
-                    }
-                    "reels.json" => {
-                        return Some((Family::Instagram, FileKind::InstagramReels, None))
-                    }
-                    "archived_posts.json" => {
-                        return Some((Family::Instagram, FileKind::InstagramArchivedPosts, None))
-                    }
-                    _ => {}
-                }
-            }
-            if middle == "comments" {
-                if let Some(number) = numbered(file, "post_comments_", ".json") {
-                    return Some((Family::Instagram, FileKind::InstagramComments, Some(number)));
-                }
-                match file {
-                    "post_comments.json" | "comments.json" | "reels_comments.json" => {
-                        return Some((Family::Instagram, FileKind::InstagramComments, None))
-                    }
-                    _ => {}
-                }
-            }
-        }
-        if first == "content" && suffix.len() == 2 {
-            let file = suffix[1].as_str();
-            if let Some(number) = numbered(file, "posts_", ".json") {
-                return Some((Family::Instagram, FileKind::InstagramPosts, Some(number)));
-            }
-            match file {
-                "stories.json" => {
-                    return Some((Family::Instagram, FileKind::InstagramStories, None))
-                }
-                "reels.json" => return Some((Family::Instagram, FileKind::InstagramReels, None)),
-                "archived_posts.json" => {
-                    return Some((Family::Instagram, FileKind::InstagramArchivedPosts, None))
-                }
-                _ => {}
-            }
-        }
-        if first == "comments" && suffix.len() == 2 {
-            let file = suffix[1].as_str();
-            if let Some(number) = numbered(file, "post_comments_", ".json") {
-                return Some((Family::Instagram, FileKind::InstagramComments, Some(number)));
-            }
-            match file {
-                "post_comments.json" | "comments.json" | "reels_comments.json" => {
-                    return Some((Family::Instagram, FileKind::InstagramComments, None))
-                }
-                _ => {}
-            }
-        }
-        if first == "your_facebook_activity" && suffix.len() == 3 {
-            let middle = suffix[1].as_str();
-            let file = suffix[2].as_str();
-            if middle == "posts" {
-                if let Some(number) =
-                    numbered(file, "your_posts__check_ins__photos_and_videos_", ".json")
-                {
-                    return Some((Family::Facebook, FileKind::FacebookPosts, Some(number)));
-                }
-                if file == "your_posts__check_ins__photos_and_videos.json" {
-                    return Some((Family::Facebook, FileKind::FacebookPosts, None));
-                }
-                if let Some(number) = numbered(file, "your_posts_", ".json") {
-                    return Some((Family::Facebook, FileKind::FacebookPosts, Some(number)));
-                }
-            }
-            if middle == "comments_and_reactions" && file == "comments.json" {
-                return Some((Family::Facebook, FileKind::FacebookComments, None));
-            }
-            if middle == "groups" {
-                match file {
-                    "group_posts_and_comments.json" => {
-                        return Some((Family::Facebook, FileKind::FacebookGroupPosts, None))
-                    }
-                    "your_comments_in_groups.json" => {
-                        return Some((Family::Facebook, FileKind::FacebookGroupComments, None))
-                    }
-                    _ => {}
-                }
-            }
-        }
-        if first == "posts" && suffix.len() == 2 {
-            let file = suffix[1].as_str();
-            if let Some(number) = numbered(file, "your_posts_", ".json") {
-                return Some((Family::Facebook, FileKind::FacebookPosts, Some(number)));
-            }
-            if let Some(number) =
-                numbered(file, "your_posts__check_ins__photos_and_videos_", ".json")
-            {
-                return Some((Family::Facebook, FileKind::FacebookPosts, Some(number)));
-            }
-        }
-        if first == "comments_and_reactions" && suffix.len() == 2 && suffix[1] == "comments.json" {
-            return Some((Family::Facebook, FileKind::FacebookComments, None));
-        }
-        if first == "groups" && suffix.len() == 2 {
-            match suffix[1].as_str() {
-                "group_posts_and_comments.json" => {
-                    return Some((Family::Facebook, FileKind::FacebookGroupPosts, None))
-                }
-                "your_comments_in_groups.json" => {
-                    return Some((Family::Facebook, FileKind::FacebookGroupComments, None))
-                }
-                _ => {}
-            }
-        }
+fn numbered_or_exact(file: &str, exact: &str, prefix: &str) -> Option<Option<u32>> {
+    if file == exact {
+        Some(None)
+    } else {
+        numbered(file, prefix, ".json").map(Some)
     }
-    None
 }
 
+fn instagram_media_file(file: &str) -> Option<(FileKind, Option<u32>)> {
+    if let Some(shard) = numbered_or_exact(file, "posts.json", "posts_") {
+        return Some((FileKind::InstagramPosts, shard));
+    }
+    if let Some(shard) = numbered_or_exact(file, "igtv_videos.json", "igtv_videos_") {
+        return Some((FileKind::InstagramReels, shard));
+    }
+    match file {
+        "archived_posts.json" => Some((FileKind::InstagramArchivedPosts, None)),
+        "stories.json" => Some((FileKind::InstagramStories, None)),
+        "reels.json" => Some((FileKind::InstagramReels, None)),
+        _ => None,
+    }
+}
+
+fn instagram_comments_file(file: &str) -> Option<(FileKind, Option<u32>)> {
+    if let Some(shard) = numbered_or_exact(file, "post_comments.json", "post_comments_") {
+        return Some((FileKind::InstagramComments, shard));
+    }
+    match file {
+        "comments.json" | "reels_comments.json" => Some((FileKind::InstagramComments, None)),
+        _ => None,
+    }
+}
+
+fn facebook_posts_file(file: &str) -> Option<Option<u32>> {
+    if file == "status_updates.json" || file == "posts_on_other_pages_and_profiles.json" {
+        return Some(None);
+    }
+    if let Some(shard) = numbered_or_exact(
+        file,
+        "your_posts__check_ins__photos_and_videos.json",
+        "your_posts__check_ins__photos_and_videos_",
+    ) {
+        return Some(shard);
+    }
+    numbered_or_exact(file, "your_posts.json", "your_posts_")
+}
+
+fn facebook_activity_file(middle: &str, file: &str) -> Option<(Family, FileKind, Option<u32>)> {
+    match middle {
+        "posts" => facebook_posts_file(file)
+            .map(|shard| (Family::Facebook, FileKind::FacebookPosts, shard)),
+        "comments_and_reactions" if file == "comments.json" => {
+            Some((Family::Facebook, FileKind::FacebookComments, None))
+        }
+        "groups" => match file {
+            "group_posts_and_comments.json" => {
+                Some((Family::Facebook, FileKind::FacebookGroupPosts, None))
+            }
+            "your_comments_in_groups.json" => {
+                Some((Family::Facebook, FileKind::FacebookGroupComments, None))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn match_suffix(suffix: &[String]) -> Option<(Family, FileKind, Option<u32>)> {
+    let first = suffix.first()?.as_str();
+    match first {
+        "your_instagram_activity" if suffix.len() == 3 => match suffix[1].as_str() {
+            "media" | "content" => instagram_media_file(&suffix[2])
+                .map(|(kind, shard)| (Family::Instagram, kind, shard)),
+            "comments" => instagram_comments_file(&suffix[2])
+                .map(|(kind, shard)| (Family::Instagram, kind, shard)),
+            _ => None,
+        },
+        "content" if suffix.len() == 2 => {
+            instagram_media_file(&suffix[1]).map(|(kind, shard)| (Family::Instagram, kind, shard))
+        }
+        "comments" if suffix.len() == 2 => instagram_comments_file(&suffix[1])
+            .map(|(kind, shard)| (Family::Instagram, kind, shard)),
+        "your_facebook_activity" if suffix.len() == 3 => {
+            facebook_activity_file(&suffix[1], &suffix[2])
+        }
+        "posts" if suffix.len() == 2 => facebook_posts_file(&suffix[1])
+            .map(|shard| (Family::Facebook, FileKind::FacebookPosts, shard)),
+        "comments_and_reactions" if suffix.len() == 2 && suffix[1] == "comments.json" => {
+            Some((Family::Facebook, FileKind::FacebookComments, None))
+        }
+        "groups" if suffix.len() == 2 => match suffix[1].as_str() {
+            "group_posts_and_comments.json" => {
+                Some((Family::Facebook, FileKind::FacebookGroupPosts, None))
+            }
+            "your_comments_in_groups.json" => {
+                Some((Family::Facebook, FileKind::FacebookGroupComments, None))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
 fn kind_rank(kind: FileKind) -> u8 {
     match kind {
         FileKind::InstagramPosts => 0,
@@ -1736,7 +1737,7 @@ fn discover(inputs: &[PathBuf], ctx: &mut RedactionContext) -> Result<Discovery>
         if !seen_output.insert(output_path.clone()) {
             continue;
         }
-        if candidate.kind.is_numbered() {
+        if candidate.shard_number.is_some() {
             let group_key = format!(
                 "{}:{:?}",
                 candidate.family.manifest_family(),
@@ -1985,7 +1986,7 @@ impl OutputIndex {
         let mut structural_vocab: Vec<String> = Vec::new();
         for item in KNOWN_SCHEMA_KEYS
             .iter()
-            .chain(STRUCTURAL_STRING_VALUES.iter())
+            .chain(KNOWN_LABEL_VALUES.iter())
             .chain(PATH_CONSTANTS.iter())
             .chain(CATEGORY_LABELS.iter())
             .chain(WRAPPER_KEYS.iter())
@@ -3261,6 +3262,119 @@ mod tests {
     }
 
     #[test]
+    fn preserves_only_contextual_parser_constants_and_matches_parser_paths() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let input = dir.path().join("raw.zip");
+        fs::write(
+            &input,
+            zip_bytes(
+                &[
+                    (
+                        "your_instagram_activity/media/posts.json",
+                        br#"[{"title":"Caption","creation_timestamp":1700000000,"label_values":[{"label":"Caption","value":"Secret caption"},{"label":"Comment","value":"Comment","timestamp":1700000000}]}]"#,
+                    ),
+                    (
+                        "your_instagram_activity/media/igtv_videos_1.json",
+                        br#"{"ig_igtv_media":[{"media":[{"uri":"media/igtv/secret.mp4","title":"Secret IGTV"}]}]}"#,
+                    ),
+                    (
+                        "your_instagram_activity/media/archived_posts.json",
+                        br#"{"archived_posts":[{"title":"Secret archived"}]}"#,
+                    ),
+                    (
+                        "your_instagram_activity/media/stories.json",
+                        br#"{"stories":[{"title":"Secret story"}]}"#,
+                    ),
+                    (
+                        "your_instagram_activity/media/reels.json",
+                        br#"{"reels":[{"title":"Secret reel"}]}"#,
+                    ),
+                    (
+                        "your_facebook_activity/posts/your_posts.json",
+                        br#"[{"timestamp":1700000010,"data":[{"post":"Secret FB post"}]}]"#,
+                    ),
+                    (
+                        "your_facebook_activity/posts/status_updates.json",
+                        br#"{"status_updates":[{"timestamp":1700000011,"data":[{"post":"Secret status"}]}]}"#,
+                    ),
+                    (
+                        "posts/posts_on_other_pages_and_profiles.json",
+                        br#"[{"timestamp":1700000012,"data":[{"post":"Secret other page"}]}]"#,
+                    ),
+                    (
+                        "your_facebook_activity/groups/group_posts_and_comments.json",
+                        br#"{"group_posts_v2":[{"timestamp":1700000013,"data":[{"post":"Secret group post"}]}]}"#,
+                    ),
+                    (
+                        "your_facebook_activity/groups/your_comments_in_groups.json",
+                        br#"{"group_comments_v2":[{"timestamp":1700000014,"data":[{"comment":{"comment":"Secret group comment"}}]}]}"#,
+                    ),
+                    (
+                        "your_facebook_activity/comments_and_reactions/comments.json",
+                        br#"{"comments_v2":[{"timestamp":1700000015,"data":[{"comment":{"comment":"Secret comment"}}]}]}"#,
+                    ),
+                ],
+                None,
+            ),
+        )
+        .expect("write");
+        let (output, _manifest) = run_to_temp(&[input], dir.path(), "constants").expect("run");
+        let (names, values, manifest) = read_zip_json(&output);
+        for expected in [
+            "your_instagram_activity/media/posts.json",
+            "your_instagram_activity/media/igtv_videos_1.json",
+            "your_instagram_activity/media/archived_posts.json",
+            "your_instagram_activity/media/stories.json",
+            "your_instagram_activity/media/reels.json",
+            "your_facebook_activity/posts/your_posts.json",
+            "your_facebook_activity/posts/status_updates.json",
+            "posts/posts_on_other_pages_and_profiles.json",
+            "your_facebook_activity/groups/group_posts_and_comments.json",
+            "your_facebook_activity/groups/your_comments_in_groups.json",
+            "your_facebook_activity/comments_and_reactions/comments.json",
+        ] {
+            assert!(
+                names.iter().any(|name| name == expected),
+                "missing {expected} in {names:?}"
+            );
+        }
+        let serialized = serde_json::to_string(&values).expect("serialize");
+        for wrapper in [
+            "ig_igtv_media",
+            "archived_posts",
+            "stories",
+            "reels",
+            "status_updates",
+            "group_posts_v2",
+            "group_comments_v2",
+            "comments_v2",
+        ] {
+            assert!(serialized.contains(wrapper), "missing wrapper {wrapper}");
+        }
+        assert!(!serialized.contains("Secret"));
+        let index = names
+            .iter()
+            .position(|name| name == "your_instagram_activity/media/posts.json")
+            .expect("posts output");
+        let posts: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&values[index]).expect("serialize"))
+                .expect("json");
+        let record = &posts[0];
+        assert_ne!(
+            record["title"], "Caption",
+            "user text must be pseudonymized"
+        );
+        assert_eq!(record["label_values"][0]["label"], "Caption");
+        assert_eq!(record["label_values"][1]["label"], "Comment");
+        assert_ne!(record["label_values"][0]["value"], "Secret caption");
+        assert_ne!(
+            record["label_values"][1]["value"], "Comment",
+            "known label constants pass only in a label field"
+        );
+        assert!(!manifest.contains("Secret"));
+    }
+
+    #[test]
     fn unrecognized_json_counts_and_missing_categories_are_reported_without_names_in_output() {
         let dir = tempfile::tempdir().expect("tempdir");
         let input = dir.path().join("raw.zip");
@@ -3274,6 +3388,10 @@ mod tests {
                     ),
                     (
                         "your_instagram_activity/media/igtv_videos.json",
+                        br#"{"ig_igtv_media":[{"media":[{"uri":"media/igtv/secret.mp4","title":"Secret IGTV caption"}]}]}"#,
+                    ),
+                    (
+                        "your_instagram_activity/media/unknown_ig_new.json",
                         br#"[{"title":"Secret IG unknown"}]"#,
                     ),
                     (
@@ -3308,7 +3426,7 @@ mod tests {
         })
         .expect("run");
         let (names, values, manifest) = read_zip_json(&output);
-        assert_eq!(names.len(), 1);
+        assert_eq!(names.len(), 2);
         let manifest_json: serde_json::Value =
             serde_json::from_str(&manifest).expect("manifest json");
         assert_eq!(manifest_json["unrecognizedJsonCounts"]["InstagramJson"], 1);
@@ -3321,7 +3439,6 @@ mod tests {
             &vec![
                 serde_json::json!("archived_posts"),
                 serde_json::json!("stories"),
-                serde_json::json!("reels"),
                 serde_json::json!("comments"),
             ]
         );
@@ -3338,12 +3455,13 @@ mod tests {
         );
         let serialized = serde_json::to_string(&values).expect("serialize");
         for raw in [
-            "igtv_videos.json",
+            "unknown_ig_new.json",
             "unknown_new.json",
             "thread.json",
             "other.json",
             "ads.json",
             "._igtv_videos.json",
+            "Secret IGTV caption",
             "Secret IG unknown",
             "Secret FB unknown",
             "Secret DM ignored",
