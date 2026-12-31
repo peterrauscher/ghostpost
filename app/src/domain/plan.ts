@@ -25,6 +25,15 @@ export function planLimitsText(entitlement?: Entitlement) {
   return `${platforms} · ${posts}`;
 }
 
+/** The pre-scan summary; caps use the plan limit across the whole scan. */
+export function scanSummaryText(totalPosts: number, postLimit: number | null) {
+  if (postLimit === null || totalPosts <= postLimit) {
+    return `We'll check all ${formatCount(totalPosts)} ${totalPosts === 1 ? 'post' : 'posts'}.`;
+  }
+
+  return `We'll check your ${formatCount(postLimit)} most recent ${postLimit === 1 ? 'post' : 'posts'} out of ${formatCount(totalPosts)}.`;
+}
+
 /** The progress line for a partial scan; legacy and complete scans get none. */
 export function postCheckProgress(
   scanned?: number | null,

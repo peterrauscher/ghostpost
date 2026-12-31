@@ -136,9 +136,7 @@ export default function ReviewScreen() {
           ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
           ListEmptyComponent={
             <AppText color={colors.muted} align="center">
-              {partialLabel
-                ? `No flagged posts in this filter — ${partialLabel}.`
-                : 'No flagged posts in this filter.'}
+              No flagged posts in this filter.
             </AppText>
           }
           renderItem={({ item }) => (

@@ -119,6 +119,7 @@ pub struct RiskSummary {
 #[serde(rename_all = "camelCase")]
 pub struct DashboardResponse {
     pub user: UserBrief,
+    pub scan_id: Option<Uuid>,
     pub audit_headline: String,
     pub focus_areas: Vec<FocusArea>,
     pub flagged_preview: Vec<FlaggedPostResponse>,

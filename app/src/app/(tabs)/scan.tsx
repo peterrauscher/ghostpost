@@ -18,9 +18,10 @@ import { InlineError } from '@/components/primitives/InlineError';
 import { PendingMark } from '@/components/primitives/PendingMark';
 import { PlatformIcon } from '@/components/PlatformIcon';
 import { formatCount } from '@/domain/format';
-import { planLimitsText, planName } from '@/domain/plan';
+import { planLimitsText, planName, scanSummaryText } from '@/domain/plan';
 import {
   useCoverageQuery,
+  useDashboardQuery,
   useOnboardingQuery,
   useStartScanMutation,
   useSubmitOnboardingMutation,
@@ -115,6 +116,7 @@ export default function ScanTabScreen() {
   const onboarding = useOnboardingQuery();
   const lifecycle = useLifecycle();
   const coverage = useCoverageQuery();
+  const dashboard = useDashboardQuery();
   const startScan = useStartScanMutation();
   const save = useSubmitOnboardingMutation();
   const reportFailure = useFailureToast();
@@ -176,12 +178,9 @@ export default function ScanTabScreen() {
   const postLimit = entitlement?.capabilities.postLimit ?? null;
 
   const totalPosts = selected.reduce(
-    (sum, id) => sum + (coverageByPlatform.get(id)?.itemCount ?? 0),
+    (sum, id) => sum + (coverageByPlatform.get(id)?.eligibleCount ?? 0),
     0,
   );
-
-  const checkedPosts =
-    postLimit === null ? totalPosts : Math.min(postLimit, totalPosts);
 
   const entitlementLoadFailed = lifecycle.entitlementLoadFailed;
   const planReady = entitlement !== undefined;
@@ -193,6 +192,7 @@ export default function ScanTabScreen() {
     selected.every((id) => coverageByPlatform.has(id));
 
   const summaryReady = planReady && countReady;
+  const hasFinishedScan = dashboard.data?.scanId != null;
 
   const allReady =
     selected.length > 0 && selected.every((id) => readyPlatforms.has(id));
@@ -743,7 +743,7 @@ export default function ScanTabScreen() {
           ) : null}
           {summaryReady && selected.length > 0 ? (
             <AppText variant="caption" color={colors.muted}>
-              {`We'll check ${formatCount(checkedPosts)} of ${formatCount(totalPosts)} posts. Results will show the new scan.`}
+              {`${scanSummaryText(totalPosts, postLimit)}${hasFinishedScan ? ' Your dashboard will then show this scan instead of your last one.' : ''}`}
             </AppText>
           ) : null}
           {onboarding.data ? <InlineError message={actionError} /> : null}

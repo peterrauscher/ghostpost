@@ -11,7 +11,7 @@ use ghostpost_backend::scan::llm::stub::StubDeterministicProvider;
 use ghostpost_backend::scan::llm::{
     ScanCompletionRequest, ScanCompletionResponse, ScanLlmError, ScanLlmProvider,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -504,8 +504,8 @@ WHERE f.tenant_id = $1 AND f.scan_id = $2
     assert_eq!(dashboard["totalEligiblePostCount"], 150);
     let headline = dashboard["auditHeadline"].as_str().expect("headline");
     assert!(
-        headline.starts_with("100 of 150 posts checked"),
-        "partial dashboard headline must lead with progress: {headline}"
+        headline.contains("in the 100 we checked"),
+        "partial dashboard headline must describe the checked slice: {headline}"
     );
 
     let review = call(
@@ -658,7 +658,7 @@ VALUES ($1, $2, 'single', 'test', true, 1, NULL, NULL)
     assert_eq!(dashboard["totalEligiblePostCount"], 150);
     let headline = dashboard["auditHeadline"].as_str().expect("headline");
     assert!(
-        !headline.contains("posts checked"),
+        !headline.contains("we checked"),
         "a complete scan must not read as partial: {headline}"
     );
 
@@ -795,7 +795,7 @@ async fn free_beta_boundary_at_100_and_101_posts_with_no_flags() {
     assert!(!first["auditHeadline"]
         .as_str()
         .expect("headline")
-        .contains("posts checked"));
+        .contains("we checked"));
     assert_eq!(first["risk"]["level"], "none");
     assert!(first["flaggedPreview"].as_array().unwrap().is_empty());
 
@@ -853,7 +853,7 @@ async fn free_beta_boundary_at_100_and_101_posts_with_no_flags() {
     assert_eq!(second["scannedPostCount"], 100);
     assert_eq!(second["totalEligiblePostCount"], 101);
     let headline = second["auditHeadline"].as_str().expect("headline");
-    assert!(headline.contains("100 of 101 posts checked"), "{headline}");
+    assert_eq!(headline, "no flagged posts in the 100 we checked");
     assert_eq!(second["risk"]["level"], "none");
     assert!(second["flaggedPreview"].as_array().unwrap().is_empty());
 
@@ -1071,4 +1071,197 @@ VALUES ($1, $2, 'sevenDay', 'test', true, 1, NULL, NULL, now() - interval '2 day
     let (status, created) = create_scan_via_api(&app, &mut jar, &csrf, &[import]).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{created}");
     assert_eq!(created["postLimit"], 100);
+}
+
+async fn x_coverage(app: &axum::Router, jar: &mut CookieJar) -> Value {
+    let response = call(app, Method::GET, "/v1/coverage", Some(jar), &[], None).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.text());
+    response.json()["platforms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["platform"] == "x")
+        .cloned()
+        .expect("x coverage")
+}
+
+#[tokio::test]
+#[ignore = "requires migrated local Postgres"]
+async fn scan_and_coverage_share_eligibility_and_skipped_rows_do_not_count() {
+    ensure_migrated().await;
+    scan_worker_env();
+    let pool = app_pool().await;
+    let mock = Arc::new(MockWorkos::new());
+    let app = build_app(pool.clone(), mock.clone(), KEY_K1_JSON);
+
+    // Paid scan: 10 real posts plus 5 whitespace-only rows that Rust trim()
+    // would skip. The skipped rows must not count or use a slot.
+    let mut paid_jar = CookieJar::new();
+    let paid_workos = unique_workos_id("scan_limit_eligible_paid");
+    login_web(&app, &mock, &mut paid_jar, &paid_workos).await;
+    let (paid_tenant, paid_user) = tenant_user(&pool, &paid_workos).await;
+    fixtures::upsert(
+        &pool,
+        paid_tenant,
+        paid_user,
+        &["college_apps".into()],
+        &["negativity".into()],
+        &["x".into()],
+    )
+    .await
+    .expect("paid onboarding");
+    sqlx::query(
+        r#"
+INSERT INTO entitlement_grants (
+  tenant_id, user_id, product_key, grant_source, review_access,
+  rescan_limit, platform_limit, post_limit
+)
+VALUES ($1, $2, 'single', 'test', true, 1, NULL, NULL)
+"#,
+    )
+    .bind(paid_tenant)
+    .bind(paid_user)
+    .execute(&pool)
+    .await
+    .expect("paid grant");
+    let paid_import = ready_import(&pool, paid_tenant, paid_user, "x").await;
+    for index in 0..10 {
+        seed_dated_item(
+            &pool,
+            paid_tenant,
+            paid_user,
+            "x",
+            paid_import,
+            format!("paid-valid-{index:03}"),
+            "ok",
+            index,
+        )
+        .await;
+    }
+    for (index, body) in ["", "   ", "\t\n", "\u{00A0}", "\u{2003}"]
+        .iter()
+        .enumerate()
+    {
+        seed_dated_item(
+            &pool,
+            paid_tenant,
+            paid_user,
+            "x",
+            paid_import,
+            format!("paid-skipped-{index:03}"),
+            body,
+            -1 - index as i32,
+        )
+        .await;
+    }
+    let paid_coverage = x_coverage(&app, &mut paid_jar).await;
+    assert_eq!(paid_coverage["itemCount"], 15);
+    assert_eq!(paid_coverage["eligibleCount"], 10);
+
+    let paid_csrf = fetch_csrf(&app, &mut paid_jar).await;
+    let (status, created) =
+        create_scan_via_api(&app, &mut paid_jar, &paid_csrf, &[paid_import]).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{created}");
+    assert!(created["postLimit"].is_null());
+    let paid_scan = Uuid::parse_str(created["id"].as_str().expect("scan id")).expect("uuid");
+    run_scan(&pool, paid_tenant, paid_scan).await;
+    let paid_counts: (Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT scanned_post_count, total_eligible_post_count FROM scans WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(paid_tenant)
+    .bind(paid_scan)
+    .fetch_one(&pool)
+    .await
+    .expect("paid scan counts");
+    assert_eq!(paid_counts, (Some(10), Some(10)));
+    assert_eq!(paid_coverage["eligibleCount"], 10);
+    let paid_dashboard = call(
+        &app,
+        Method::GET,
+        &format!("/v1/dashboard?scanId={paid_scan}"),
+        Some(&mut paid_jar),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(
+        paid_dashboard.status,
+        StatusCode::OK,
+        "{}",
+        paid_dashboard.text()
+    );
+    let paid_dashboard = paid_dashboard.json();
+    let paid_headline = paid_dashboard["auditHeadline"].as_str().expect("headline");
+    assert!(!paid_headline.contains("we checked"), "{paid_headline}");
+    assert_eq!(paid_dashboard["risk"]["level"], "none");
+    let paid_review = call(
+        &app,
+        Method::GET,
+        &format!("/v1/flags?scanId={paid_scan}"),
+        Some(&mut paid_jar),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(paid_review.status, StatusCode::OK, "{}", paid_review.text());
+    let paid_review = paid_review.json();
+    assert_eq!(paid_review["scannedPostCount"], 10);
+    assert_eq!(paid_review["totalEligiblePostCount"], 10);
+
+    // Free scan: 105 real posts plus 5 skipped rows. It checks 100 real posts
+    // and reports 105 eligible, matching coverage's eligibleCount.
+    let mut free_jar = CookieJar::new();
+    let free_workos = unique_workos_id("scan_limit_eligible_free");
+    login_web(&app, &mock, &mut free_jar, &free_workos).await;
+    let (free_tenant, free_user, free_csrf) =
+        create_free_beta_scan(&pool, &app, &mut free_jar, &free_workos).await;
+    let free_import = ready_import(&pool, free_tenant, free_user, "x").await;
+    for index in 0..105 {
+        seed_dated_item(
+            &pool,
+            free_tenant,
+            free_user,
+            "x",
+            free_import,
+            format!("free-valid-{index:03}"),
+            "ok",
+            index,
+        )
+        .await;
+    }
+    for (index, body) in ["", "   ", "\t\n", "\u{00A0}", "\u{2003}"]
+        .iter()
+        .enumerate()
+    {
+        seed_dated_item(
+            &pool,
+            free_tenant,
+            free_user,
+            "x",
+            free_import,
+            format!("free-skipped-{index:03}"),
+            body,
+            -1 - index as i32,
+        )
+        .await;
+    }
+    let free_coverage = x_coverage(&app, &mut free_jar).await;
+    assert_eq!(free_coverage["itemCount"], 110);
+    assert_eq!(free_coverage["eligibleCount"], 105);
+    let (status, created) =
+        create_scan_via_api(&app, &mut free_jar, &free_csrf, &[free_import]).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{created}");
+    assert_eq!(created["postLimit"], 100);
+    let free_scan = Uuid::parse_str(created["id"].as_str().expect("scan id")).expect("uuid");
+    run_scan(&pool, free_tenant, free_scan).await;
+    let free_counts: (Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT scanned_post_count, total_eligible_post_count FROM scans WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(free_tenant)
+    .bind(free_scan)
+    .fetch_one(&pool)
+    .await
+    .expect("free scan counts");
+    assert_eq!(free_counts, (Some(100), Some(105)));
+    assert_eq!(free_coverage["eligibleCount"], 105);
 }

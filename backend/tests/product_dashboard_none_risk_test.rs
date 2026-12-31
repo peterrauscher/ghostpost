@@ -54,6 +54,7 @@ RETURNING id
     .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.text());
     let body = res.json();
+    assert_eq!(body["scanId"], scan_id.to_string());
     assert_eq!(body["risk"]["level"], "none");
     assert_eq!(body["risk"]["flaggedCount"], 0);
     assert_eq!(body["risk"]["gaugeSweep"], 0);

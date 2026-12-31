@@ -250,9 +250,7 @@ function Dashboard() {
         <FlaggedPostsCard count={count}>
           {data.flaggedPreview.length === 0 ? (
             <AppText variant="caption" color={colors.muted}>
-              {partialLabel
-                ? `No flagged posts found — ${partialLabel}.`
-                : 'No flagged posts to review.'}
+              No flagged posts to review.
             </AppText>
           ) : (
             data.flaggedPreview.map((post) => (

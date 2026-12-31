@@ -109,13 +109,14 @@ pub async fn dashboard(
     let scanned_post_count = scan.as_ref().and_then(|s| s.scanned_post_count);
     let total_eligible_post_count = scan.as_ref().and_then(|s| s.total_eligible_post_count);
     let partial = post_check_label(scanned_post_count, total_eligible_post_count);
+    let checked = format_count(scanned_post_count.unwrap_or(0));
     let audit_headline = match (partial, flagged_count) {
-        (Some(progress), 0) => format!("{progress} — no flagged posts found"),
-        (Some(progress), 1) => {
-            format!("{progress} — we found 1 post that could raise red flags")
+        (Some(_), 0) => format!("no flagged posts in the {checked} we checked"),
+        (Some(_), 1) => {
+            format!("1 post in the {checked} we checked could raise red flags")
         }
-        (Some(progress), count) => format!(
-            "{progress} — we found {} posts that could raise red flags",
+        (Some(_), count) => format!(
+            "{} posts in the {checked} we checked could raise red flags",
             format_count(count)
         ),
         (None, 0) => "no flagged posts found".into(),
@@ -147,6 +148,7 @@ pub async fn dashboard(
     let greeting_name = user.greeting().unwrap_or_else(|| name.to_lowercase());
 
     Ok(Json(DashboardResponse {
+        scan_id: scan.as_ref().map(|s| s.id),
         user: UserBrief {
             id: user.id,
             name,

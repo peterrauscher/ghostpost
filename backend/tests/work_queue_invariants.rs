@@ -420,3 +420,115 @@ SELECT EXISTS (
         "onboarding_profiles must UNIQUE (tenant_id, user_id)"
     );
 }
+
+#[tokio::test]
+#[ignore]
+async fn exhausted_scan_work_items_fail_their_scans() {
+    let _queue = queue_guard().await;
+    ensure_migrated().await;
+    let pool = app_pool().await;
+    drain_pending(&pool).await;
+    let (tenant_id, user_id) = seed_tenant_user(&pool).await;
+
+    let stale_scan = fixtures::create_scan(&pool, tenant_id, user_id)
+        .await
+        .expect("stale scan");
+    let stale_item = fixtures::enqueue(
+        &pool,
+        tenant_id,
+        Some(user_id),
+        "scan_posts",
+        json!({ "scanId": stale_scan.id }),
+        None,
+        0,
+        1,
+    )
+    .await
+    .expect("stale scan work item");
+    let claimed = queue::claim_one(&pool, "dead-worker", Duration::from_secs(1))
+        .await
+        .expect("claim")
+        .expect("scan item");
+    assert_eq!(claimed.id, stale_item.id);
+    sqlx::query(
+        "UPDATE work_items SET lease_expires_at = now() - interval '1 minute' WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(stale_item.id)
+    .execute(&pool)
+    .await
+    .expect("expire lease");
+
+    let (pending_tenant, pending_user) = seed_tenant_user(&pool).await;
+    let pending_scan = fixtures::create_scan(&pool, pending_tenant, pending_user)
+        .await
+        .expect("pending scan");
+    let pending_item = fixtures::enqueue(
+        &pool,
+        pending_tenant,
+        Some(pending_user),
+        "scan_posts",
+        json!({ "scanId": pending_scan.id }),
+        None,
+        0,
+        1,
+    )
+    .await
+    .expect("pending scan work item");
+    sqlx::query(
+        "UPDATE work_items SET status='pending', attempt_count=max_attempts, run_after=now() WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(pending_tenant)
+    .bind(pending_item.id)
+    .execute(&pool)
+    .await
+    .expect("exhaust pending item");
+
+    let (failed, stale) = sweeper::sweep_once(&pool).await.expect("sweep");
+    assert!(failed >= 1);
+    assert!(stale >= 1);
+
+    for (scan_tenant, scan_id, item_id) in [
+        (tenant_id, stale_scan.id, stale_item.id),
+        (pending_tenant, pending_scan.id, pending_item.id),
+    ] {
+        let work = fixtures::get(&pool, scan_tenant, item_id)
+            .await
+            .expect("load work item")
+            .expect("work item");
+        assert_eq!(work.status, "failed");
+        let scan: (String, Option<String>, bool) = sqlx::query_as(
+            "SELECT status, error_code, finished_at IS NOT NULL FROM scans WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(scan_tenant)
+        .bind(scan_id)
+        .fetch_one(&pool)
+        .await
+        .expect("scan row");
+        assert_eq!(scan.0, "failed");
+        assert!(scan.1.is_some());
+        assert!(scan.2);
+        let active: i64 = sqlx::query_scalar(
+            "SELECT count(*)::bigint FROM scans WHERE tenant_id=$1 AND status IN ('queued', 'running')",
+        )
+        .bind(scan_tenant)
+        .fetch_one(&pool)
+        .await
+        .expect("active scans");
+        assert_eq!(active, 0, "failed scan must not block a new scan");
+        let stalled = ghostpost_backend::scan::persist::update_scan_progress(
+            &pool,
+            scan_tenant,
+            scan_id,
+            "running",
+            "scanning",
+            5,
+            None,
+        )
+        .await;
+        assert!(
+            stalled.is_err(),
+            "a stalled worker must not reopen a swept failed scan"
+        );
+    }
+}

@@ -90,6 +90,7 @@ export interface ArchiveImport {
 export interface CoveragePlatform {
   platform: PlatformId;
   itemCount: number;
+  eligibleCount: number;
   undatedCount: number;
   earliest: string | null;
   latest: string | null;

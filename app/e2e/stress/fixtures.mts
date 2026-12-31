@@ -389,6 +389,7 @@ export function makeData(state: State, screen: string) {
               {
                 platform: 'x',
                 itemCount: 1,
+                eligibleCount: 1,
                 undatedCount: 1,
                 earliest: null,
                 latest: null,
@@ -402,6 +403,7 @@ export function makeData(state: State, screen: string) {
                 {
                   platform: 'x',
                   itemCount: 2000,
+                  eligibleCount: 2000,
                   undatedCount: 0,
                   earliest: '2012-01-01T00:00:00Z',
                   latest: '2025-12-31T23:59:59Z',
@@ -410,6 +412,7 @@ export function makeData(state: State, screen: string) {
                 {
                   platform: 'reddit',
                   itemCount: 1496,
+                  eligibleCount: 1496,
                   undatedCount: 0,
                   earliest: '2014-05-05T00:00:00Z',
                   latest: '2025-12-31T23:59:59Z',
@@ -423,6 +426,7 @@ export function makeData(state: State, screen: string) {
                   {
                     platform: 'x',
                     itemCount: 1_234_567,
+                    eligibleCount: 1_234_567,
                     undatedCount: 42,
                     earliest: '2006-03-21T00:00:00Z',
                     latest: '2026-12-31T23:59:59Z',
@@ -431,6 +435,7 @@ export function makeData(state: State, screen: string) {
                   {
                     platform: 'reddit',
                     itemCount: 2,
+                    eligibleCount: 2,
                     undatedCount: 2,
                     earliest: null,
                     latest: null,
@@ -444,6 +449,7 @@ export function makeData(state: State, screen: string) {
                     {
                       platform: 'x',
                       itemCount: 642,
+                      eligibleCount: 642,
                       undatedCount: 0,
                       earliest: '2012-01-01T00:00:00Z',
                       latest: '2025-12-31T23:59:59Z',
@@ -452,6 +458,7 @@ export function makeData(state: State, screen: string) {
                     {
                       platform: 'reddit',
                       itemCount: 642,
+                      eligibleCount: 642,
                       undatedCount: 0,
                       earliest: '2014-05-05T00:00:00Z',
                       latest: '2025-12-31T23:59:59Z',
@@ -464,6 +471,7 @@ export function makeData(state: State, screen: string) {
                     {
                       platform: 'x',
                       itemCount: 12,
+                      eligibleCount: 12,
                       undatedCount: 0,
                       earliest: '2019-01-15T12:00:00Z',
                       latest: '2025-12-31T23:30:00Z',
@@ -472,6 +480,7 @@ export function makeData(state: State, screen: string) {
                     {
                       platform: 'reddit',
                       itemCount: 84,
+                      eligibleCount: 84,
                       undatedCount: 0,
                       earliest: '2017-06-01T08:00:00Z',
                       latest: '2025-11-20T17:45:00Z',
@@ -558,15 +567,25 @@ export function makeData(state: State, screen: string) {
     const baseHeadline =
       count === 0
         ? 'no flagged posts found'
-        : `we found ${count} ${count === 1 ? 'post' : 'posts'} that could raise red flags`;
+        : `we found ${number(count)} ${count === 1 ? 'post' : 'posts'} that could raise red flags`;
 
-    const progress = partialLabel(state);
+    const partial = partialLabel(state) !== null;
+    const checked = number(scanTotals[state].scanned);
+
+    const auditHeadline = !partial
+      ? baseHeadline
+      : count === 0
+        ? `no flagged posts in the ${checked} we checked`
+        : count === 1
+          ? `1 post in the ${checked} we checked could raise red flags`
+          : `${number(count)} posts in the ${checked} we checked could raise red flags`;
 
     return {
       user,
+      scanId,
       focusAreas,
       flaggedPreview: preview,
-      auditHeadline: progress ? `${progress} — ${baseHeadline}` : baseHeadline,
+      auditHeadline,
       risk: {
         level: count === 0 ? 'none' : 'high',
         flaggedCount: count,

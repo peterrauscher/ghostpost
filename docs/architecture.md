@@ -391,7 +391,10 @@ runs on the result.
   deleted/removed tombstones and items linked only to deleted/cancelled
   imports), the post-date range, the undated count and the gaps still present
   across all ready imports whose gaps are known (a complete re-import clears an
-  earlier partial import's gap).
+  earlier partial import's gap). `itemCount` is the imported-items figure;
+  `eligibleCount` applies the shared scan eligibility predicate (non-empty
+  text after Unicode trim, accepted authorship, readable state) so the Scan
+  screen's pre-start total matches the scan's `totalEligiblePostCount`.
 - `POST /v1/flags/{id}/review-actions` accepts one of `resolve`, `archive`,
   `keep`, or `delete_local`. It locks the flag, checks that `expectedStatus`
   equals the current status (optimistic concurrency), and writes a

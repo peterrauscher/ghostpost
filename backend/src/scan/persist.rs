@@ -215,7 +215,7 @@ pub async fn update_scan_succeeded_tx(
     tenant_id: Uuid,
     scan_id: Uuid,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
+    let result = sqlx::query(
         r#"
 UPDATE scans
 SET status = 'succeeded',
@@ -224,13 +224,16 @@ SET status = 'succeeded',
     error_code = NULL,
     finished_at = now(),
     updated_at = now()
-WHERE tenant_id = $1 AND id = $2
+WHERE tenant_id = $1 AND id = $2 AND status IN ('queued', 'running')
 "#,
     )
     .bind(tenant_id)
     .bind(scan_id)
     .execute(&mut **tx)
     .await?;
+    if result.rows_affected() == 0 {
+        return Err(sqlx::Error::RowNotFound);
+    }
     Ok(())
 }
 
@@ -248,7 +251,7 @@ SET status = 'failed',
     error_code = COALESCE(error_code, 'worker_failed'),
     finished_at = now(),
     updated_at = now()
-WHERE tenant_id = $1 AND id = $2
+WHERE tenant_id = $1 AND id = $2 AND status IN ('queued', 'running')
 "#,
     )
     .bind(tenant_id)
@@ -267,7 +270,7 @@ pub async fn update_scan_progress(
     progress: i32,
     error_code: Option<&str>,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
+    let result = sqlx::query(
         r#"
 UPDATE scans
 SET status = $3,
@@ -276,7 +279,7 @@ SET status = $3,
     error_code = COALESCE($6, error_code),
     finished_at = CASE WHEN $3 IN ('succeeded', 'failed', 'cancelled') THEN now() ELSE finished_at END,
     updated_at = now()
-WHERE tenant_id = $1 AND id = $2
+WHERE tenant_id = $1 AND id = $2 AND status IN ('queued', 'running')
 "#,
     )
     .bind(tenant_id)
@@ -287,5 +290,8 @@ WHERE tenant_id = $1 AND id = $2
     .bind(error_code)
     .execute(pool)
     .await?;
+    if result.rows_affected() == 0 {
+        return Err(sqlx::Error::RowNotFound);
+    }
     Ok(())
 }

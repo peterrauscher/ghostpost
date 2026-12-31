@@ -93,6 +93,7 @@ export interface RiskSummary {
 
 export interface DashboardData {
   user: UserProfile;
+  scanId?: string | null;
   auditHeadline: string;
   focusAreas: FocusArea[];
   flaggedPreview: FlaggedPost[];
