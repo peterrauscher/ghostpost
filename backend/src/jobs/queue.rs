@@ -78,16 +78,20 @@ RETURNING wi.tenant_id, wi.subject_user_id, wi.id, wi.kind, wi.payload, wi.dedup
         finished_at: row.finished_at,
     };
 
-    sqlx::query!(
+    // `attempt_number` is the history ordinal, not the failure budget.
+    // `defer` refunds `attempt_count`, so reusing it here would collide with
+    // the attempt row recorded for the deferred claim.
+    sqlx::query(
         r#"
 INSERT INTO work_item_attempts (tenant_id, work_item_id, attempt_number, lease_owner)
-VALUES ($1, $2, $3, $4)
+SELECT $1, $2, COALESCE(MAX(attempt_number), 0) + 1, $3
+FROM work_item_attempts
+WHERE tenant_id = $1 AND work_item_id = $2
 "#,
-        item.tenant_id,
-        item.id,
-        item.attempt_count,
-        lease_owner,
     )
+    .bind(item.tenant_id)
+    .bind(item.id)
+    .bind(lease_owner)
     .execute(&mut **tx)
     .await?;
 
@@ -124,8 +128,9 @@ WHERE tenant_id = $1
 }
 
 /// Puts a running item back to `pending` after `delay_secs` without spending
-/// the attempt (waiting on another item is not a failure). The attempt row is
-/// closed as `retry`. Returns false on a lease fence miss.
+/// the attempt budget (waiting on another item is not a failure). The attempt
+/// row is closed as `retry`; the next claim records the next history number.
+/// Returns false on a lease fence miss.
 pub async fn defer(
     pool: &PgPool,
     tenant_id: Uuid,
