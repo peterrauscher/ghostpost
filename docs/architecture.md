@@ -242,7 +242,13 @@ uploads the same file twice, the second import links to the first import's
 content (`finish_duplicate`) and copies its format metadata and
 `coverage_gaps`. A legacy ready holder whose readable items have no stored post
 date or whose `coverage_gaps` is `NULL` is reparsed once instead: the
-fingerprint moves to the new import, which fills dates and computes gaps.
+fingerprint moves to the new import, which fills dates and computes gaps. The
+new import records the holder in `reparse_of_import_id`, which makes the commit
+merge-only: it refreshes existing rows and never inserts a missing logical ID
+(posts purged before identifiers existed stay gone). The link persists after a
+successful commit; rejection, failure, cancellation or deletion returns the
+fingerprint to the still-ready holder so the next identical upload stays
+merge-only.
 
 **Coverage gaps.** At parse time the worker records which allowlisted content
 sections were actually absent in `archive_imports.coverage_gaps`: Reddit

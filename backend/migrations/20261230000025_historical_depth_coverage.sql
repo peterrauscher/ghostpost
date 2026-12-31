@@ -8,8 +8,12 @@ ALTER TABLE content_items
 
 -- Known gaps in the archive's allowlisted content sections, per import.
 -- NULL means never computed (imports that predate this column).
+-- `reparse_of_import_id` links a legacy-holder reparse to its holder; it has no
+-- foreign key so a deleted holder or account purge can never block import or
+-- account deletion.
 ALTER TABLE archive_imports
-  ADD COLUMN IF NOT EXISTS coverage_gaps text[];
+  ADD COLUMN IF NOT EXISTS coverage_gaps text[],
+  ADD COLUMN IF NOT EXISTS reparse_of_import_id uuid;
 
 DO $$
 BEGIN

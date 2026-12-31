@@ -517,10 +517,10 @@ export default function ScanTabScreen() {
             dropzoneTitle = 'Retry upload';
             dropzoneHint = `Choose a fresh ${label} export.`;
           } else if (ready) {
-            dropzoneTitle = 'Replace ZIP';
+            dropzoneTitle = 'Add newer ZIP';
             dropzoneHint = `Choose a newer ${label} export.`;
             dropzoneCaption =
-              'You can scan the uploaded archive without replacing it.';
+              'A newer export merges with what is already imported.';
           } else if (!isSelected) {
             dropzoneTitle = adding ? `Adding ${label}…` : `Add ${label}`;
             dropzoneHint = 'Include this platform in your scan.';
@@ -566,7 +566,7 @@ export default function ScanTabScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={
                   isSelected
-                    ? `${ready ? 'Replace' : 'Choose'} ${label} ZIP export`
+                    ? `${ready ? 'Add newer' : 'Choose'} ${label} ZIP export`
                     : `Add ${label}`
                 }
                 accessibilityHint={

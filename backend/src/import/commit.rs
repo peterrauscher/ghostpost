@@ -21,11 +21,13 @@ const COMMIT_PAGE: i64 = 1_000;
 /// Locks the import and the running work item that holds its lease. No row
 /// means the lease was lost and nothing may be published.
 const LEASE_FENCE_SQL: &str = r#"
-SELECT a.user_id, a.platform
+SELECT a.user_id, a.platform, a.reparse_of_import_id
 FROM work_items w
 JOIN archive_imports a
   ON a.tenant_id = w.tenant_id AND a.id = (w.payload->>'import_id')::uuid
 WHERE w.tenant_id = $1 AND a.id = $2 AND w.lease_owner = $3 AND w.status = 'running'
+  AND a.status NOT IN ('deleting', 'deleted', 'cancelled')
+  AND a.cancel_requested_at IS NULL
 FOR UPDATE
 "#;
 
@@ -191,14 +193,18 @@ fn should_replace(
     existing: &ExistingContent,
     record: &StagedRecord,
     existing_state: Option<&str>,
-    incoming_tombstone: bool,
 ) -> bool {
     if existing_state == Some("deleted") {
-        return incoming_tombstone
-            && revision_order(
-                existing.source_revision_id.as_deref(),
-                &record.source_revision_id,
-            ) != Some(Ordering::Less);
+        // `deleted` is terminal, but a newer (or equal) deletion revision still
+        // advances the stored revision; older or unknown ordering keeps it.
+        return record.state == "deleted"
+            && matches!(
+                revision_order(
+                    existing.source_revision_id.as_deref(),
+                    &record.source_revision_id,
+                ),
+                Some(Ordering::Less | Ordering::Equal)
+            );
     }
     // A source deletion is terminal. A `[removed]` row follows the same
     // unknown-order rule as active content: an archive cannot tell which side
@@ -273,15 +279,19 @@ pub async fn commit_staged_with_keys(
     // Same lock order as purge and account purge: tenant content first, rows second.
     content_identity::lock_tenant_content(&mut tx, tenant_id).await?;
 
-    let lease: Option<(Uuid, String)> = sqlx::query_as(LEASE_FENCE_SQL)
+    let lease: Option<(Uuid, String, Option<Uuid>)> = sqlx::query_as(LEASE_FENCE_SQL)
         .bind(tenant_id)
         .bind(import_id)
         .bind(lease_owner)
         .fetch_optional(&mut *tx)
         .await?;
-    let Some((user_id, import_platform)) = lease else {
+    let Some((user_id, import_platform, reparse_of)) = lease else {
         return Ok(false);
     };
+    // A legacy-holder reparse keeps the holder in `reparse_of_import_id`. It
+    // may only refresh content that still exists; missing rows may have been
+    // purged before identifiers existed and must never be re-inserted.
+    let merge_only = reparse_of.is_some();
 
     let configured_versions: HashSet<i16> = keys.iter().map(|key| key.version).collect();
     let mut tombstones: Tombstones = HashSet::new();
@@ -343,6 +353,7 @@ pub async fn commit_staged_with_keys(
                 keys,
                 &mut tombstones,
                 &mut existing,
+                merge_only,
             )
             .await?
             {
@@ -392,6 +403,7 @@ async fn publish_record(
     keys: &[ArchiveKey],
     tombstones: &mut Tombstones,
     existing: &mut HashMap<String, ExistingContent>,
+    merge_only: bool,
 ) -> AppResult<Option<Uuid>> {
     let record = &row.record_json.0;
     let platform = record.platform.as_str();
@@ -431,7 +443,7 @@ async fn publish_record(
 
         let existing_state = prior.content_state.as_deref();
         let existing_tombstoned = matches!(existing_state, Some("deleted" | "removed"));
-        let replace = should_replace(&prior, record, existing_state, incoming_tombstone);
+        let replace = should_replace(&prior, record, existing_state);
 
         // Lock/hide flags before touching content, matching delete_local's
         // flag-then-content lock order.
@@ -444,10 +456,32 @@ async fn publish_record(
         }
 
         let content_item_id = if replace {
+            // A source deletion is terminal even when its revision is older or
+            // unorderable, but it must never move `source_revision_id` (or the
+            // canonical link) backwards.
+            let order = revision_order(
+                prior.source_revision_id.as_deref(),
+                &record.source_revision_id,
+            );
+            let preserve_existing_revision =
+                record.state == "deleted" && matches!(order, Some(Ordering::Greater) | None);
+            let effective_revision_id = if preserve_existing_revision {
+                prior
+                    .source_revision_id
+                    .as_deref()
+                    .unwrap_or(record.source_revision_id.as_str())
+            } else {
+                record.source_revision_id.as_str()
+            };
+            let effective_source_url = if preserve_existing_revision {
+                None
+            } else {
+                source_url.as_deref()
+            };
             let id = sqlx::query_scalar(UPDATE_CONTENT_ITEM_SQL)
                 .bind(tenant_id)
                 .bind(prior.id)
-                .bind(&record.source_revision_id)
+                .bind(effective_revision_id)
                 .bind(&record.title)
                 .bind(&record.body)
                 .bind(&record.record_type)
@@ -456,7 +490,7 @@ async fn publish_record(
                 .bind(&record.text_format)
                 .bind(&record.state)
                 .bind(&row.content_hmac)
-                .bind(source_url.as_deref())
+                .bind(effective_source_url)
                 .bind(record.created_at)
                 .fetch_one(&mut *conn)
                 .await?;
@@ -465,7 +499,7 @@ async fn publish_record(
                 ExistingContent {
                     id,
                     source_logical_id: logical_id.to_owned(),
-                    source_revision_id: Some(record.source_revision_id.clone()),
+                    source_revision_id: Some(effective_revision_id.to_owned()),
                     content_state: Some(record.state.clone()),
                     content_created_at: prior.content_created_at.or(record.created_at),
                     text_format: Some(record.text_format.clone()),
@@ -496,6 +530,9 @@ async fn publish_record(
 
         Ok(Some(content_item_id))
     } else {
+        if merge_only {
+            return Ok(None);
+        }
         let content_item_id = sqlx::query_scalar(INSERT_CONTENT_ITEM_SQL)
             .bind(tenant_id)
             .bind(import_id)

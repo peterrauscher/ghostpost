@@ -9,6 +9,11 @@
 
 use sqlx::PgPool;
 use tracing::info;
+use uuid::Uuid;
+
+use super::archive_import::return_fingerprint_to_holder;
+
+type CancelImportRow = (Uuid, Uuid, Option<Uuid>, Option<Vec<u8>>, Option<i16>);
 
 pub async fn recover_once(pool: &PgPool) -> Result<(u64, u64, u64), sqlx::Error> {
     let mut tx = pool.begin().await?;
@@ -90,19 +95,45 @@ WHERE cancel_requested_at IS NULL
     .await?
     .rows_affected();
 
-    let imports_cancel = sqlx::query(
+    let to_cancel: Vec<CancelImportRow> = sqlx::query_as(
         r#"
+SELECT tenant_id, id, reparse_of_import_id, archive_fingerprint, fingerprint_key_version
+FROM archive_imports
+WHERE cancel_requested_at IS NOT NULL
+  AND status IN ('queued', 'parsing', 'normalizing')
+FOR UPDATE
+"#,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut imports_cancel = 0u64;
+    for (tenant_id, id, holder, fingerprint, key_version) in to_cancel {
+        let updated = sqlx::query(
+            r#"
 UPDATE archive_imports
 SET status = 'cancelled',
     finished_at = COALESCE(finished_at, now()),
     updated_at = now()
-WHERE cancel_requested_at IS NOT NULL
+WHERE tenant_id = $1 AND id = $2
   AND status IN ('queued', 'parsing', 'normalizing')
 "#,
-    )
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+        )
+        .bind(tenant_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if updated == 0 {
+            continue;
+        }
+        imports_cancel += 1;
+        if let (Some(holder), Some(fingerprint), Some(key_version)) =
+            (holder, fingerprint, key_version)
+        {
+            return_fingerprint_to_holder(&mut tx, tenant_id, id, holder, &fingerprint, key_version)
+                .await?;
+        }
+    }
 
     tx.commit().await?;
 

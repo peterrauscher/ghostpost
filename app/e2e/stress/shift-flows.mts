@@ -238,7 +238,7 @@ export const flows: Flow[] = [
     },
     async steps(page, mark) {
       const choose = button(page, 'Choose X (Twitter) ZIP export');
-      const replace = button(page, 'Replace X (Twitter) ZIP export');
+      const addNewer = button(page, 'Add newer X (Twitter) ZIP export');
       await visible(choose);
       await mark('upload-before', { choose });
       await chooseZip(page, choose);
@@ -254,8 +254,8 @@ export const flows: Flow[] = [
       await mark('uploading', { choose });
       await visible(text(page, 'Verifying and processing archive…'));
       await mark('verifying-upload', { choose });
-      await visible(replace);
-      await mark('upload-ready', { replace });
+      await visible(addNewer);
+      await mark('upload-ready', { addNewer });
     },
   },
   {
@@ -272,7 +272,7 @@ export const flows: Flow[] = [
         processing: button(page, 'Choose X (Twitter) ZIP export'),
       });
       await chooseZip(page, retry);
-      await visible(button(page, 'Replace Reddit ZIP export'));
+      await visible(button(page, 'Add newer Reddit ZIP export'));
     },
   },
   {

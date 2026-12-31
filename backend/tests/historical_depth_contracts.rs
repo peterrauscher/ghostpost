@@ -8,8 +8,10 @@ use common::blob::InMemoryBlobStore;
 use common::fixtures;
 use common::*;
 use ghostpost_backend::domain::content_identity::{self, ArchiveKey};
-use ghostpost_backend::jobs::archive_import::{normalize, NormalizeOutcome};
-use ghostpost_backend::jobs::purge_content;
+use ghostpost_backend::jobs::archive_import::{
+    fail_terminal, normalize, reject_if_deterministic, NormalizeOutcome,
+};
+use ghostpost_backend::jobs::{cancel, purge_content};
 use ghostpost_backend::repository::work_items::WorkItem;
 use hmac::{Hmac, Mac};
 use serde_json::json;
@@ -78,6 +80,34 @@ fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
 
 fn x_zip(tweets: &str) -> Vec<u8> {
     zip(&[("data/tweets.js", tweets.as_bytes())])
+}
+
+/// Builds a complete X edit chain whose only surviving revision is `ids.last()`.
+fn x_edit_archive(ids: &[&str], deleted: bool) -> Vec<u8> {
+    let chain = serde_json::to_string(ids).unwrap();
+    let records: Vec<String> = ids
+        .iter()
+        .map(|id| {
+            if deleted {
+                format!(
+                    r#"{{"tweet":{{"id_str":"{id}","created_at":"Thu Jul 23 12:00:00 +0000 2026","edit_control":{{"edit_tweet_ids":{chain}}}}}}}"#
+                )
+            } else {
+                format!(
+                    r#"{{"tweet":{{"id_str":"{id}","full_text":"body {id}","created_at":"Thu Jul 23 12:00:00 +0000 2026","edit_control":{{"edit_tweet_ids":{chain}}}}}}}"#
+                )
+            }
+        })
+        .collect();
+    let body = records.join(",\n");
+    if deleted {
+        zip(&[(
+            "data/deleted-tweets.js",
+            format!("window.YTD.deleted_tweets.part0 = [{body}]").as_bytes(),
+        )])
+    } else {
+        x_zip(&format!("window.YTD.tweets.part0 = [{body}]"))
+    }
 }
 
 fn reddit_zip(entries: &[(&str, &str)]) -> Vec<u8> {
@@ -205,6 +235,45 @@ async fn link_import(pool: &PgPool, tenant_id: Uuid, import_id: Uuid, content_id
     .execute(pool)
     .await
     .expect("link content");
+}
+
+/// A legacy ready holder with two comments: `c1` still exists without a date,
+/// while `c2` was purged before deleted-content identifiers existed.
+async fn legacy_holder_with_purged_missing_post(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    user_id: Uuid,
+) -> (Uuid, Vec<u8>, Uuid) {
+    let archive = reddit_zip(&[(
+        "comments.csv",
+        "id,permalink,date,subreddit,parent,body\n\
+         c1,/r/s/comments/p1/title/c1,2025-12-05 22:34:00 UTC,s,t3_p1,existing body\n\
+         c2,/r/s/comments/p1/title/c2,2025-12-05 22:35:00 UTC,s,t3_p1,purged body\n",
+    )]);
+    let holder = ready_import(pool, tenant_id, user_id, "reddit").await;
+    let existing = seed_content(
+        pool,
+        tenant_id,
+        user_id,
+        "reddit",
+        "c1",
+        "c1",
+        "existing body",
+        None,
+    )
+    .await;
+    link_import(pool, tenant_id, holder, existing).await;
+    let fp = fingerprint(tenant_id, user_id, &archive);
+    sqlx::query(
+        "UPDATE archive_imports SET archive_fingerprint=$3,fingerprint_key_version=7,coverage_gaps=NULL WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .bind(&fp)
+    .execute(pool)
+    .await
+    .unwrap();
+    (holder, archive, existing)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1503,6 +1572,1029 @@ async fn reddit_removed_sentinel_follows_unknown_order() {
         ("removed".into(), None),
         "an unorderable active archive keeps the existing removed row"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires migrated local Postgres"]
+async fn deleted_revisions_only_advance_with_newer_or_equal_order() {
+    let _env = env_guard().await;
+    let _keys = EnvRestore::set("ARCHIVE_FINGERPRINT_KEYS", KEY_V7);
+    let pool = migrated_pool().await;
+    let (tenant_id, user_id) = new_user(&pool).await;
+    let blob = Arc::new(InMemoryBlobStore::default());
+
+    normalize_archive(
+        &pool,
+        &blob,
+        tenant_id,
+        user_id,
+        "x",
+        x_edit_archive(&["50", "100", "200"], false),
+        "\"etag-active-200\"",
+    )
+    .await;
+    let state = |pool: PgPool, tenant_id: Uuid| async move {
+        sqlx::query_as::<_, (String, String, Option<String>)>(
+            "SELECT content_state,source_revision_id,body FROM content_items WHERE tenant_id=$1 AND source_logical_id='50'",
+        )
+        .bind(tenant_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(
+        state(pool.clone(), tenant_id).await,
+        ("active".into(), "200".into(), Some("body 200".into()))
+    );
+
+    normalize_archive(
+        &pool,
+        &blob,
+        tenant_id,
+        user_id,
+        "x",
+        x_edit_archive(&["50", "100"], true),
+        "\"etag-deleted-older\"",
+    )
+    .await;
+    assert_eq!(
+        state(pool.clone(), tenant_id).await,
+        ("deleted".into(), "200".into(), None),
+        "an older source deletion keeps the newer revision"
+    );
+
+    normalize_archive(
+        &pool,
+        &blob,
+        tenant_id,
+        user_id,
+        "x",
+        x_edit_archive(&["50", "100", "300"], true),
+        "\"etag-deleted-newer\"",
+    )
+    .await;
+    assert_eq!(
+        state(pool.clone(), tenant_id).await,
+        ("deleted".into(), "300".into(), None),
+        "a newer source deletion advances the stored revision"
+    );
+
+    normalize_archive(
+        &pool,
+        &blob,
+        tenant_id,
+        user_id,
+        "x",
+        x_edit_archive(&["50", "100", "250"], true),
+        "\"etag-deleted-oldest\"",
+    )
+    .await;
+    assert_eq!(
+        state(pool, tenant_id).await,
+        ("deleted".into(), "300".into(), None),
+        "an older source deletion never moves the revision backwards"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires migrated local Postgres"]
+async fn legacy_reparse_updates_existing_content_and_never_inserts_purged_missing_rows() {
+    let _env = env_guard().await;
+    let _keys = EnvRestore::set("ARCHIVE_FINGERPRINT_KEYS", KEY_V7);
+    let pool = migrated_pool().await;
+    let (tenant_id, user_id) = new_user(&pool).await;
+    let blob = Arc::new(InMemoryBlobStore::default());
+    let (holder, archive, existing) =
+        legacy_holder_with_purged_missing_post(&pool, tenant_id, user_id).await;
+
+    let reparse = normalize_archive(
+        &pool,
+        &blob,
+        tenant_id,
+        user_id,
+        "reddit",
+        archive,
+        "\"etag-legacy-reparse\"",
+    )
+    .await;
+    let holder_state: (Option<Vec<u8>>, Option<Vec<String>>) = sqlx::query_as(
+        "SELECT archive_fingerprint,coverage_gaps FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(holder_state, (None, None));
+    let reparse_state: (Option<Uuid>, Option<Vec<String>>, Option<i32>) = sqlx::query_as(
+        "SELECT reparse_of_import_id,coverage_gaps,item_count FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(reparse)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(reparse_state.0, Some(holder));
+    assert_eq!(reparse_state.1, Some(vec!["reddit_posts_missing".into()]));
+    assert_eq!(reparse_state.2, Some(1));
+
+    let date: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT content_created_at FROM content_items WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(existing)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        date.expect("reparse fills the existing date").to_rfc3339(),
+        "2025-12-05T22:34:00+00:00"
+    );
+    let missing: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM content_items WHERE tenant_id=$1 AND source_logical_id='c2'",
+    )
+    .bind(tenant_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(missing, 0, "a reparse never re-inserts a purged post");
+    let identifiers: i64 =
+        sqlx::query_scalar("SELECT count(*)::bigint FROM deleted_content_keys WHERE tenant_id=$1")
+            .bind(tenant_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        identifiers, 0,
+        "missing rows get no identifier because absence has many causes"
+    );
+    let linked: Vec<String> = sqlx::query_scalar(
+        "SELECT c.source_logical_id FROM archive_import_content_items l JOIN content_items c ON c.tenant_id=l.tenant_id AND c.id=l.content_item_id WHERE l.tenant_id=$1 AND l.import_id=$2 ORDER BY c.source_logical_id",
+    )
+    .bind(tenant_id)
+    .bind(reparse)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(linked, vec!["c1".to_string()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires migrated local Postgres"]
+async fn legacy_reparse_restriction_survives_worker_retry() {
+    let _env = env_guard().await;
+    let _keys = EnvRestore::set("ARCHIVE_FINGERPRINT_KEYS", KEY_V7);
+    let pool = migrated_pool().await;
+    let (tenant_id, user_id) = new_user(&pool).await;
+    let blob = Arc::new(InMemoryBlobStore::default());
+    let (holder, archive, existing) =
+        legacy_holder_with_purged_missing_post(&pool, tenant_id, user_id).await;
+    let (import_id, key, job) = queued_import(
+        &pool,
+        tenant_id,
+        user_id,
+        "reddit",
+        &archive,
+        "\"etag-retry\"",
+        "owner",
+    )
+    .await;
+    blob.put(key, "\"etag-retry\"", "application/zip", archive.clone());
+    let fp = fingerprint(tenant_id, user_id, &archive);
+    sqlx::query(
+        "UPDATE archive_imports SET archive_fingerprint=NULL,fingerprint_key_version=NULL WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE archive_imports SET status='parsing',archive_fingerprint=$3,fingerprint_key_version=7,reparse_of_import_id=$4 WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(import_id)
+    .bind(&fp)
+    .bind(holder)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        normalize(&pool, blob.clone(), &job, "owner").await.unwrap(),
+        NormalizeOutcome::Completed
+    );
+    let state: (String, Option<Uuid>, Option<Vec<u8>>) = sqlx::query_as(
+        "SELECT status,reparse_of_import_id,archive_fingerprint FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(import_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(state.0, "ready");
+    assert_eq!(state.1, Some(holder));
+    assert_eq!(state.2, Some(fp));
+    let missing: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM content_items WHERE tenant_id=$1 AND source_logical_id='c2'",
+    )
+    .bind(tenant_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(missing, 0, "the retry still never inserts the purged post");
+    let date: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT content_created_at FROM content_items WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(existing)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        date.expect("retry fills the existing date").to_rfc3339(),
+        "2025-12-05T22:34:00+00:00"
+    );
+    let identifiers: i64 =
+        sqlx::query_scalar("SELECT count(*)::bigint FROM deleted_content_keys WHERE tenant_id=$1")
+            .bind(tenant_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(identifiers, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires migrated local Postgres"]
+async fn failed_legacy_reparse_returns_fingerprint_before_next_upload() {
+    let _env = env_guard().await;
+    let _keys = EnvRestore::set("ARCHIVE_FINGERPRINT_KEYS", KEY_V7);
+    let pool = migrated_pool().await;
+    let (tenant_id, user_id) = new_user(&pool).await;
+    let blob = Arc::new(InMemoryBlobStore::default());
+    let (holder, archive, existing) =
+        legacy_holder_with_purged_missing_post(&pool, tenant_id, user_id).await;
+    let (import_id, key, job) = queued_import(
+        &pool,
+        tenant_id,
+        user_id,
+        "reddit",
+        &archive,
+        "\"etag-failed\"",
+        "owner",
+    )
+    .await;
+    blob.put(key, "\"etag-failed\"", "application/zip", archive.clone());
+    let fp = fingerprint(tenant_id, user_id, &archive);
+    sqlx::query(
+        "UPDATE archive_imports SET archive_fingerprint=NULL,fingerprint_key_version=NULL WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE archive_imports SET status='parsing',archive_fingerprint=$3,fingerprint_key_version=7,reparse_of_import_id=$4 WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(import_id)
+    .bind(&fp)
+    .bind(holder)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    fail_terminal(&pool, blob.clone(), &job).await.unwrap();
+    let failed: (String, Option<Vec<u8>>, Option<Uuid>) = sqlx::query_as(
+        "SELECT status,archive_fingerprint,reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(import_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(failed, ("failed".into(), None, None));
+    let holder_fp: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT archive_fingerprint FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(holder_fp, Some(fp.clone()));
+
+    let next = normalize_archive(
+        &pool,
+        &blob,
+        tenant_id,
+        user_id,
+        "reddit",
+        archive,
+        "\"etag-after-failed\"",
+    )
+    .await;
+    let next_state: (Option<Uuid>, Option<Vec<String>>) = sqlx::query_as(
+        "SELECT reparse_of_import_id,coverage_gaps FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(next)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(next_state.0, Some(holder));
+    assert_eq!(next_state.1, Some(vec!["reddit_posts_missing".into()]));
+    let missing: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM content_items WHERE tenant_id=$1 AND source_logical_id='c2'",
+    )
+    .bind(tenant_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(missing, 0, "the next upload stays merge-only");
+    let date: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT content_created_at FROM content_items WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(existing)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        date.expect("next upload fills the existing date")
+            .to_rfc3339(),
+        "2025-12-05T22:34:00+00:00"
+    );
+    let identifiers: i64 =
+        sqlx::query_scalar("SELECT count(*)::bigint FROM deleted_content_keys WHERE tenant_id=$1")
+            .bind(tenant_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(identifiers, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires migrated local Postgres"]
+async fn cancelled_legacy_reparse_returns_fingerprint_before_next_upload() {
+    let _env = env_guard().await;
+    let _keys = EnvRestore::set("ARCHIVE_FINGERPRINT_KEYS", KEY_V7);
+    let pool = migrated_pool().await;
+    let (tenant_id, user_id) = new_user(&pool).await;
+    let blob = Arc::new(InMemoryBlobStore::default());
+    let (holder, archive, existing) =
+        legacy_holder_with_purged_missing_post(&pool, tenant_id, user_id).await;
+    let (import_id, key, _job) = queued_import(
+        &pool,
+        tenant_id,
+        user_id,
+        "reddit",
+        &archive,
+        "\"etag-cancel\"",
+        "owner",
+    )
+    .await;
+    blob.put(key, "\"etag-cancel\"", "application/zip", archive.clone());
+    let fp = fingerprint(tenant_id, user_id, &archive);
+    sqlx::query(
+        "UPDATE archive_imports SET archive_fingerprint=NULL,fingerprint_key_version=NULL WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE archive_imports SET status='parsing',archive_fingerprint=$3,fingerprint_key_version=7,reparse_of_import_id=$4,cancel_requested_at=now() WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(import_id)
+    .bind(&fp)
+    .bind(holder)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let (_, _, imports_cancel) = cancel::recover_once(&pool).await.unwrap();
+    assert!(imports_cancel >= 1);
+    let cancelled: (String, Option<Vec<u8>>, Option<Uuid>) = sqlx::query_as(
+        "SELECT status,archive_fingerprint,reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(import_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(cancelled, ("cancelled".into(), None, None));
+    let holder_fp: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT archive_fingerprint FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(holder_fp, Some(fp));
+
+    let next = normalize_archive(
+        &pool,
+        &blob,
+        tenant_id,
+        user_id,
+        "reddit",
+        archive,
+        "\"etag-after-cancel\"",
+    )
+    .await;
+    let missing: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM content_items WHERE tenant_id=$1 AND source_logical_id='c2'",
+    )
+    .bind(tenant_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(missing, 0, "the next upload stays merge-only");
+    let date: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT content_created_at FROM content_items WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(existing)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        date.expect("next upload fills the existing date")
+            .to_rfc3339(),
+        "2025-12-05T22:34:00+00:00"
+    );
+    let next_state: Option<Uuid> = sqlx::query_scalar(
+        "SELECT reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(next)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(next_state, Some(holder));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires migrated local Postgres"]
+async fn deleting_successful_legacy_reparse_returns_fingerprint_to_holder() {
+    let _env = env_guard().await;
+    let _keys = EnvRestore::set("ARCHIVE_FINGERPRINT_KEYS", KEY_V7);
+    let pool = migrated_pool().await;
+    let blob = Arc::new(InMemoryBlobStore::default());
+    let mock = Arc::new(MockWorkos::new());
+    let app = build_app_with_blob_store(pool.clone(), mock.clone(), KEY_K1_JSON, blob.clone());
+    let mut jar = CookieJar::new();
+    let workos = unique_workos_id("depth_reparse_delete");
+    login_web(&app, &mock, &mut jar, &workos).await;
+    let tenant_id: Uuid = sqlx::query_scalar("SELECT tenant_id FROM users WHERE workos_user_id=$1")
+        .bind(&workos)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE workos_user_id=$1")
+        .bind(&workos)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    fixtures::grant_free_beta(&pool, tenant_id, user_id)
+        .await
+        .unwrap();
+
+    let (holder, archive, existing) =
+        legacy_holder_with_purged_missing_post(&pool, tenant_id, user_id).await;
+    let reparse = normalize_archive(
+        &pool,
+        &blob,
+        tenant_id,
+        user_id,
+        "reddit",
+        archive.clone(),
+        "\"etag-reparse-delete\"",
+    )
+    .await;
+    let reparse_fp: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT archive_fingerprint FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(reparse)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(reparse_fp.is_some());
+    let link: Option<Uuid> = sqlx::query_scalar(
+        "SELECT reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(reparse)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(link, Some(holder));
+
+    let csrf = fetch_csrf(&app, &mut jar).await;
+    let mut headers = web_mutation_headers(&csrf);
+    headers.push((
+        "idempotency-key",
+        format!("delete-reparse-{}", Uuid::new_v4()),
+    ));
+    let deleted = call(
+        &app,
+        Method::DELETE,
+        &format!("/v1/archive-imports/{reparse}"),
+        Some(&mut jar),
+        &headers,
+        None,
+    )
+    .await;
+    assert_eq!(deleted.status, StatusCode::ACCEPTED, "{}", deleted.text());
+
+    let after: (String, Option<Vec<u8>>, Option<Uuid>) = sqlx::query_as(
+        "SELECT status,archive_fingerprint,reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(reparse)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(after, ("deleting".into(), None, None));
+    let holder_fp: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT archive_fingerprint FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(holder_fp, reparse_fp);
+
+    let mut holder_headers = web_mutation_headers(&csrf);
+    holder_headers.push((
+        "idempotency-key",
+        format!("delete-legacy-holder-{}", Uuid::new_v4()),
+    ));
+    let deleted_holder = call(
+        &app,
+        Method::DELETE,
+        &format!("/v1/archive-imports/{holder}"),
+        Some(&mut jar),
+        &holder_headers,
+        None,
+    )
+    .await;
+    assert_eq!(
+        deleted_holder.status,
+        StatusCode::ACCEPTED,
+        "{}",
+        deleted_holder.text()
+    );
+    let holder_after: (String, Option<Vec<u8>>, Option<Uuid>) = sqlx::query_as(
+        "SELECT status,archive_fingerprint,reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        holder_after,
+        ("deleting".into(), reparse_fp.clone(), Some(holder))
+    );
+
+    let next = normalize_archive(
+        &pool,
+        &blob,
+        tenant_id,
+        user_id,
+        "reddit",
+        archive,
+        "\"etag-after-reparse-delete\"",
+    )
+    .await;
+    let missing: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM content_items WHERE tenant_id=$1 AND source_logical_id='c2'",
+    )
+    .bind(tenant_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        missing, 0,
+        "deleting the reparse does not re-insert the purged post"
+    );
+    let next_link: Option<Uuid> = sqlx::query_scalar(
+        "SELECT reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(next)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(next_link, Some(holder));
+    let date: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT content_created_at FROM content_items WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(existing)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        date.expect("next upload fills the existing date")
+            .to_rfc3339(),
+        "2025-12-05T22:34:00+00:00"
+    );
+    let identifiers: i64 =
+        sqlx::query_scalar("SELECT count(*)::bigint FROM deleted_content_keys WHERE tenant_id=$1")
+            .bind(tenant_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(identifiers, 0);
+    let holder_guard: (Option<Vec<u8>>, Option<Uuid>) = sqlx::query_as(
+        "SELECT archive_fingerprint,reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(holder_guard, (None, None));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires migrated local Postgres"]
+async fn rejected_legacy_reparse_returns_fingerprint_before_next_upload() {
+    let _env = env_guard().await;
+    let _keys = EnvRestore::set("ARCHIVE_FINGERPRINT_KEYS", KEY_V7);
+    let pool = migrated_pool().await;
+    let (tenant_id, user_id) = new_user(&pool).await;
+    let blob = Arc::new(InMemoryBlobStore::default());
+    let (holder, archive, existing) =
+        legacy_holder_with_purged_missing_post(&pool, tenant_id, user_id).await;
+    let (import_id, key, job) = queued_import(
+        &pool,
+        tenant_id,
+        user_id,
+        "reddit",
+        &archive,
+        "\"etag-rejected\"",
+        "owner",
+    )
+    .await;
+    blob.put(key, "\"etag-rejected\"", "application/zip", archive.clone());
+    let fp = fingerprint(tenant_id, user_id, &archive);
+    sqlx::query(
+        "UPDATE archive_imports SET archive_fingerprint=NULL,fingerprint_key_version=NULL WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE archive_imports SET status='parsing',archive_fingerprint=$3,fingerprint_key_version=7,reparse_of_import_id=$4 WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(import_id)
+    .bind(&fp)
+    .bind(holder)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert!(reject_if_deterministic(
+        &pool,
+        blob.clone(),
+        &job,
+        "archive rejected: invalid_record"
+    )
+    .await
+    .unwrap());
+    let rejected: (String, Option<Vec<u8>>, Option<Uuid>) = sqlx::query_as(
+        "SELECT status,archive_fingerprint,reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(import_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rejected, ("rejected".into(), None, None));
+    let holder_fp: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT archive_fingerprint FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(holder_fp, Some(fp));
+
+    let next = normalize_archive(
+        &pool,
+        &blob,
+        tenant_id,
+        user_id,
+        "reddit",
+        archive,
+        "\"etag-after-rejected\"",
+    )
+    .await;
+    let next_state: Option<Uuid> = sqlx::query_scalar(
+        "SELECT reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(next)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(next_state, Some(holder));
+    let missing: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM content_items WHERE tenant_id=$1 AND source_logical_id='c2'",
+    )
+    .bind(tenant_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(missing, 0, "the next upload stays merge-only");
+    let date: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT content_created_at FROM content_items WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(existing)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        date.expect("next upload fills the existing date")
+            .to_rfc3339(),
+        "2025-12-05T22:34:00+00:00"
+    );
+    let identifiers: i64 =
+        sqlx::query_scalar("SELECT count(*)::bigint FROM deleted_content_keys WHERE tenant_id=$1")
+            .bind(tenant_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(identifiers, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires migrated local Postgres"]
+async fn failed_reparse_with_deleted_holder_keeps_merge_only_guard() {
+    let _env = env_guard().await;
+    let _keys = EnvRestore::set("ARCHIVE_FINGERPRINT_KEYS", KEY_V7);
+    let pool = migrated_pool().await;
+    let (tenant_id, user_id) = new_user(&pool).await;
+    let blob = Arc::new(InMemoryBlobStore::default());
+    let (holder, archive, existing) =
+        legacy_holder_with_purged_missing_post(&pool, tenant_id, user_id).await;
+    let (import_id, key, job) = queued_import(
+        &pool,
+        tenant_id,
+        user_id,
+        "reddit",
+        &archive,
+        "\"etag-holder-deleted\"",
+        "owner",
+    )
+    .await;
+    blob.put(
+        key,
+        "\"etag-holder-deleted\"",
+        "application/zip",
+        archive.clone(),
+    );
+    let fp = fingerprint(tenant_id, user_id, &archive);
+    sqlx::query(
+        "UPDATE archive_imports SET archive_fingerprint=NULL,fingerprint_key_version=NULL WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE archive_imports SET status='parsing',archive_fingerprint=$3,fingerprint_key_version=7,reparse_of_import_id=$4 WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(import_id)
+    .bind(&fp)
+    .bind(holder)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE archive_imports SET status='deleted',cancel_requested_at=COALESCE(cancel_requested_at,now()),finished_at=now(),updated_at=now() WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    fail_terminal(&pool, blob.clone(), &job).await.unwrap();
+    let failed: (String, Option<Vec<u8>>, Option<Uuid>) = sqlx::query_as(
+        "SELECT status,archive_fingerprint,reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(import_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(failed, ("failed".into(), Some(fp.clone()), Some(holder)));
+
+    let next = normalize_archive(
+        &pool,
+        &blob,
+        tenant_id,
+        user_id,
+        "reddit",
+        archive,
+        "\"etag-after-holder-deleted\"",
+    )
+    .await;
+    let next_state: (Option<Uuid>, Option<Vec<u8>>) = sqlx::query_as(
+        "SELECT reparse_of_import_id,archive_fingerprint FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(next)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(next_state, (Some(holder), Some(fp)));
+    let guard_moved: (Option<Vec<u8>>, Option<Uuid>) = sqlx::query_as(
+        "SELECT archive_fingerprint,reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(import_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(guard_moved, (None, None));
+    let missing: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM content_items WHERE tenant_id=$1 AND source_logical_id='c2'",
+    )
+    .bind(tenant_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(missing, 0, "the next upload stays merge-only");
+    let date: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT content_created_at FROM content_items WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(existing)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        date.expect("next upload fills the existing date")
+            .to_rfc3339(),
+        "2025-12-05T22:34:00+00:00"
+    );
+    let identifiers: i64 =
+        sqlx::query_scalar("SELECT count(*)::bigint FROM deleted_content_keys WHERE tenant_id=$1")
+            .bind(tenant_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(identifiers, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires migrated local Postgres"]
+async fn deleting_reparse_with_deleted_holder_keeps_merge_only_guard() {
+    let _env = env_guard().await;
+    let _keys = EnvRestore::set("ARCHIVE_FINGERPRINT_KEYS", KEY_V7);
+    let pool = migrated_pool().await;
+    let blob = Arc::new(InMemoryBlobStore::default());
+    let mock = Arc::new(MockWorkos::new());
+    let app = build_app_with_blob_store(pool.clone(), mock.clone(), KEY_K1_JSON, blob.clone());
+    let mut jar = CookieJar::new();
+    let workos = unique_workos_id("depth_reparse_delete_holder");
+    login_web(&app, &mock, &mut jar, &workos).await;
+    let tenant_id: Uuid = sqlx::query_scalar("SELECT tenant_id FROM users WHERE workos_user_id=$1")
+        .bind(&workos)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE workos_user_id=$1")
+        .bind(&workos)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    fixtures::grant_free_beta(&pool, tenant_id, user_id)
+        .await
+        .unwrap();
+
+    let (holder, archive, existing) =
+        legacy_holder_with_purged_missing_post(&pool, tenant_id, user_id).await;
+    let reparse = normalize_archive(
+        &pool,
+        &blob,
+        tenant_id,
+        user_id,
+        "reddit",
+        archive.clone(),
+        "\"etag-reparse-delete-holder\"",
+    )
+    .await;
+    sqlx::query(
+        "UPDATE archive_imports SET status='deleted',cancel_requested_at=COALESCE(cancel_requested_at,now()),finished_at=now(),updated_at=now() WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(holder)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let reparse_fp: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT archive_fingerprint FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(reparse)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(reparse_fp.is_some());
+
+    let csrf = fetch_csrf(&app, &mut jar).await;
+    let mut headers = web_mutation_headers(&csrf);
+    headers.push((
+        "idempotency-key",
+        format!("delete-reparse-holder-{}", Uuid::new_v4()),
+    ));
+    let deleted = call(
+        &app,
+        Method::DELETE,
+        &format!("/v1/archive-imports/{reparse}"),
+        Some(&mut jar),
+        &headers,
+        None,
+    )
+    .await;
+    assert_eq!(deleted.status, StatusCode::ACCEPTED, "{}", deleted.text());
+    let after: (String, Option<Vec<u8>>, Option<Uuid>) = sqlx::query_as(
+        "SELECT status,archive_fingerprint,reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(reparse)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(after, ("deleting".into(), reparse_fp, Some(holder)));
+
+    let next = normalize_archive(
+        &pool,
+        &blob,
+        tenant_id,
+        user_id,
+        "reddit",
+        archive,
+        "\"etag-after-holder-deleted-delete\"",
+    )
+    .await;
+    let next_link: Option<Uuid> = sqlx::query_scalar(
+        "SELECT reparse_of_import_id FROM archive_imports WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(next)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(next_link, Some(holder));
+    let missing: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM content_items WHERE tenant_id=$1 AND source_logical_id='c2'",
+    )
+    .bind(tenant_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(missing, 0, "the next upload stays merge-only");
+    let date: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT content_created_at FROM content_items WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant_id)
+    .bind(existing)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        date.expect("next upload fills the existing date")
+            .to_rfc3339(),
+        "2025-12-05T22:34:00+00:00"
+    );
+    let identifiers: i64 =
+        sqlx::query_scalar("SELECT count(*)::bigint FROM deleted_content_keys WHERE tenant_id=$1")
+            .bind(tenant_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(identifiers, 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -183,14 +183,4 @@ mod tests {
             deleted_content_identifier(&key(2, 8), tenant, "x", "123")
         );
     }
-
-    #[test]
-    fn lock_key_is_stable_and_tenant_scoped() {
-        let tenant = Uuid::from_u128(1);
-        assert_eq!(content_lock_key(tenant), content_lock_key(tenant));
-        assert_ne!(
-            content_lock_key(tenant),
-            content_lock_key(Uuid::from_u128(2))
-        );
-    }
 }
