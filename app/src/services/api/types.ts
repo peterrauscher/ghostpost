@@ -84,6 +84,7 @@ export interface ArchiveImport {
   errorCode?: string | null;
   upload?: SignedPut;
   expiresAt?: string;
+  createdAt?: string;
   coverageGaps?: string[] | null;
 }
 

@@ -2,7 +2,9 @@ pub mod archive;
 pub mod commit;
 pub mod gaps;
 pub mod limits;
+pub mod meta;
 pub mod pipeline;
+pub mod platform;
 pub mod reddit;
 pub mod staging;
 pub mod x;
@@ -14,6 +16,31 @@ use uuid::Uuid;
 pub enum ArchivePlatform {
     Reddit,
     X,
+    Instagram,
+    Facebook,
+}
+
+impl ArchivePlatform {
+    pub const ALL: [Self; 4] = [Self::Reddit, Self::X, Self::Instagram, Self::Facebook];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Reddit => "reddit",
+            Self::X => "x",
+            Self::Instagram => "instagram",
+            Self::Facebook => "facebook",
+        }
+    }
+
+    pub fn from_db_str(value: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|platform| platform.as_str() == value)
+    }
+
+    pub fn is_meta(self) -> bool {
+        matches!(self, Self::Instagram | Self::Facebook)
+    }
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -55,6 +82,8 @@ pub enum FormatFamily {
     RedditGdprCsv,
     XGdpr,
     XClassic,
+    InstagramJson,
+    FacebookJson,
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -115,6 +144,7 @@ pub enum ImportErrorCode {
     AmbiguousNoteJoin,
     AmbiguousRevisionOrder,
     ResourceLimit,
+    HtmlExport,
 }
 impl ImportErrorCode {
     pub fn as_str(self) -> &'static str {
@@ -140,6 +170,7 @@ impl ImportErrorCode {
             Self::AmbiguousNoteJoin => "ambiguous_note_join",
             Self::AmbiguousRevisionOrder => "ambiguous_revision_order",
             Self::ResourceLimit => "resource_limit",
+            Self::HtmlExport => "html_export",
         }
     }
 }

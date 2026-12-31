@@ -1129,6 +1129,7 @@ fn every_terminal_archive_rejection_has_the_stable_public_code() {
             "ambiguous_revision_order",
         ),
         (ImportErrorCode::ResourceLimit, "resource_limit"),
+        (ImportErrorCode::HtmlExport, "html_export"),
     ];
 
     for (error, expected) in cases {

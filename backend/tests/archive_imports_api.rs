@@ -255,8 +255,18 @@ async fn reserve_validates_platform_length_type_and_replays_one_server_minted_ke
 
     for (name, invalid, expected_code) in [
         (
-            "future platform",
+            "disabled facebook",
             json!({"platform":"facebook","contentLength":1,"contentType":"application/zip"}),
+            Some("PLATFORM_COMING_SOON"),
+        ),
+        (
+            "disabled instagram",
+            json!({"platform":"instagram","contentLength":1,"contentType":"application/zip"}),
+            Some("PLATFORM_COMING_SOON"),
+        ),
+        (
+            "unknown platform",
+            json!({"platform":"threads","contentLength":1,"contentType":"application/zip"}),
             Some("PLATFORM_COMING_SOON"),
         ),
         (

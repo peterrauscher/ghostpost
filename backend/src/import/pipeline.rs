@@ -5,7 +5,8 @@
 use super::archive::SafeArchive;
 use super::x::{self, XItem};
 use super::{
-    reddit, ArchivePlatform, FormatFamily, ImportError, ImportErrorCode, NormalizedArchiveRecord,
+    meta, reddit, ArchivePlatform, FormatFamily, ImportError, ImportErrorCode,
+    NormalizedArchiveRecord,
 };
 use std::io::{Read, Seek};
 use tokio::sync::mpsc::Sender;
@@ -13,7 +14,7 @@ use uuid::Uuid;
 
 #[derive(Debug)]
 pub enum ParsedItem {
-    Reddit(NormalizedArchiveRecord),
+    Record(NormalizedArchiveRecord),
     X(XItem),
 }
 
@@ -58,7 +59,7 @@ pub fn produce<R: Read + Seek>(
             {
                 archive.read_entry(name, |reader| {
                     reddit::parse_csv(reader, name, import_id, &mut |record| {
-                        send(&tx, ParsedItem::Reddit(record))
+                        send(&tx, ParsedItem::Record(record))
                     })
                 })?;
             }
@@ -69,6 +70,16 @@ pub fn produce<R: Read + Seek>(
                     x::stream_file(reader, import_id, &name, family, &mut |item| {
                         send(&tx, ParsedItem::X(item))
                     })
+                })?;
+            }
+        }
+        ArchivePlatform::Instagram | ArchivePlatform::Facebook => {
+            for name in &names {
+                archive.read_entry(name, |reader| {
+                    meta::parse_file(reader, platform, name, import_id, family, &mut |record| {
+                        send(&tx, ParsedItem::Record(record))
+                    })
+                    .map(|_| ())
                 })?;
             }
         }

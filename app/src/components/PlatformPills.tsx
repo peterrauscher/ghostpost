@@ -86,7 +86,7 @@ export function PlatformPillRow({ children }: { children: ReactNode }) {
 }
 
 /** Selectable platforms first, then the ones that are coming soon. */
-const PILL_ORDER: PlatformId[] = [
+export const PLATFORM_DISPLAY_ORDER: PlatformId[] = [
   'x',
   'reddit',
   'instagram',
@@ -94,7 +94,9 @@ const PILL_ORDER: PlatformId[] = [
   'facebook',
 ];
 
-const PILL_LABELS: Partial<Record<PlatformId, string>> = { x: 'X (Twitter)' };
+export const PLATFORM_DISPLAY_LABELS: Partial<Record<PlatformId, string>> = {
+  x: 'X (Twitter)',
+};
 
 /** The saved platforms that the catalog still lets the user scan. */
 export function selectablePlatforms(
@@ -126,7 +128,8 @@ export function ConnectionPills({
     .sort(
       (a, b) =>
         Number(b.archiveEnabled) - Number(a.archiveEnabled) ||
-        PILL_ORDER.indexOf(a.id) - PILL_ORDER.indexOf(b.id),
+        PLATFORM_DISPLAY_ORDER.indexOf(a.id) -
+          PLATFORM_DISPLAY_ORDER.indexOf(b.id),
     );
 
   return (
@@ -136,7 +139,7 @@ export function ConnectionPills({
             <PlatformPill
               key={platform.id}
               platform={platform.id}
-              label={PILL_LABELS[platform.id] ?? platform.label}
+              label={PLATFORM_DISPLAY_LABELS[platform.id] ?? platform.label}
               selected={selected.includes(platform.id)}
               comingSoon={!platform.archiveEnabled}
               disabled={disabled}

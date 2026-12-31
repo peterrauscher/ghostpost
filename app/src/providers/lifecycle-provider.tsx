@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { createContext, type ReactNode, useContext } from 'react';
 import { deriveLifecycleGate, type LifecycleGate } from '@/domain/lifecycle';
+import { usePlatformCatalogQuery } from '@/features/hooks';
 import { identityKeys } from '@/features/query-keys';
 import { useAuth } from '@/providers/auth-provider';
 import { api } from '@/services/api';
@@ -31,6 +32,8 @@ export function LifecycleProvider({ children }: { children: ReactNode }) {
   const enabled = auth.status === 'authenticated' && !!auth.user;
   const g = auth.sessionGeneration;
   const u = auth.user?.id ?? 'anonymous';
+
+  const catalog = usePlatformCatalogQuery();
 
   const onboarding = useQuery({
     queryKey: identityKeys.onboarding(g, u),
@@ -90,6 +93,7 @@ export function LifecycleProvider({ children }: { children: ReactNode }) {
     authenticated: auth.status === 'authenticated',
     needsName: !!auth.user && !auth.user.firstName,
     onboarding: onboarding.data,
+    platforms: catalog.data?.platforms,
     imports: rows,
     scan: scan.data,
     entitlement: entitlement.data,
