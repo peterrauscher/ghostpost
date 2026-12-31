@@ -7,7 +7,11 @@ import {
 } from '@/domain/lifecycle';
 import type { OnboardingState } from '@/domain/onboarding';
 import type { OnboardingAnswers, PlatformId, ScanStatus } from '@/domain/types';
-import type { ArchiveImport, Entitlement } from '@/services/api/types';
+import type {
+  ArchiveImport,
+  Entitlement,
+  PlatformCatalogItem,
+} from '@/services/api/types';
 
 const consent = { accepted: true, version: 'v1' } as const;
 
@@ -216,5 +220,23 @@ describe('deriveLifecycleGate', () => {
     },
   ])('$name', ({ input, expected }) => {
     expect(deriveLifecycleGate(input)).toBe(expected);
+  });
+
+  it('ignores onboarding platforms the catalog has not enabled', () => {
+    const platforms: PlatformCatalogItem[] = [
+      { id: 'reddit', label: 'Reddit', archiveEnabled: true },
+      { id: 'instagram', label: 'Instagram', archiveEnabled: false },
+    ];
+
+    expect(
+      deriveLifecycleGate({
+        authenticated: true,
+        onboarding: onboarding('completed', ['reddit', 'instagram']),
+        platforms,
+        imports: [archive('ready', 'reddit')],
+        scan: scan('succeeded'),
+        entitlement: entitlement(true),
+      }),
+    ).toBe('app');
   });
 });

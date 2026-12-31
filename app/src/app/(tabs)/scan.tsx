@@ -17,12 +17,18 @@ import { DisclosureConsent } from '@/components/DisclosureConsent';
 import { InlineError } from '@/components/primitives/InlineError';
 import { PendingMark } from '@/components/primitives/PendingMark';
 import { PlatformIcon } from '@/components/PlatformIcon';
+import {
+  PLATFORM_DISPLAY_LABELS,
+  PLATFORM_DISPLAY_ORDER,
+} from '@/components/PlatformPills';
 import { formatCount } from '@/domain/format';
 import { planLimitsText, planName, scanSummaryText } from '@/domain/plan';
+import type { PlatformId } from '@/domain/types';
 import {
   useCoverageQuery,
   useDashboardQuery,
   useOnboardingQuery,
+  usePlatformCatalogQuery,
   useStartScanMutation,
   useSubmitOnboardingMutation,
 } from '@/features/hooks';
@@ -39,19 +45,6 @@ import {
   type CoveragePlatform,
 } from '@/services/api/types';
 import { colors, radii, typography } from '@/theme';
-
-type SupportedPlatform = 'reddit' | 'x';
-
-const supported: { id: SupportedPlatform; label: string }[] = [
-  { id: 'x', label: 'X (Twitter)' },
-  { id: 'reddit', label: 'Reddit' },
-];
-
-const upcoming = [
-  { id: 'instagram', label: 'Instagram' },
-  { id: 'tiktok', label: 'TikTok' },
-  { id: 'facebook', label: 'Facebook' },
-] as const;
 
 type PillTone = 'ready' | 'error' | 'pending' | 'busy' | 'idle';
 
@@ -114,40 +107,66 @@ export default function ScanTabScreen() {
   const dropzoneCaptionSlot = typography.caption.lineHeight * 2 * fontScale;
 
   const onboarding = useOnboardingQuery();
+  const catalog = usePlatformCatalogQuery();
   const lifecycle = useLifecycle();
   const coverage = useCoverageQuery();
   const dashboard = useDashboardQuery();
   const startScan = useStartScanMutation();
   const save = useSubmitOnboardingMutation();
   const reportFailure = useFailureToast();
-  const [busy, setBusy] = useState<SupportedPlatform | null>(null);
 
-  const [messages, setMessages] = useState<
-    Partial<Record<SupportedPlatform, string>>
-  >({});
+  const orderPlatforms = (items: { id: PlatformId; label: string }[]) =>
+    items
+      .slice()
+      .sort(
+        (a, b) =>
+          PLATFORM_DISPLAY_ORDER.indexOf(a.id) -
+          PLATFORM_DISPLAY_ORDER.indexOf(b.id),
+      );
 
-  const [errors, setErrors] = useState<
-    Partial<Record<SupportedPlatform, string>>
-  >({});
+  const supported = orderPlatforms(
+    (catalog.data?.platforms ?? [])
+      .filter((item) => item.archiveEnabled)
+      .map((item) => ({
+        id: item.id,
+        label: PLATFORM_DISPLAY_LABELS[item.id] ?? item.label,
+      })),
+  );
+
+  const upcoming = orderPlatforms(
+    (catalog.data?.platforms ?? [])
+      .filter((item) => !item.archiveEnabled)
+      .map((item) => ({
+        id: item.id,
+        label: PLATFORM_DISPLAY_LABELS[item.id] ?? item.label,
+      })),
+  );
+
+  const [busy, setBusy] = useState<PlatformId | null>(null);
+
+  const [messages, setMessages] = useState<Partial<Record<PlatformId, string>>>(
+    {},
+  );
+
+  const [errors, setErrors] = useState<Partial<Record<PlatformId, string>>>({});
 
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const [savingPlatform, setSavingPlatform] =
-    useState<SupportedPlatform | null>(null);
+  const [savingPlatform, setSavingPlatform] = useState<PlatformId | null>(null);
 
-  const [focused, setFocused] = useState<SupportedPlatform | null>(null);
+  const [focused, setFocused] = useState<PlatformId | null>(null);
   const operation = useRef(false);
 
   const selected =
-    onboarding.data?.answers.platforms.filter(
-      (id): id is SupportedPlatform => id === 'reddit' || id === 'x',
+    onboarding.data?.answers.platforms.filter((id) =>
+      supported.some((item) => item.id === id),
     ) ?? [];
 
   const consented =
     onboarding.data?.answers.disclosureConsent.accepted === true;
 
-  const platformCards: { id: SupportedPlatform; label: string }[] =
-    onboarding.data ? supported : [];
+  const platformCards: { id: PlatformId; label: string }[] =
+    onboarding.data && catalog.data ? supported : [];
 
   const readyPlatforms = new Set(
     lifecycle.imports
@@ -202,6 +221,7 @@ export default function ScanTabScreen() {
     save.isPending ||
     startScan.isPending ||
     onboarding.isPending ||
+    catalog.isPending ||
     lifecycle.loading ||
     lifecycle.archiveLoadFailed;
 
@@ -218,7 +238,11 @@ export default function ScanTabScreen() {
   if (lifecycle.archiveLoadFailed) {
     hint = 'Retry loading archives to check whether they are ready.';
   } else if (selected.length === 0) {
-    hint = 'Add X or Reddit to include a platform in your scan.';
+    const labels = supported.map((item) => item.label);
+    hint =
+      labels.length > 0
+        ? `Add ${labels.join(' or ')} to include a platform in your scan.`
+        : 'Add a platform to include it in your scan.';
   } else if (!consented) {
     hint = 'Accept the privacy consent to continue.';
   } else if (selectedProcessing) {
@@ -239,7 +263,7 @@ export default function ScanTabScreen() {
       : 'Loading your post count.';
   }
 
-  const upload = async (platform: SupportedPlatform) => {
+  const upload = async (platform: PlatformId) => {
     if (operation.current || locked || !consented) return;
     operation.current = true;
     setBusy(platform);
@@ -312,7 +336,7 @@ export default function ScanTabScreen() {
     }
   };
 
-  const addPlatform = async (platform: SupportedPlatform) => {
+  const addPlatform = async (platform: PlatformId) => {
     if (!onboarding.data || operation.current || locked) return;
 
     if (
@@ -463,7 +487,7 @@ export default function ScanTabScreen() {
           </AppText>
         </View>
 
-        {onboarding.isPending || lifecycle.loading ? (
+        {onboarding.isPending || catalog.isPending || lifecycle.loading ? (
           <View style={styles.loading}>
             <PendingMark />
             <AppText color={colors.muted}>Loading your archives…</AppText>
@@ -477,6 +501,17 @@ export default function ScanTabScreen() {
             <Button
               label="Retry loading"
               onPress={() => void onboarding.refetch()}
+            />
+          </SurfaceCard>
+        ) : null}
+        {catalog.isError ? (
+          <SurfaceCard style={[styles.card, wide && styles.cardWide]}>
+            <AppText accessibilityRole="alert">
+              Could not load social accounts.
+            </AppText>
+            <Button
+              label="Retry loading"
+              onPress={() => void catalog.refetch()}
             />
           </SurfaceCard>
         ) : null}
@@ -535,6 +570,36 @@ export default function ScanTabScreen() {
             );
 
           const error = errors[id];
+
+          const failedImports = imports.filter(
+            (item) => item.status === 'failed' || item.status === 'rejected',
+          );
+
+          const failedImport = failedImports.reduce<
+            (typeof failedImports)[number] | undefined
+          >((latest, item) => {
+            if (!latest) return item;
+
+            const latestTime = latest.createdAt
+              ? Date.parse(latest.createdAt)
+              : Number.NaN;
+
+            const itemTime = item.createdAt
+              ? Date.parse(item.createdAt)
+              : Number.NaN;
+
+            if (Number.isNaN(latestTime) || Number.isNaN(itemTime)) {
+              return item;
+            }
+
+            return itemTime >= latestTime ? item : latest;
+          }, undefined);
+
+          const failedMessage =
+            failed && failedImport?.errorCode === 'html_export'
+              ? 'Meta HTML exports are not supported. In Accounts Center, choose Download your information and select JSON instead of HTML, then upload the new ZIP.'
+              : null;
+
           const uploading = busy === id;
           const adding = savingPlatform === id;
           const disabled = locked || (isSelected && (processing || !consented));
@@ -689,6 +754,7 @@ export default function ScanTabScreen() {
                     variant="caption"
                     color={colors.riskHighText}>
                     {error ??
+                      failedMessage ??
                       `This archive could not be processed. Choose a fresh ${label} export to retry.`}
                   </AppText>
                 ) : (

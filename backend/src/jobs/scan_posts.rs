@@ -243,6 +243,10 @@ pub async fn handle(
     import_ids.extend(payload.import_ids.iter().copied());
     import_ids.sort();
     import_ids.dedup();
+    let enabled_platforms: Vec<String> = crate::auth::catalog::ARCHIVE_ENABLED_PLATFORMS
+        .iter()
+        .map(|platform| (*platform).to_owned())
+        .collect();
     let import_filter: Option<Vec<Uuid>> = (!import_ids.is_empty()).then(|| import_ids.clone());
     let limit: Option<i64> = scan.post_limit.map(i64::from);
 
@@ -255,7 +259,7 @@ WITH eligible AS (
   FROM content_items c
   WHERE c.tenant_id = $1
     AND c.user_id = $2
-    AND c.platform IN ('reddit', 'x')
+    AND c.platform = ANY($5::text[])
     AND {SCAN_ELIGIBLE_CONTENT_SQL}
     AND EXISTS (
       SELECT 1
@@ -287,6 +291,7 @@ ORDER BY s.content_created_at DESC NULLS LAST, s.source_logical_id ASC NULLS LAS
     .bind(user_id)
     .bind(import_filter)
     .bind(limit)
+    .bind(&enabled_platforms)
     .fetch_all(pool)
     .await?;
 

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 
 import { buildNotifications } from '@/domain/notifications';
+import { usePlatformCatalogQuery } from '@/features/hooks';
 import { identityKeys } from '@/features/query-keys';
 import { useAuth } from '@/providers/auth-provider';
 import { useLifecycle } from '@/providers/lifecycle-provider';
@@ -11,6 +12,7 @@ import { readSeen, writeSeen } from '@/services/notification-seen';
 export function useNotifications() {
   const auth = useAuth();
   const lifecycle = useLifecycle();
+  const catalog = usePlatformCatalogQuery();
   const client = useQueryClient();
   const userId = auth.user?.id ?? '';
 
@@ -29,6 +31,7 @@ export function useNotifications() {
     scan: lifecycle.scan,
     entitlement: lifecycle.entitlement,
     gate: lifecycle.gate,
+    platforms: catalog.data?.platforms,
   });
 
   // Until the read state loads, nothing counts as unread: no badge flicker.
