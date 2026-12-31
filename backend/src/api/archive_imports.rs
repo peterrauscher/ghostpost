@@ -358,47 +358,67 @@ pub async fn delete_one(
     Mutation { session, .. }: Mutation,
 ) -> ApiResult<impl IntoResponse> {
     let mut tx = state.pool.begin().await.map_err(db_problem)?;
-    let changed = sqlx::query("UPDATE archive_imports SET status='deleting',cancel_requested_at=COALESCE(cancel_requested_at,now()),updated_at=now() WHERE tenant_id=$1 AND user_id=$2 AND id=$3 RETURNING id,reparse_of_import_id,archive_fingerprint,fingerprint_key_version,coverage_gaps").bind(session.tenant_id).bind(session.user_id).bind(id).fetch_optional(&mut *tx).await.map_err(db_problem)?;
-    let Some(changed) = changed else {
-        return Err(problem(StatusCode::NOT_FOUND, "Not found", None));
-    };
-    let reparse_of_import_id: Option<Uuid> = changed
-        .try_get("reparse_of_import_id")
-        .map_err(db_problem)?;
-    let archive_fingerprint: Option<Vec<u8>> =
-        changed.try_get("archive_fingerprint").map_err(db_problem)?;
-    let fingerprint_key_version: Option<i16> = changed
-        .try_get("fingerprint_key_version")
-        .map_err(db_problem)?;
-    let coverage_gaps: Option<Vec<String>> =
-        changed.try_get("coverage_gaps").map_err(db_problem)?;
-    let has_fingerprint = archive_fingerprint.is_some();
-    if let (Some(holder), Some(fingerprint), Some(key_version)) = (
-        reparse_of_import_id,
-        archive_fingerprint.as_deref(),
-        fingerprint_key_version,
-    ) {
-        return_fingerprint_to_holder(
-            &mut tx,
-            session.tenant_id,
-            id,
-            holder,
-            fingerprint,
-            key_version,
-        )
+    let prior = sqlx::query("SELECT status,reparse_of_import_id,archive_fingerprint,fingerprint_key_version,coverage_gaps FROM archive_imports WHERE tenant_id=$1 AND user_id=$2 AND id=$3 FOR UPDATE")
+        .bind(session.tenant_id)
+        .bind(session.user_id)
+        .bind(id)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(db_problem)?;
-    } else if reparse_of_import_id.is_none() && has_fingerprint && coverage_gaps.is_none() {
-        // A legacy holder deleted directly (or after its reparse was deleted)
-        // keeps its fingerprint as a self-linked merge-only guard so the next
-        // identical upload cannot re-insert pre-identifier purged posts.
-        sqlx::query("UPDATE archive_imports SET reparse_of_import_id=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2")
+    let Some(prior) = prior else {
+        return Err(problem(StatusCode::NOT_FOUND, "Not found", None));
+    };
+    let prior_status: String = prior.try_get("status").map_err(db_problem)?;
+    let reparse_of_import_id: Option<Uuid> =
+        prior.try_get("reparse_of_import_id").map_err(db_problem)?;
+    let archive_fingerprint: Option<Vec<u8>> =
+        prior.try_get("archive_fingerprint").map_err(db_problem)?;
+    let fingerprint_key_version: Option<i16> = prior
+        .try_get("fingerprint_key_version")
+        .map_err(db_problem)?;
+    let coverage_gaps: Option<Vec<String>> = prior.try_get("coverage_gaps").map_err(db_problem)?;
+    if !matches!(prior_status.as_str(), "deleting" | "deleted") {
+        sqlx::query("UPDATE archive_imports SET status='deleting',cancel_requested_at=COALESCE(cancel_requested_at,now()),updated_at=now() WHERE tenant_id=$1 AND user_id=$2 AND id=$3")
             .bind(session.tenant_id)
-            .bind(id)
+            .bind(session.user_id)
             .bind(id)
             .execute(&mut *tx)
             .await
             .map_err(db_problem)?;
+        // Only a previously ready legacy holder can become a merge-only guard.
+        // An upload still parsing has a fingerprint but no gaps yet and must
+        // stay a normal fresh import after deletion.
+        if prior_status == "ready" {
+            let has_fingerprint = archive_fingerprint.is_some();
+            if let (Some(holder), Some(fingerprint), Some(key_version)) = (
+                reparse_of_import_id,
+                archive_fingerprint.as_deref(),
+                fingerprint_key_version,
+            ) {
+                return_fingerprint_to_holder(
+                    &mut tx,
+                    session.tenant_id,
+                    id,
+                    holder,
+                    fingerprint,
+                    key_version,
+                )
+                .await
+                .map_err(db_problem)?;
+            } else if reparse_of_import_id.is_none() && has_fingerprint && coverage_gaps.is_none() {
+                // A legacy holder deleted directly (or after its reparse was
+                // deleted) keeps its fingerprint as a self-linked merge-only
+                // guard so the next identical upload cannot re-insert
+                // pre-identifier purged posts.
+                sqlx::query("UPDATE archive_imports SET reparse_of_import_id=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2")
+                    .bind(session.tenant_id)
+                    .bind(id)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db_problem)?;
+            }
+        }
     }
     sqlx::query("INSERT INTO work_items(tenant_id,kind,subject_user_id,payload,dedupe_key) VALUES($1,'import.purge_raw',$2,jsonb_build_object('import_id',$3::text),$3::text) ON CONFLICT (tenant_id,kind,dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING").bind(session.tenant_id).bind(session.user_id).bind(id).execute(&mut *tx).await.map_err(db_problem)?;
     tx.commit().await.map_err(db_problem)?;
