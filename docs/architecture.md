@@ -128,8 +128,8 @@ another tenant.
 | Identity | `tenants`, `users` | One tenant per user. `users.workos_user_id` links to WorkOS. `users.deleted_at` marks a tombstoned (deleted) user. |
 | Sessions | `auth_flows`, `auth_sessions`, `workos_sessions` | `auth_flows`: one row per login attempt (single use). `auth_sessions`: Ghostpost sessions, stored only as SHA-256 hashes. `workos_sessions`: the WorkOS refresh token, encrypted with AES-GCM. |
 | Onboarding | `onboarding_profiles` | The three onboarding answers, the disclosure consent, and `revision` for optimistic concurrency. |
-| Archives | `archive_imports`, `import_staging_records`, `import_index_entries`, `archive_import_content_items` | One row per uploaded ZIP. The staging and index tables are scratch space during parsing. The link table maps imports to content. |
-| Content | `content_items` | One row per normalized post or comment, deduplicated on `(tenant_id, source_logical_id)`. |
+| Archives | `archive_imports`, `import_staging_records`, `import_index_entries`, `archive_import_content_items` | One row per uploaded ZIP, including `coverage_gaps` (known missing content sections; `NULL` means never computed for pre-CRO-31 rows). The staging and index tables are scratch space during parsing. The link table maps imports to content. |
+| Content | `content_items`, `deleted_content_keys` | One row per normalized post or comment, deduplicated on `(tenant_id, source_logical_id)`. `content_created_at` is the post's date from the archive (nullable; never guessed). `deleted_content_keys` keeps only keyed identifiers for locally deleted posts. |
 | Scans | `scans`, `scan_archive_imports`, `scan_batches`, `model_attempts` | A scan run, the imports it covers, each LLM batch, and each LLM HTTP call. Attempts store only hashes, token counts, cost, and latency, never text. |
 | Review | `flagged_posts`, `review_actions` | One flag per risky post per scan, plus an audit row for each user action. |
 | Billing | `entitlement_grants`, `entitlement_usages` | Server-side entitlements. Only `free_beta` exists: review access, unlimited rescans, 2 platforms. |
@@ -239,7 +239,22 @@ the import is rejected instead of parsing different bytes.
 `(tenant, platform)`. The same file uploaded by two different users never
 deduplicates and never reveals that the files are equal. If the same user
 uploads the same file twice, the second import links to the first import's
-content (`finish_duplicate`).
+content (`finish_duplicate`) and copies its format metadata and
+`coverage_gaps`. A legacy ready holder whose readable items have no stored post
+date or whose `coverage_gaps` is `NULL` is reparsed once instead: the
+fingerprint moves to the new import, which fills dates and computes gaps. The
+new import records the holder in `reparse_of_import_id`, which makes the commit
+merge-only: it refreshes existing rows and never inserts a missing logical ID
+(posts purged before identifiers existed stay gone). The link persists after a
+successful commit; rejection, failure, cancellation or deletion returns the
+fingerprint to the still-ready holder so the next identical upload stays
+merge-only.
+
+**Coverage gaps.** At parse time the worker records which allowlisted content
+sections were actually absent in `archive_imports.coverage_gaps`: Reddit
+`posts.csv`/`comments.csv` and X tweets/`note-tweet.js`/`deleted-tweets.js`.
+The small finite vocabulary lives in `import/gaps.rs`; gaps are never inferred
+from date holes. Exact-duplicate imports copy the holder's gaps.
 
 **Safe ZIP parsing** (`import/archive.rs::SafeArchive`). Before reading any
 content, the parser scans the ZIP's central directory and rejects path
@@ -274,6 +289,33 @@ not change the live post. Purge paths clear `source_url` with the content body.
 the commit first checks that this worker still owns the lease on the
 `import.normalize` job. Only then does it copy staged rows into
 `content_items`. A worker whose lease expired cannot publish stale data.
+
+**Backfill, ordering and dates.** Re-importing a larger export inserts older
+logical IDs and links overlapping ones to the same canonical `content_items`
+row, so there are no duplicates and no automatic scan is started. On conflict
+the commit syncs `content_state`, `record_type`, `text_format`, `authorship`,
+`kind`, body, title, HMAC and source link. X edit revisions are ordered by
+their numeric revision ID, so an older archive uploaded later cannot replace a
+newer revision. When ordering cannot be known (non-numeric IDs or a conflicting
+same-revision payload), the existing row wins; the older import still links
+the canonical item. Source-deleted/removed records are terminal and hide any
+flags that reference the content (`hidden_at`), matching `delete_local`.
+`content_created_at` is written from the archive record; existing rows stay
+`NULL` until a re-import fills them, and coverage reports them as undated
+instead of guessing a date.
+
+**Deleted content identity.** `delete_local` sets `deletion_pending_at`, hides
+flags and enqueues `purge_content`. Before purging, the worker stores an
+HMAC-SHA256 of `tenant_id + platform + source_logical_id` in
+`deleted_content_keys` using the current `ARCHIVE_FINGERPRINT_KEYS` version;
+no text, URL or raw ID is retained. Lookup tries every configured key version,
+so rotation does not forget older identifiers. The retention sweeper uses the
+same purge path. Import commit and purge serialize on an advisory lock for the
+account's content, skip records matching a retained identifier or an existing
+pending/purged row (recording the identifier when pending), and therefore
+never resurrect a post deleted from Ghostpost. Posts purged before this
+feature shipped have no identifier and cannot be recognized. Account deletion
+removes the identifiers with the user's other local data.
 
 Import statuses: `awaiting_upload → queued → parsing → normalizing → ready`, or
 `failed`, `rejected`, `cancelled`, `deleting`, or `deleted`. The raw ZIP is
@@ -332,7 +374,15 @@ runs on the result.
 - `GET /v1/flags`, `GET /v1/flags/{id}`, and `GET /v1/dashboard` are read-only.
   Each one first checks `entitlement.review_access`. The list response includes
   the scan's stored `ranking` snapshot (or `null` for legacy scans), and flag
-  payloads include `sourceUrl` (or `null`).
+  payloads include `sourceUrl` (or `null`) and `date` from
+  `content_items.content_created_at` (or `null` for rows without a stored post
+  date; the import timestamp is never presented as the post date).
+- `GET /v1/coverage` returns per imported platform the count of distinct
+  readable, non-purged items linked to at least one ready import (excluding
+  deleted/removed tombstones and items linked only to deleted/cancelled
+  imports), the post-date range, the undated count and the gaps still present
+  across all ready imports whose gaps are known (a complete re-import clears an
+  earlier partial import's gap).
 - `POST /v1/flags/{id}/review-actions` accepts one of `resolve`, `archive`,
   `keep`, or `delete_local`. It locks the flag, checks that `expectedStatus`
   equals the current status (optimistic concurrency), and writes a
@@ -349,8 +399,9 @@ runs on the result.
    - It writes a **deletion marker** to R2 (`deletion-ledger/v1/...`, a
      create-once object).
    - **Local stage:** it deletes the raw archives in R2, then the user's scans,
-     content, imports, sessions, and onboarding profile, and nulls the user's
-     personal data. Then it records `local_purged_at` in the job payload.
+     content, imports, deleted-content identifiers, sessions, and onboarding
+     profile, and nulls the user's personal data. Then it records
+     `local_purged_at` in the job payload.
    - **Provider stage:** it deletes the user in WorkOS (a 404 counts as
      success), writes a receipt to R2, and records `provider_purged_at`.
 3. Each stage's checkpoint is saved before the next stage starts. A retry
@@ -364,7 +415,10 @@ re-applies every deletion recorded after the restore point, before the API is
 allowed to serve traffic. `ghostpost_restore_guard` is an UNLOGGED table, so a
 restored database starts with it empty, and replay fails until the restore
 script deliberately seeds a token. This guarantees that a deletion cannot be
-skipped by accident.
+skipped by accident. Restore replay removes the account's retained
+deleted-content identifiers along with its local data. Per-post `delete_local`
+is not in the R2 ledger: restoring a backup taken before that deletion can
+still bring the post back, unchanged from the prior guarantee.
 
 ---
 
@@ -462,7 +516,9 @@ file has no value. Each key is tagged `[USER]` (you provide it), `[GENERATED]`
 Key rings (`APP_SESSION_KEYS`, `ARCHIVE_FINGERPRINT_KEYS`, `SCAN_BATCH_HMAC_KEYS`)
 are JSON arrays of `{id, secret}`. New values always use the **last** key.
 **These must stay the same across restores and migrations**: changing them
-breaks fingerprints, batch IDs, or sessions.
+breaks fingerprints, batch IDs, sessions, or deleted-content identifiers.
+`ARCHIVE_FINGERPRINT_KEYS` entries use `{version, secret}`; keep previous
+versions configured so older deleted-content identifiers remain matchable.
 
 ---
 

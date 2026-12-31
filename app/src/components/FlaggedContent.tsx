@@ -30,7 +30,7 @@ export function FlaggedPostCard({ post, onPress }: CardProps) {
               {post.platformLabel}
             </AppText>
             <AppText variant="label" color={colors.muted} weight="400">
-              {post.date}
+              {post.date ?? 'date unavailable'}
             </AppText>
           </View>
           <RiskBadge level={post.risk} />

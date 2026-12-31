@@ -1,4 +1,4 @@
-use crate::api::{archive_imports, flags, health, profile, scans};
+use crate::api::{archive_imports, coverage, flags, health, profile, scans};
 use crate::auth::routes as auth_routes;
 use crate::auth::AuthService;
 use crate::blob::BlobStore;
@@ -75,6 +75,7 @@ pub fn build_with_blob_store(state: AppState, blob_store: Arc<dyn BlobStore>) ->
             "/v1/archive-imports/{id}/complete",
             post(archive_imports::complete),
         )
+        .route("/v1/coverage", get(coverage::get_coverage))
         .route("/v1/scans", post(scans::create_scan))
         .route("/v1/scans/current", get(scans::get_current))
         .route("/v1/scans/{id}", get(scans::get_one))

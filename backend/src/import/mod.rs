@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod commit;
+pub mod gaps;
 pub mod limits;
 pub mod pipeline;
 pub mod reddit;

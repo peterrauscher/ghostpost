@@ -7,6 +7,8 @@ export const identityKeys = {
     [...identityKeys.root(g, u), 'onboarding'] as const,
   imports: (g: number, u: string) =>
     [...identityKeys.root(g, u), 'imports'] as const,
+  coverage: (g: number, u: string) =>
+    [...identityKeys.root(g, u), 'coverage'] as const,
   import: (g: number, u: string, id: string) =>
     [...identityKeys.imports(g, u), id] as const,
   scanCurrent: (g: number, u: string) =>

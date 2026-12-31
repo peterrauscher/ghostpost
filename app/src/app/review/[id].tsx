@@ -146,7 +146,7 @@ export default function FlagDetailScreen() {
               color={colors.muted}
               weight="400"
               style={styles.date}>
-              {post.date}
+              {post.date ?? 'date unavailable'}
             </AppText>
           </View>
           <AppText variant="bodyLg" weight="600">

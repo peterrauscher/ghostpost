@@ -12,6 +12,7 @@ import { appOrigin, routes } from './screens.mts';
 import type {
   ArchiveImport,
   ArchiveImportList,
+  CoverageResponse,
   Entitlement,
   PlatformCatalog,
   ReserveArchiveResponse,
@@ -35,6 +36,7 @@ type StressResponse =
   | OnboardingState
   | ArchiveImport
   | ArchiveImportList
+  | CoverageResponse
   | Entitlement
   | PlatformCatalog
   | ReserveArchiveResponse
@@ -384,6 +386,8 @@ export async function bindStress(
     }
 
     if (pathname === '/v1/platforms') return json(data.catalog);
+
+    if (pathname === '/v1/coverage') return json(data.coverage);
 
     if (pathname === '/v1/me/entitlement') return json(data.entitlement);
 

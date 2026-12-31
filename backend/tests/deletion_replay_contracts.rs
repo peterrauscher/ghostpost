@@ -123,16 +123,24 @@ impl WorkosIdentityProvider for Provider {
     }
 }
 fn database_env() {
-    std::env::set_var(
-        "DATABASE_URL",
-        "postgres://ghostpost_migrator:ghostpost_migrator@127.0.0.1:5432/ghostpost",
-    );
-    std::env::set_var(
-        "DATABASE_URL_APP",
-        "postgres://ghostpost_app:ghostpost_app@127.0.0.1:5432/ghostpost",
-    );
-    std::env::set_var("DATABASE_APP_ROLE", "ghostpost_app");
-    std::env::set_var("GHOSTPOST_ENV", "development");
+    if std::env::var_os("DATABASE_URL").is_none() {
+        std::env::set_var(
+            "DATABASE_URL",
+            "postgres://ghostpost_migrator:ghostpost_migrator@127.0.0.1:5432/ghostpost",
+        );
+    }
+    if std::env::var_os("DATABASE_URL_APP").is_none() {
+        std::env::set_var(
+            "DATABASE_URL_APP",
+            "postgres://ghostpost_app:ghostpost_app@127.0.0.1:5432/ghostpost",
+        );
+    }
+    if std::env::var_os("DATABASE_APP_ROLE").is_none() {
+        std::env::set_var("DATABASE_APP_ROLE", "ghostpost_app");
+    }
+    if std::env::var_os("GHOSTPOST_ENV").is_none() {
+        std::env::set_var("GHOSTPOST_ENV", "development");
+    }
 }
 #[tokio::test]
 #[ignore = "requires migrated local Postgres"]
@@ -155,6 +163,15 @@ async fn guarded_replay_is_idempotent_and_removes_restored_user() {
     let user = fixtures::create_user(&app, tenant.id, Some(&workos_id), None, None)
         .await
         .unwrap();
+    sqlx::query(
+        "INSERT INTO deleted_content_keys(tenant_id,user_id,platform,key_version,identifier) VALUES($1,$2,'x',1,$3)",
+    )
+    .bind(tenant.id)
+    .bind(user.id)
+    .bind([0xCC_u8; 32].as_slice())
+    .execute(&app)
+    .await
+    .unwrap();
     let token = "restore-contract-token";
     let hash = Sha256::digest(token.as_bytes());
     sqlx::query("INSERT INTO ghostpost_restore_guard(singleton,token_hash) VALUES(true,$1) ON CONFLICT(singleton) DO UPDATE SET token_hash=excluded.token_hash").bind(hash.as_slice()).execute(&admin).await.unwrap();
@@ -190,6 +207,18 @@ async fn guarded_replay_is_idempotent_and_removes_restored_user() {
             .await
             .unwrap();
     assert_eq!(remaining, 0);
+    let deleted_identifiers: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM deleted_content_keys WHERE tenant_id=$1 AND user_id=$2",
+    )
+    .bind(tenant.id)
+    .bind(user.id)
+    .fetch_one(&admin)
+    .await
+    .unwrap();
+    assert_eq!(
+        deleted_identifiers, 0,
+        "restore deletion replay removes retained deleted-content identifiers"
+    );
     admin.close().await;
     app.close().await;
 }

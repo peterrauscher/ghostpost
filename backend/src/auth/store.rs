@@ -1,6 +1,7 @@
 //! Persistence helpers for auth flows, sessions, and profiles.
 
 use crate::auth::types::AuthClient;
+use crate::domain::content_identity;
 use chrono::{DateTime, Utc};
 use serde_json::Value as JsonValue;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -784,6 +785,9 @@ pub async fn local_purge_profile(
     user_id: Uuid,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    // Serializes with import publication/purge for this account so a commit
+    // cannot recreate content or identifiers after the purge snapshot.
+    content_identity::lock_tenant_content(&mut tx, tenant_id).await?;
     // Scans own the scan/archive joins, whose import foreign key is restrictive.
     // Remove scans before imports; normalized content is independently user-owned.
     sqlx::query(r#"DELETE FROM scans WHERE tenant_id = $1 AND user_id = $2"#)
@@ -792,6 +796,11 @@ pub async fn local_purge_profile(
         .execute(&mut *tx)
         .await?;
     sqlx::query(r#"DELETE FROM content_items WHERE tenant_id = $1 AND user_id = $2"#)
+        .bind(tenant_id)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(r#"DELETE FROM deleted_content_keys WHERE tenant_id = $1 AND user_id = $2"#)
         .bind(tenant_id)
         .bind(user_id)
         .execute(&mut *tx)
