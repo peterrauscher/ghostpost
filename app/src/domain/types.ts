@@ -69,7 +69,8 @@ export interface FlaggedPost {
   id: string;
   platform: PlatformId;
   platformLabel: string;
-  date: string;
+  /** Post date; null when the imported row predates stored post dates. */
+  date: string | null;
   quote: string;
   risk: RiskLevel;
   category: string;

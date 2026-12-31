@@ -171,6 +171,17 @@ async fn account_purge_removes_every_archive_row_and_personal_field() {
             .fetch_one(&pool)
             .await
             .expect("peer scan");
+    for (owner, identifier) in [(user.id, [0xAA_u8; 32]), (peer.id, [0xBB_u8; 32])] {
+        sqlx::query(
+            "INSERT INTO deleted_content_keys(tenant_id,user_id,platform,key_version,identifier) VALUES($1,$2,'x',1,$3)",
+        )
+        .bind(tenant.id)
+        .bind(owner)
+        .bind(identifier.as_slice())
+        .execute(&pool)
+        .await
+        .expect("deleted-content identifier");
+    }
     let item = fixtures::insert_content_item(
         &pool,
         tenant.id,
@@ -266,6 +277,30 @@ async fn account_purge_removes_every_archive_row_and_personal_field() {
     .await
     .unwrap();
     assert_eq!(content_rows, 0, "normalized archive text is purged");
+    let deleted_identifiers: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM deleted_content_keys WHERE tenant_id=$1 AND user_id=$2",
+    )
+    .bind(tenant.id)
+    .bind(user.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        deleted_identifiers, 0,
+        "account deletion removes retained deleted-content identifiers"
+    );
+    let peer_identifiers: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM deleted_content_keys WHERE tenant_id=$1 AND user_id=$2",
+    )
+    .bind(tenant.id)
+    .bind(peer.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        peer_identifiers, 1,
+        "another account's retained identifier survives"
+    );
     let staging_rows: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint FROM import_staging_records WHERE tenant_id=$1 AND import_id=$2",
     )

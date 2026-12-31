@@ -11,6 +11,7 @@ const resources: [
   ['profile', identityKeys.profile],
   ['onboarding', identityKeys.onboarding],
   ['imports', identityKeys.imports],
+  ['coverage', identityKeys.coverage],
   ['first import', (g, u) => identityKeys.import(g, u, 'id-1')],
   ['second import', (g, u) => identityKeys.import(g, u, 'id-2')],
   ['current scan', identityKeys.scanCurrent],

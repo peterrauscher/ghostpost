@@ -501,7 +501,11 @@ smoke and only then marks the release current.
   onboarding), migration 19 (`auth_flows` drops its PKCE columns, so older
   releases cannot sign anyone in) and migration 20 (drops unused tables and
   columns, including `model_attempts.cache_hit_tokens`, so older releases fail
-  every scan), fix forward rather than restoring an older binary.
+  every scan), fix forward rather than restoring an older binary. Migration 25
+  (CRO-31) is additive, but a binary older than CRO-31 ignores
+  `deleted_content_keys`: re-imports during such a rollback can restore posts
+  deleted from Ghostpost, and account deletions leave identifiers behind until
+  the new binary's retention sweep runs. Prefer fixing forward.
 
 ## Verification after a deploy
 

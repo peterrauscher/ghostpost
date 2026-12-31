@@ -2,6 +2,7 @@
 //! Idempotent; no HTTP routes.
 use crate::error::{AppError, AppResult};
 use crate::repository::work_items::WorkItem;
+use crate::telemetry::{capture_error, ErrorCategory};
 use sqlx::PgPool;
 
 pub async fn handle(pool: &PgPool, _item: &WorkItem) -> AppResult<()> {
@@ -21,18 +22,41 @@ WHERE created_at < now() - interval '24 hours'
     .map_err(AppError::from)?
     .rows_affected();
 
-    // Soft-deleted content older than 24h that still has pending marker — ensure purge.
-    let pending = sqlx::query(
+    // Soft-deleted content older than 24h that still has a pending marker —
+    // finish the same purge as `purge_content`, including the retained keyed
+    // identifier that keeps a later re-import from restoring it.
+    let expired: Vec<(uuid::Uuid, uuid::Uuid)> = sqlx::query_as(
         r#"
-UPDATE content_items
-SET body = NULL,
-    title = NULL,
-    source_url = NULL,
-    purged_at = COALESCE(purged_at, now()),
-    updated_at = now()
+SELECT tenant_id, id
+FROM content_items
 WHERE deletion_pending_at IS NOT NULL
-  AND purged_at IS NULL
   AND deletion_pending_at < now() - interval '24 hours'
+"#,
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(AppError::from)?;
+    let mut pending = 0u64;
+    for (tenant_id, content_id) in expired {
+        match super::purge_content::purge_item(pool, tenant_id, content_id).await {
+            Ok(true) => pending += 1,
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(%error, "retention content purge failed; continuing sweep");
+                capture_error(ErrorCategory::WorkerRetentionSweeperError);
+            }
+        }
+    }
+
+    // A rolled-back or interrupted account purge can leave identifiers for an
+    // already-tombstoned user; finish removing them on the next sweep.
+    let identifiers = sqlx::query(
+        r#"
+DELETE FROM deleted_content_keys k
+USING users u
+WHERE k.tenant_id = u.tenant_id
+  AND k.user_id = u.id
+  AND u.deleted_at IS NOT NULL
 "#,
     )
     .execute(pool)
@@ -68,5 +92,5 @@ WHERE processed_at < now() - interval '30 days'
     .map_err(AppError::from)?
     .rows_affected();
 
-    Ok(idem + pending + flows + webhooks)
+    Ok(idem + pending + identifiers + flows + webhooks)
 }

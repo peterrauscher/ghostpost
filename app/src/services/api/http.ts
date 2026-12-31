@@ -5,6 +5,7 @@ import type {
   PlatformCatalog,
   ArchiveImport,
   ArchiveImportList,
+  CoverageResponse,
   Entitlement,
   ReviewListQuery,
   ReserveArchiveResponse,
@@ -73,6 +74,7 @@ export const httpApi: GhostpostApi = {
     }),
   getPlatforms: () => apiRequest<PlatformCatalog>('/v1/platforms'),
   getEntitlement: () => apiRequest<Entitlement>('/v1/me/entitlement'),
+  getCoverage: () => apiRequest<CoverageResponse>('/v1/coverage'),
   listArchiveImports: (cursor, signal) => {
     const params = new URLSearchParams({ scanRelevant: 'true' });
 

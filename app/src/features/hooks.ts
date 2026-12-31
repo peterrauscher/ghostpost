@@ -67,6 +67,16 @@ export function usePostQuery(id: string) {
   });
 }
 
+export function useCoverageQuery() {
+  const i = useIdentity();
+
+  return useQuery({
+    queryKey: identityKeys.coverage(i.generation, i.userId),
+    queryFn: () => api.getCoverage(),
+    enabled: i.enabled,
+  });
+}
+
 export function useOnboardingQuery() {
   const i = useIdentity();
 
@@ -169,6 +179,9 @@ export function useReviewActionMutation() {
       });
       void client.invalidateQueries({
         queryKey: identityKeys.dashboard(i.generation, i.userId),
+      });
+      void client.invalidateQueries({
+        queryKey: identityKeys.coverage(i.generation, i.userId),
       });
     },
   });
